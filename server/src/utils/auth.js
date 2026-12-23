@@ -1,0 +1,76 @@
+'use strict'
+const crypto = require('crypto')
+const config = require('../config')
+
+function hashPassword(password, salt) {
+  salt = salt || crypto.randomBytes(16).toString('hex')
+  return salt + ':' + crypto.scryptSync(String(password), salt, 32).toString('hex')
+}
+
+function verifyPassword(password, stored) {
+  if (!stored || !stored.includes(':')) return false
+  const [salt] = stored.split(':')
+  const a = Buffer.from(hashPassword(password, salt), 'utf8')
+  const b = Buffer.from(stored, 'utf8')
+  return a.length === b.length && crypto.timingSafeEqual(a, b)
+}
+
+function signToken(payload) {
+  const body = Buffer.from(JSON.stringify(Object.assign({}, payload, {
+    exp: Math.floor(Date.now() / 1000) + config.TOKEN_TTL
+  }))).toString('base64url')
+  const sig = crypto.createHmac('sha256', config.TOKEN_SECRET).update(body).digest('base64url')
+  return body + '.' + sig
+}
+
+function parseToken(token) {
+  if (!token || typeof token !== 'string') return null
+  const parts = token.split('.')
+  if (parts.length !== 2) return null
+  const expect = crypto.createHmac('sha256', config.TOKEN_SECRET).update(parts[0]).digest('base64url')
+  const a = Buffer.from(parts[1]), b = Buffer.from(expect)
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null
+  try {
+    const data = JSON.parse(Buffer.from(parts[0], 'base64url').toString('utf8'))
+    if (data.exp && data.exp < Math.floor(Date.now() / 1000)) return null
+    return data
+  } catch (e) { return null }
+}
+
+function userFromReq(req) {
+  const h = req.headers.authorization || ''
+  const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query.token || '')
+  const data = parseToken(token)
+  if (!data || !data.uid) return null
+  const db = require('../db')
+  return db.get('SELECT * FROM users WHERE id = ? AND status = ?', [data.uid, 'active']) || null
+}
+
+// 软鉴权：有 token 就用、没有不踢人（适用于匿名也会触发的辅助接口）
+function optionalAuth(req, res, next) {
+  req.user = userFromReq(req)
+  next()
+}
+
+function authRequired(req, res, next) {
+  if (req.headers['x-silent-auth']) {
+    const u = userFromReq(req)
+    if (!u) return res.status(401).json({ error: '请先登录', silent: true })
+    req.user = u
+    return next()
+  }
+  const u = userFromReq(req)
+  if (!u) return res.status(401).json({ error: '请先登录' })
+  req.user = u
+  next()
+}
+
+function roleRequired(...roles) {
+  return (req, res, next) => {
+    if (!req.user) return res.status(401).json({ error: '请先登录' })
+    if (!roles.includes(req.user.role)) return res.status(403).json({ error: '无权访问' })
+    next()
+  }
+}
+
+module.exports = { hashPassword, verifyPassword, signToken, parseToken, userFromReq, optionalAuth, authRequired, roleRequired }

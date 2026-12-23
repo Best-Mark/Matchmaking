@@ -1,0 +1,18 @@
+/* PC 桌面壳覆盖层：仅 isPC 且满足路由时挂载 */
+.pc-shell { min-height: 100vh; display: flex; background: #f4f2f1; }
+.pc-side { width: 232px; flex: 0 0 232px; background: #fff; border-right: 1px solid var(--t-line); position: sticky; top: 0; height: 100vh; padding: 20px 14px; display: flex; flex-direction: column; }
+.pc-brand { font-size: 19px; font-weight: 700; color: var(--t-accent); padding: 4px 10px 20px; }
+.pc-nav a { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 10px; color: var(--t-text); margin-bottom: 4px; }
+.pc-nav a:hover { background: #f8f5f4; }
+.pc-nav a.active { background: var(--t-accent-soft); color: var(--t-accent); font-weight: 600; }
+.pc-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pc-top { height: 60px; background: #fff; border-bottom: 1px solid var(--t-line); display: flex; align-items: center; justify-content: space-between; padding: 0 28px; }
+.pc-content { flex: 1; padding: 24px 28px 40px; overflow-y: auto; }
+.pc-content .page { max-width: 1000px; padding: 0; }
+.pc-content .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.pc-content .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 1023px) {
+  .pc-shell { display: block; }
+  .pc-side, .pc-top { display: none; }
+  .pc-content { padding: 0; }
+}

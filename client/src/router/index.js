@@ -1,0 +1,32 @@
+import { createRouter, createWebHistory } from 'vue-router'
+import { getToken, currentUser } from '../utils/auth'
+
+const routes = [
+  { path: '/', redirect: '/discover' },
+  { path: '/login', component: () => import('../views/Login.vue'), meta: { public: true, standalone: true } },
+  { path: '/discover', component: () => import('../views/Discover.vue') },
+  { path: '/profile/:id', component: () => import('../views/ProfileView.vue') },
+  { path: '/feed', component: () => import('../views/Feed.vue') },
+  { path: '/chat', component: () => import('../views/Chat.vue') },
+  { path: '/me', component: () => import('../views/Me.vue') },
+  { path: '/me/account', component: () => import('../views/AccountProfile.vue') },
+  { path: '/me/profile', component: () => import('../views/ProfileEdit.vue') },
+  { path: '/me/membership', component: () => import('../views/Membership.vue') },
+  { path: '/workbench', component: () => import('../views/Workbench.vue'), meta: { roles: ['matchmaker', 'admin'] } },
+  { path: '/admin', component: () => import('../views/Admin.vue'), meta: { roles: ['admin'], standalone: true } }
+]
+
+const router = createRouter({ history: createWebHistory(), routes })
+
+router.beforeEach((to, from, next) => {
+  if (to.meta.public) return next()
+  if (!getToken()) return next('/login?redirect=' + encodeURIComponent(to.fullPath))
+  const roles = to.meta.roles
+  if (roles) {
+    const u = currentUser()
+    if (!u || !roles.includes(u.role)) return next('/me')
+  }
+  next()
+})
+
+export default router

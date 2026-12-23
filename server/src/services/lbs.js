@@ -1,0 +1,113 @@
+'use strict'
+const { get, all, run, cfg } = require('../db')
+const { now, clamp, distanceKm, fuzzyDistance, jsonParse } = require('../utils/helpers')
+const { publicProfile, isBlockedEither, inPrivacyZone } = require('./profile')
+
+// GeoHash 编码（空间索引 & 相遇轨迹用）
+const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
+function geohash(lat, lng, precision = 7) {
+  let idx = 0, bit = 0, even = true, hash = ''
+  let latMin = -90, latMax = 90, lngMin = -180, lngMax = 180
+  while (hash.length < precision) {
+    if (even) {
+      const mid = (lngMin + lngMax) / 2
+      if (lng >= mid) { idx |= 1 << (4 - bit); lngMin = mid } else lngMax = mid
+    } else {
+      const mid = (latMin + latMax) / 2
+      if (lat >= mid) { idx |= 1 << (4 - bit); latMin = mid } else latMax = mid
+    }
+    even = !even
+    if (bit < 4) { bit++ } else { hash += BASE32[idx]; bit = 0; idx = 0 }
+  }
+  return hash
+}
+
+// 虚拟定位风控：短时位移超过物理可能速度则拦截并记录（防作弊）
+function checkVirtualLocation(userId, lat, lng, prev) {
+  if (!prev || prev.lat == null || prev.lng == null || !prev.at) return true
+  const hours = Math.max(1 / 60, (Date.now() - new Date(prev.at).getTime()) / 3600000)
+  const km = distanceKm(prev.lat, prev.lng, lat, lng)
+  if (km / hours > 900) {
+    run('INSERT INTO risk_logs(id,user_id,kind,detail,created_at) VALUES(?,?,?,?,?)',
+      ['rk_' + Math.random().toString(36).slice(2, 10), userId, 'virtual_location', `位移 ${km.toFixed(1)}km / ${(hours * 60).toFixed(1)}min`, now()])
+    return false
+  }
+  return true
+}
+
+function updateLocation(userId, lat, lng) {
+  if (lat == null || lng == null) return { ok: false }
+  const p = get('SELECT lat,lng,updated_at FROM profiles WHERE user_id=?', [userId])
+  if (!checkVirtualLocation(userId, lat, lng, p ? { lat: p.lat, lng: p.lng, at: p.updated_at } : null)) {
+    throw Object.assign(new Error('定位异常，已拦截疑似虚拟定位'), { status: 400 })
+  }
+  run('UPDATE profiles SET lat=?, lng=?, updated_at=? WHERE user_id=?', [clamp(lat, -90, 90, 0), clamp(lng, -180, 180, 0), now(), userId])
+  const day = now().slice(0, 10)
+  const gh = geohash(lat, lng, 5)
+  run('INSERT OR REPLACE INTO tracks(user_id,day,geohash,lat,lng,created_at) VALUES(?,?,?,?,?,?)', [userId, day, gh, lat, lng, now()])
+  return { ok: true, geohash: geohash(lat, lng) }
+}
+
+function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, education, page = 1, size = 20 } = {}) {
+  const me = get('SELECT * FROM profiles WHERE user_id=?', [userId])
+  if (!me) return { items: [], total: 0 }
+  lat = lat != null ? Number(lat) : me.lat
+  lng = lng != null ? Number(lng) : me.lng
+  const radius = clamp(radius_km, 0.5, 50, Number(cfg('nearby_default_km', '5')) || 5)
+  if (lat == null || lng == null) return { items: [], total: 0, tip: '请先授权定位或填写所在城市' }
+
+  const rows = all('SELECT user_id, gender, birth_year, education, income, occupation_type, lat, lng, visible_nearby, invisible, privacy_zones FROM profiles WHERE user_id != ?', [userId])
+  const year = new Date().getFullYear()
+  const candidates = []
+  for (const r of rows) {
+    if (r.invisible || !r.visible_nearby) continue
+    if (isBlockedEither(userId, r.user_id)) continue
+    if (inPrivacyZone(me, r.lat, r.lng) || inPrivacyZone(r, lat, lng)) continue
+    if (r.lat == null || r.lng == null) continue
+    const km = distanceKm(lat, lng, r.lat, r.lng)
+    if (km > radius) continue
+    const age = r.birth_year ? year - r.birth_year : null
+    if (gender && r.gender && r.gender !== Number(gender)) continue
+    if (min_age && (age == null || age < Number(min_age))) continue
+    if (max_age && (age == null || age > Number(max_age))) continue
+    if (education && r.education !== education) continue
+    // 智能加权：距离 50% + 画像契合 50%（非付费买排序）
+    const ageFit = age && me.birth_year ? Math.max(0, 1 - Math.abs(age - (year - me.birth_year)) / 15) : 0.3
+    const eduFit = education && me.education ? (r.education === me.education ? 1 : 0.4) : 0.3
+    const incFit = r.income && me.income ? (r.income === me.income ? 1 : 0.5) : 0.3
+    const score = (1 - km / radius) * 50 + (ageFit * 0.4 + eduFit * 0.3 + incFit * 0.3) * 50
+    candidates.push({ user_id: r.user_id, km, fuzzy: fuzzyDistance(km), score: Math.round(score * 10) / 10 })
+  }
+  candidates.sort((a, b) => b.score - a.score)
+  const total = candidates.length
+  const slice = candidates.slice((page - 1) * size, page * size)
+  const items = slice.map(c => {
+    const p = publicProfile(c.user_id, userId)
+    if (!p) return null
+    delete p.lat; delete p.lng
+    return Object.assign(p, { distance_km: Math.round(c.km * 100) / 100, distance_label: c.fuzzy, match_score: c.score })
+  }).filter(Boolean)
+  return { items, total, radius_km: radius }
+}
+
+// 相遇轨迹：近 7 天生活轨迹有交集（同日同 GeoHash 网格）
+function encounters(userId, days = 7) {
+  const mine = all('SELECT day, geohash FROM tracks WHERE user_id=? AND created_at >= ?', [userId, new Date(Date.now() - days * 86400000).toISOString()])
+  if (!mine.length) return { items: [], tip: '开启定位并记录几天生活轨迹后，可看到相遇的人' }
+  const map = new Map()
+  for (const t of mine) { if (!map.has(t.day)) map.set(t.day, new Set()); map.get(t.day).add(t.geohash) }
+  const rows = all('SELECT user_id, day, geohash, created_at FROM tracks WHERE user_id != ? AND created_at >= ?', [userId, new Date(Date.now() - days * 86400000).toISOString()])
+  const hits = new Map()
+  for (const r of rows) {
+    if (map.get(r.day) && map.get(r.day).has(r.geohash)) {
+      if (!hits.has(r.user_id)) hits.set(r.user_id, { user_id: r.user_id, day: r.day, count: 0 })
+      hits.get(r.user_id).count++
+    }
+  }
+  const items = [...hits.values()].sort((a, b) => b.count - a.count).slice(0, 20)
+    .map(h => Object.assign(publicProfile(h.user_id, userId) || {}, { overlap_day: h.day, overlap_count: h.count }))
+    .filter(x => x.user_id)
+  return { items }
+}
+
+module.exports = { geohash, checkVirtualLocation, updateLocation, nearby, encounters }

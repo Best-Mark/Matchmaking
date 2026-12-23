@@ -1,0 +1,288 @@
+'use strict'
+// 自愈数据库启动：CREATE TABLE IF NOT EXISTS + addColumnIfMissing + 幂等种子配置
+const fs = require('fs')
+const path = require('path')
+const { DatabaseSync } = require('node:sqlite')
+const config = require('./config')
+
+fs.mkdirSync(config.DATA_DIR, { recursive: true })
+const DB_PATH = process.env.DB_PATH || path.join(config.DATA_DIR, 'matchmaking.db')
+const db = new DatabaseSync(DB_PATH)
+db.exec('PRAGMA journal_mode = WAL')
+db.exec('PRAGMA foreign_keys = ON')
+
+function get(sql, params = []) { return db.prepare(sql).get(...params) || null }
+function all(sql, params = []) { return db.prepare(sql).all(...params) || [] }
+function run(sql, params = []) { return db.prepare(sql).run(...params) }
+function exec(sql) { return db.exec(sql) }
+function tx(fn) {
+  db.exec('BEGIN IMMEDIATE')
+  try { const r = fn(); db.exec('COMMIT'); return r }
+  catch (e) { try { db.exec('ROLLBACK') } catch (_) {} throw e }
+}
+function addColumnIfMissing(table, column, ddl) {
+  const cols = all(`PRAGMA table_info(${table})`).map(c => c.name)
+  if (!cols.includes(column)) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${ddl}`)
+}
+function hasTable(table) {
+  return !!get("SELECT name FROM sqlite_master WHERE type='table' AND name=?", [table])
+}
+
+function migrate() {
+  exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    phone TEXT UNIQUE,
+    password_hash TEXT,
+    wx_openid TEXT UNIQUE,
+    wx_unionid TEXT,
+    wx_nickname TEXT,
+    wx_avatar TEXT,
+    role TEXT NOT NULL DEFAULT 'user',
+    status TEXT NOT NULL DEFAULT 'active',
+    nickname TEXT NOT NULL DEFAULT '',
+    avatar TEXT NOT NULL DEFAULT '',
+    vip_level INTEGER NOT NULL DEFAULT 0,
+    vip_expires_at TEXT,
+    points INTEGER NOT NULL DEFAULT 0,
+    invite_code TEXT UNIQUE,
+    invited_by TEXT,
+    last_login_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS profiles (
+    user_id TEXT PRIMARY KEY,
+    gender INTEGER NOT NULL DEFAULT 0,
+    birth_year INTEGER,
+    height INTEGER,
+    weight INTEGER,
+    city TEXT NOT NULL DEFAULT '',
+    district TEXT NOT NULL DEFAULT '',
+    lat REAL,
+    lng REAL,
+    education TEXT NOT NULL DEFAULT '',
+    occupation TEXT NOT NULL DEFAULT '',
+    occupation_type TEXT NOT NULL DEFAULT '',
+    income TEXT NOT NULL DEFAULT '',
+    marital TEXT NOT NULL DEFAULT '',
+    house TEXT NOT NULL DEFAULT '',
+    car TEXT NOT NULL DEFAULT '',
+    about TEXT NOT NULL DEFAULT '',
+    marriage_view TEXT NOT NULL DEFAULT '',
+    family_bg TEXT NOT NULL DEFAULT '',
+    future_plan TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '[]',
+    photos TEXT NOT NULL DEFAULT '[]',
+    visible_nearby INTEGER NOT NULL DEFAULT 1,
+    privacy_zones TEXT NOT NULL DEFAULT '[]',
+    invisible INTEGER NOT NULL DEFAULT 0,
+    completeness INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS verifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    real_name TEXT NOT NULL DEFAULT '',
+    id_no_mask TEXT NOT NULL DEFAULT '',
+    material_url TEXT NOT NULL DEFAULT '',
+    provider TEXT NOT NULL DEFAULT '',
+    provider_result TEXT NOT NULL DEFAULT '',
+    review_note TEXT NOT NULL DEFAULT '',
+    reviewer_id TEXT,
+    created_at TEXT NOT NULL,
+    reviewed_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_verifications_user ON verifications(user_id, status);
+  CREATE TABLE IF NOT EXISTS badges (
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, type)
+  );
+  CREATE TABLE IF NOT EXISTS greetings (
+    id TEXT PRIMARY KEY,
+    from_user TEXT NOT NULL,
+    to_user TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'text',
+    content TEXT NOT NULL DEFAULT '',
+    gift_code TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_greetings_from ON greetings(from_user, created_at);
+  CREATE INDEX IF NOT EXISTS idx_greetings_to ON greetings(to_user, status);
+  CREATE TABLE IF NOT EXISTS likes (
+    from_user TEXT NOT NULL,
+    to_user TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (from_user, to_user)
+  );
+  CREATE TABLE IF NOT EXISTS conversations (
+    id TEXT PRIMARY KEY,
+    user_a TEXT NOT NULL,
+    user_b TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_a, user_b)
+  );
+  CREATE TABLE IF NOT EXISTS messages (
+    id TEXT PRIMARY KEY,
+    conv_id TEXT NOT NULL,
+    sender_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    type TEXT NOT NULL DEFAULT 'text',
+    created_at TEXT NOT NULL,
+    read_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_messages_conv ON messages(conv_id, created_at);
+  CREATE TABLE IF NOT EXISTS moments (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    content TEXT NOT NULL,
+    images TEXT NOT NULL DEFAULT '[]',
+    visibility TEXT NOT NULL DEFAULT 'public',
+    status TEXT NOT NULL DEFAULT 'published',
+    like_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_moments_time ON moments(created_at DESC);
+  CREATE TABLE IF NOT EXISTS moment_likes (
+    moment_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (moment_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS crm_profiles (
+    user_id TEXT PRIMARY KEY,
+    stage TEXT NOT NULL DEFAULT 'registered',
+    internal_tags TEXT NOT NULL DEFAULT '[]',
+    note TEXT NOT NULL DEFAULT '',
+    matchmaker_id TEXT,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS matchmaker_intros (
+    id TEXT PRIMARY KEY,
+    matchmaker_id TEXT NOT NULL,
+    user_a TEXT NOT NULL,
+    user_b TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'sent',
+    card_text TEXT NOT NULL DEFAULT '',
+    group_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS activities (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    city TEXT NOT NULL DEFAULT '',
+    address TEXT NOT NULL DEFAULT '',
+    start_at TEXT NOT NULL DEFAULT '',
+    capacity INTEGER NOT NULL DEFAULT 20,
+    fee_cents INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'open',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS activity_signups (
+    activity_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'signed',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (activity_id, user_id)
+  );
+  CREATE TABLE IF NOT EXISTS orders (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    plan_code TEXT NOT NULL,
+    plan_name TEXT NOT NULL,
+    days INTEGER NOT NULL,
+    amount_cents INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    pay_channel TEXT NOT NULL DEFAULT 'mock',
+    trade_no TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    paid_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_orders_user ON orders(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS point_logs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    delta INTEGER NOT NULL,
+    reason TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS visit_logs (
+    id TEXT PRIMARY KEY,
+    viewer_id TEXT NOT NULL,
+    viewed_id TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_visits_viewed ON visit_logs(viewed_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS blocks (
+    user_id TEXT NOT NULL,
+    blocked_id TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, blocked_id)
+  );
+  CREATE TABLE IF NOT EXISTS tracks (
+    user_id TEXT NOT NULL,
+    day TEXT NOT NULL,
+    geohash TEXT NOT NULL,
+    lat REAL,
+    lng REAL,
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, day, geohash)
+  );
+  CREATE TABLE IF NOT EXISTS risk_logs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    kind TEXT NOT NULL,
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS config (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  `)
+  // 幂等补列（老库自愈，不改老表）
+  addColumnIfMissing('users', 'wx_nickname', "TEXT")
+  addColumnIfMissing('users', 'wx_avatar', "TEXT")
+  addColumnIfMissing('users', 'invite_code', "TEXT UNIQUE")
+  addColumnIfMissing('users', 'points', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('profiles', 'invisible', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('profiles', 'privacy_zones', "TEXT NOT NULL DEFAULT '[]'")
+  addColumnIfMissing('profiles', 'completeness', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('matchmaker_intros', 'a_yes', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('matchmaker_intros', 'b_yes', "INTEGER NOT NULL DEFAULT 0")
+
+  // 幂等种子配置（INSERT OR IGNORE 绝不覆盖已存值）
+  const ts = new Date().toISOString()
+  const seeds = [
+    ['daily_greeting_free', '10'],
+    ['nearby_default_km', '5'],
+    ['free_greeting_limit', '10'],
+    ['point_signin', '5'],
+    ['point_complete_profile', '30'],
+    ['plans', JSON.stringify([
+      { code: 'trial3', name: '体验卡 3天', days: 3, amount_cents: 990 },
+      { code: 'trial7', name: '体验卡 7天', days: 7, amount_cents: 1990 },
+      { code: 'month', name: 'VIP 月卡', days: 30, amount_cents: 9900, level: 1 },
+      { code: 'quarter', name: 'VIP 季卡', days: 90, amount_cents: 26900, level: 1 },
+      { code: 'year', name: 'SVIP 年卡', days: 365, amount_cents: 89900, level: 2 },
+      { code: 'svip_month', name: 'SVIP 红娘会员', days: 30, amount_cents: 29900, level: 2 }
+    ])]
+  ]
+  for (const [k, v] of seeds) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [k, v, ts])
+}
+migrate()
+
+function cfg(key, fallback = '') {
+  const row = get('SELECT value FROM config WHERE key=?', [key])
+  return row ? row.value : fallback
+}
+
+module.exports = { db, get, all, run, exec, tx, cfg, migrate, hasTable, addColumnIfMissing, DB_PATH }

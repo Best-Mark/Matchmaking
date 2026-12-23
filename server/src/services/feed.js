@@ -1,0 +1,49 @@
+'use strict'
+const { get, all, run } = require('../db')
+const { now, uid, jsonParse, safeArray } = require('../utils/helpers')
+const { publicProfile, isBlockedEither } = require('./profile')
+
+function listMoments(userId, page = 1, size = 20) {
+  const rows = all("SELECT * FROM moments WHERE status='published' ORDER BY created_at DESC LIMIT ? OFFSET ?", [size, (page - 1) * size])
+  return rows.filter(m => !userId || !isBlockedEither(userId, m.user_id)).map(m => Object.assign({}, m, {
+    images: jsonParse(m.images, []),
+    author: publicProfile(m.user_id, userId),
+    liked: userId ? !!get('SELECT 1 FROM moment_likes WHERE moment_id=? AND user_id=?', [m.id, userId]) : false
+  }))
+}
+
+function createMoment(userId, { content, images, visibility = 'public' }) {
+  const text = String(content || '').trim().slice(0, 1000)
+  if (!text && !(images || []).length) throw Object.assign(new Error('动态内容不能为空'), { status: 400 })
+  const id = uid('mo_')
+  run('INSERT INTO moments(id,user_id,content,images,visibility,status,created_at) VALUES(?,?,?,?,?,?,?)',
+    [id, userId, text, JSON.stringify(safeArray(images, 9, 500)), visibility === 'private' ? 'private' : 'public', 'published', now()])
+  return get('SELECT * FROM moments WHERE id=?', [id])
+}
+
+function toggleLike(userId, momentId) {
+  const m = get('SELECT * FROM moments WHERE id=?', [momentId])
+  if (!m) throw Object.assign(new Error('动态不存在'), { status: 404 })
+  const exists = get('SELECT 1 FROM moment_likes WHERE moment_id=? AND user_id=?', [momentId, userId])
+  if (exists) {
+    run('DELETE FROM moment_likes WHERE moment_id=? AND user_id=?', [momentId, userId])
+    run('UPDATE moments SET like_count=MAX(0,like_count-1) WHERE id=?', [momentId])
+    return { liked: false, like_count: get('SELECT like_count FROM moments WHERE id=?', [momentId]).like_count }
+  }
+  run('INSERT INTO moment_likes(moment_id,user_id,created_at) VALUES(?,?,?)', [momentId, userId, now()])
+  run('UPDATE moments SET like_count=like_count+1 WHERE id=?', [momentId])
+  return { liked: true, like_count: get('SELECT like_count FROM moments WHERE id=?', [momentId]).like_count }
+}
+
+function moderateMoment(id, status) {
+  if (!['published', 'hidden'].includes(status)) throw Object.assign(new Error('状态无效'), { status: 400 })
+  run('UPDATE moments SET status=? WHERE id=?', [status, id])
+  return get('SELECT * FROM moments WHERE id=?', [id])
+}
+
+function myMoments(userId) {
+  return all('SELECT * FROM moments WHERE user_id=? ORDER BY created_at DESC LIMIT 50', [userId])
+    .map(m => Object.assign({}, m, { images: jsonParse(m.images, []) }))
+}
+
+module.exports = { listMoments, createMoment, toggleLike, moderateMoment, myMoments }
