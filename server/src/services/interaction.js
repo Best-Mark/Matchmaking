@@ -1,7 +1,8 @@
 'use strict'
-const { get, all, run, tx, cfg } = require('../db')
-const { now, uid, isVipActive, vipLevel } = require('../utils/helpers')
+const { get, all, run, tx } = require('../db')
+const { now, uid, isVipActive } = require('../utils/helpers')
 const { isBlockedEither, publicProfile } = require('./profile')
+const settings = require('./settings')
 
 const GREET_TEMPLATES = [
   '你好，看了资料觉得挺契合的，方便认识一下吗？',
@@ -12,6 +13,8 @@ const GIFTS = [
   { code: 'flower', name: '一束鲜花', points: 10 },
   { code: 'coffee', name: '一杯咖啡', points: 20 }
 ]
+const greetTemplates = () => settings.json('greet_templates', GREET_TEMPLATES)
+const gifts = () => settings.json('gifts', GIFTS)
 
 function todayCount(userId) {
   const day = now().slice(0, 10)
@@ -24,27 +27,29 @@ function greet(from, { to_user, type = 'text', content, gift_code }) {
   const target = get('SELECT id FROM users WHERE id=? AND status=?', [to_user, 'active'])
   if (!target) throw Object.assign(new Error('用户不存在'), { status: 404 })
   const vip = isVipActive(get('SELECT * FROM users WHERE id=?', [from]))
-  const limit = Number(cfg('daily_greeting_free', '10')) || 10
+  const limit = settings.num('daily_greeting_free', 10)
   if (!vip && todayCount(from) >= limit) {
     throw Object.assign(new Error('今日打招呼次数已用完，开通 VIP 无限打招呼'), { status: 403, code: 'GREET_LIMIT' })
   }
+  const dedupHours = settings.num('greeting_dedup_hours', 1)
   let text = String(content || '').slice(0, 200)
   if (type === 'gift') {
-    const g = GIFTS.find(x => x.code === gift_code)
+    const g = gifts().find(x => x.code === gift_code)
     if (!g) throw Object.assign(new Error('礼物不存在'), { status: 400 })
     text = text || ('赠送了 ' + g.name)
   } else {
-    text = text || GREET_TEMPLATES[0]
+    const tpl = greetTemplates()
+    text = text || (tpl[0] || '')
   }
   const dup = get('SELECT id FROM greetings WHERE from_user=? AND to_user=? AND created_at >= ?',
-    [from, to_user, new Date(Date.now() - 3600000).toISOString()])
-  if (dup) throw Object.assign(new Error('1 小时内已打过招呼，请耐心等待对方回复'), { status: 409 })
+    [from, to_user, new Date(Date.now() - dedupHours * 3600000).toISOString()])
+  if (dup) throw Object.assign(new Error(dedupHours + ' 小时内已打过招呼，请耐心等待对方回复'), { status: 409 })
   const id = uid('g_')
   tx(() => {
     run('INSERT INTO greetings(id,from_user,to_user,type,content,gift_code,status,created_at) VALUES(?,?,?,?,?,?,?,?)',
       [id, from, to_user, type, text, type === 'gift' ? gift_code : '', 'pending', now()])
     if (type === 'gift') {
-      const g = GIFTS.find(x => x.code === gift_code)
+      const g = gifts().find(x => x.code === gift_code)
       const u = get('SELECT points FROM users WHERE id=?', [from])
       if (u.points >= g.points) {
         run('UPDATE users SET points=points-? WHERE id=?', [g.points, from])
@@ -114,7 +119,7 @@ function canChat(a, b) {
 }
 
 function sendMessage(from, { conv_id, to_user, content }) {
-  const text = String(content || '').trim().slice(0, 500)
+  const text = String(content || '').trim().slice(0, settings.num('message_max_len', 500))
   if (!text) throw Object.assign(new Error('消息不能为空'), { status: 400 })
   let c = conv_id ? get('SELECT * FROM conversations WHERE id=?', [conv_id]) : null
   if (c) {
@@ -154,4 +159,4 @@ function messages(userId, convId, after = '') {
   return rows
 }
 
-module.exports = { GREET_TEMPLATES, GIFTS, todayCount, greet, myGreetings, respondGreeting, toggleLike, ensureConversation, canChat, sendMessage, myConversations, messages }
+module.exports = { greetTemplates, gifts, todayCount, greet, myGreetings, respondGreeting, toggleLike, ensureConversation, canChat, sendMessage, myConversations, messages }

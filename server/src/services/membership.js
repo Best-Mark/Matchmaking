@@ -1,17 +1,21 @@
 'use strict'
-const { get, all, run, tx, cfg } = require('../db')
+const { get, all, run, tx } = require('../db')
 const { now, uid, isVipActive, vipLevel } = require('../utils/helpers')
 const { withProvider } = require('../utils/http')
+const settings = require('./settings')
 
 function plans() {
-  try { return JSON.parse(cfg('plans', '[]')) } catch (e) { return [] }
+  const p = settings.json('plans', [])
+  return Array.isArray(p) ? p : []
 }
 
 function myMembership(userId) {
   const u = get('SELECT vip_level, vip_expires_at, points FROM users WHERE id=?', [userId])
   return {
     vip_level: vipLevel(u), vip_expires_at: u.vip_expires_at,
-    active: isVipActive(u), points: u.points, plans: plans()
+    active: isVipActive(u), points: u.points, plans: plans(),
+    redeem_cost: settings.num('point_redeem_cost', 500),
+    redeem_days: settings.num('point_redeem_days', 1)
   }
 }
 
@@ -50,9 +54,14 @@ async function payOrder(userId, orderId, { pay_channel = 'mock' } = {}) {
   const o = get('SELECT * FROM orders WHERE id=? AND user_id=?', [orderId, userId])
   if (!o) throw Object.assign(new Error('订单不存在'), { status: 404 })
   if (o.status === 'paid') return activateOrder(o.id)
-  if (pay_channel !== 'mock' && process.env.PAY_PROVIDER_URL) {
-    const r = await withProvider(process.env.PAY_PROVIDER_URL, '/pay/create', {
-      method: 'POST', body: { order_id: o.id, amount_cents: o.amount_cents, channel: pay_channel }
+  const payUrl = settings.flag('provider_pay_enabled', 'PROVIDER_PAY_ENABLED')
+    ? settings.providerUrl('provider_pay_url', 'PAY_PROVIDER_URL') : ''
+  if (payUrl) {
+    const key = settings.cfg('provider_pay_key', '')
+    const r = await withProvider(payUrl, '/pay/create', {
+      method: 'POST',
+      headers: key ? { 'X-Api-Key': key } : {},
+      body: { order_id: o.id, amount_cents: o.amount_cents, channel: pay_channel, notify_url: require('../utils/origin').requestUrl({ headers: {} }, '/api/membership/notify') }
     })
     if (r.error) throw Object.assign(new Error('支付服务暂时不可用：' + r.error), { status: 502 })
     return Object.assign(o, { payment: r.data })
@@ -60,16 +69,17 @@ async function payOrder(userId, orderId, { pay_channel = 'mock' } = {}) {
   return activateOrder(o.id, 'MOCK' + Date.now())
 }
 
-function redeemPoints(userId, planCode) {
+function redeemPoints(userId) {
   const u = get('SELECT points FROM users WHERE id=?', [userId])
-  const cost = 500 // 500 积分抵 1 天会员体验
+  const cost = settings.num('point_redeem_cost', 500)
+  const days = settings.num('point_redeem_days', 1)
   if (u.points < cost) throw Object.assign(new Error('积分不足'), { status: 400 })
   tx(() => {
     run('UPDATE users SET points=points-? WHERE id=?', [cost, userId])
     run('INSERT INTO point_logs(id,user_id,delta,reason,created_at) VALUES(?,?,?,?,?)', [uid('p_'), userId, -cost, '积分兑换会员时长', now()])
     const cur = get('SELECT vip_level, vip_expires_at FROM users WHERE id=?', [userId])
     const base = cur.vip_expires_at && cur.vip_expires_at > now() ? new Date(cur.vip_expires_at).getTime() : Date.now()
-    const expires = new Date(base + 86400000).toISOString()
+    const expires = new Date(base + days * 86400000).toISOString()
     run('UPDATE users SET vip_level=MAX(1,vip_level), vip_expires_at=?, updated_at=? WHERE id=?', [expires, now(), userId])
   })
   return myMembership(userId)

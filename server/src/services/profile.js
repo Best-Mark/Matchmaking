@@ -1,7 +1,9 @@
 'use strict'
-const { get, all, run, tx, cfg } = require('../db')
+const { get, all, run, tx } = require('../db')
 const { now, uid, jsonParse, safeArray, clamp, fuzzyDistance, distanceKm } = require('../utils/helpers')
 const { ensureProfile } = require('./users')
+const settings = require('./settings')
+const { withProvider } = require('../utils/http')
 
 const BADGE_LABELS = {
   realname: '实名认证', education: '学历认证', occupation: '职业认证',
@@ -67,7 +69,8 @@ function updateProfile(userId, body) {
         radius_km: clamp(z.radius_km, 0.1, 10, 1)
       })).filter(z => z.lat != null && z.lng != null) : []
       v = JSON.stringify(zones)
-    } else if (k === 'tags' || k === 'photos') v = JSON.stringify(safeArray(v, 12, 300))
+    } else if (k === 'photos') v = JSON.stringify(safeArray(v, settings.num('profile_max_photos', 12), 300))
+    else if (k === 'tags') v = JSON.stringify(safeArray(v, 12, 300))
     else if (['visible_nearby', 'invisible'].includes(k)) v = v ? 1 : 0
     else if (['gender', 'birth_year', 'height', 'weight'].includes(k)) v = v === '' || v === null ? null : clamp(v, 0, 2200, null)
     else if (k === 'lat') v = v === '' || v === null ? null : clamp(v, -90, 90, null)
@@ -85,9 +88,10 @@ function updateProfile(userId, body) {
     run('UPDATE profiles SET ' + sets.join(',') + ' WHERE user_id=?', params)
     if (body.photos !== undefined || body.tags !== undefined) {
       const c = calcCompleteness(merged)
+      const threshold = settings.num('point_complete_threshold', 80)
       const old = get('SELECT points FROM users WHERE id=?', [userId]).points
-      if (c >= 80 && p0.completeness < 80 && old !== undefined) {
-        run('UPDATE users SET points=points+?, updated_at=? WHERE id=?', [Number(cfg('point_complete_profile', '30')) || 30, now(), userId])
+      if (c >= threshold && p0.completeness < threshold && old !== undefined) {
+        run('UPDATE users SET points=points+?, updated_at=? WHERE id=?', [settings.num('point_complete_profile', 30), now(), userId])
       }
     }
   })
@@ -101,15 +105,21 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
   ensureProfile(userId)
   const id = uid('v_')
   const mask = id_no ? String(id_no).replace(/^(.{4}).+(.{4})$/, '$1**********$2') : ''
-  // 第三方 provider 桩：若配置了实名核验服务则先走外部校验，失败不拖垮主流程，退回人工复核
+  // 第三方 provider 桩：若后台启用并配置了核验服务则先走外部校验，失败不拖垮主流程，退回人工复核
   let provider = 'manual', result = ''
-  if (type === 'realname' && process.env.VERIFY_PROVIDER_URL) {
-    const { withProvider } = require('../utils/http')
-    const r = await withProvider(process.env.VERIFY_PROVIDER_URL, '/verify/realname', {
-      method: 'POST', body: { real_name, id_no }
-    })
-    provider = 'external'
-    result = r.error ? ('外部核验异常：' + r.error) : JSON.stringify(r.data || {}).slice(0, 200)
+  const checkType = type === 'realname' ? 'realname' : (type === 'education' ? 'education' : '')
+  if (checkType && settings.flag(`provider_${checkType}_enabled`, `PROVIDER_${checkType.toUpperCase()}_ENABLED`)) {
+    const url = settings.providerUrl(`provider_${checkType}_url`, checkType === 'realname' ? 'VERIFY_PROVIDER_URL' : `PROVIDER_${checkType.toUpperCase()}_URL`)
+    if (url) {
+      const key = settings.cfg(`provider_${checkType}_key`, '')
+      const r = await withProvider(url, '/verify/' + checkType, {
+        method: 'POST',
+        headers: key ? { 'X-Api-Key': key } : {},
+        body: { real_name, id_no, type }
+      })
+      provider = 'external'
+      result = r.error ? ('外部核验异常：' + r.error) : JSON.stringify(r.data || {}).slice(0, 200)
+    }
   }
   run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,created_at)
        VALUES(?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, 'pending', String(real_name || '').slice(0, 40), mask,

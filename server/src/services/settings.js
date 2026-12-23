@@ -1,0 +1,181 @@
+'use strict'
+// 运营参数与第三方服务配置唯一真相源：GROUPS 驱动后台自动渲染 + cfg() 驱动业务读取
+const { get, all, run, cfg } = require('../db')
+const { now } = require('../utils/helpers')
+
+const GROUPS = [
+  {
+    key: 'membership', label: '会员与定价',
+    fields: [
+      { key: 'plans', label: '会员套餐（JSON）', type: 'json', hint: '数组：code/name/days/amount_cents(分)/level(1=VIP,2=SVIP)' },
+      { key: 'point_redeem_cost', label: '积分兑换会员所需积分', type: 'number' },
+      { key: 'point_redeem_days', label: '积分兑换会员时长（天）', type: 'number' },
+      { key: 'svip_weekly_recommend', label: 'SVIP 每周红娘推荐人数', type: 'number' }
+    ]
+  },
+  {
+    key: 'interaction', label: '打招呼与互动',
+    fields: [
+      { key: 'daily_greeting_free', label: '免费会员每日打招呼次数', type: 'number' },
+      { key: 'greeting_dedup_hours', label: '同一对象重复打招呼冷却（小时）', type: 'number' },
+      { key: 'greet_templates', label: '预设破冰语（JSON 数组）', type: 'json' },
+      { key: 'gifts', label: '虚拟礼物（JSON 数组：code/name/points）', type: 'json' },
+      { key: 'message_max_len', label: '单条消息最大字数', type: 'number' }
+    ]
+  },
+  {
+    key: 'points', label: '积分与成长',
+    fields: [
+      { key: 'point_signin', label: '每日签到积分', type: 'number' },
+      { key: 'point_complete_profile', label: '资料完善达标奖励积分', type: 'number' },
+      { key: 'point_complete_threshold', label: '资料完整度达标百分比', type: 'number' }
+    ]
+  },
+  {
+    key: 'lbs', label: 'LBS 与隐私',
+    fields: [
+      { key: 'nearby_default_km', label: '附近的人默认半径（公里）', type: 'number' },
+      { key: 'nearby_max_km', label: '附近的人最大半径（公里）', type: 'number' },
+      { key: 'virtual_location_max_kmh', label: '虚拟定位速度阈值（km/h）', type: 'number' },
+      { key: 'encounter_days', label: '相遇轨迹回溯天数', type: 'number' },
+      { key: 'geohash_precision', label: '轨迹网格 GeoHash 精度', type: 'number' }
+    ]
+  },
+  {
+    key: 'content', label: '内容与活动',
+    fields: [
+      { key: 'activity_default_capacity', label: '线下活动默认名额', type: 'number' },
+      { key: 'moment_max_images', label: '动态最多图片数', type: 'number' },
+      { key: 'profile_max_photos', label: '资料最多生活照数', type: 'number' }
+    ]
+  },
+  {
+    key: 'providers', label: '第三方服务接入',
+    hint: '未配置端点时自动走内置桩/人工复核，主链路不受影响；填入服务商端点与密钥后即时切换。',
+    fields: [
+      { key: 'provider_realname_enabled', label: '启用实名/活体核验', type: 'switch' },
+      { key: 'provider_realname_url', label: '实名核验服务地址', type: 'url' },
+      { key: 'provider_realname_key', label: '实名核验密钥（只写不回显）', type: 'password' },
+      { key: 'provider_education_enabled', label: '启用学历在线核验', type: 'switch' },
+      { key: 'provider_education_url', label: '学历核验服务地址', type: 'url' },
+      { key: 'provider_pay_enabled', label: '启用真实支付网关', type: 'switch' },
+      { key: 'provider_pay_url', label: '支付网关地址', type: 'url' },
+      { key: 'provider_pay_key', label: '支付商户密钥（只写不回显）', type: 'password' },
+      { key: 'provider_sms_enabled', label: '启用短信验证码', type: 'switch' },
+      { key: 'provider_sms_url', label: '短信服务地址', type: 'url' },
+      { key: 'provider_virtual_phone_enabled', label: '启用虚拟号码保护', type: 'switch' },
+      { key: 'provider_virtual_phone_url', label: '虚拟号码服务地址', type: 'url' },
+      { key: 'provider_content_audit_enabled', label: '启用自动内容风控', type: 'switch' },
+      { key: 'provider_content_audit_url', label: '内容风控服务地址', type: 'url' }
+    ]
+  }
+]
+
+const ALL_KEYS = GROUPS.reduce((acc, g) => acc.concat(g.fields.map(f => f.key)), [])
+const FIELD_MAP = {}
+for (const g of GROUPS) for (const f of g.fields) FIELD_MAP[f.key] = Object.assign({ group: g.key }, f)
+
+// 敏感字段掩码：只写不回显
+function isSecret(key) { return FIELD_MAP[key] && FIELD_MAP[key].type === 'password' }
+
+function num(key, fallback) {
+  const v = Number(cfg(key, ''))
+  return Number.isFinite(v) && v >= 0 ? v : fallback
+}
+function json(key, fallback) {
+  try { return JSON.parse(cfg(key, '')) } catch (e) { return fallback }
+}
+function flag(key, envName) {
+  if (cfg(key, '') !== '') return cfg(key) === '1'
+  return envName ? process.env[envName] === '1' : false
+}
+// 后台配置优先，环境变量兜底（便于部署脚本注入）
+function providerUrl(key, envName) {
+  return cfg(key, '') || (envName ? process.env[envName] || '' : '')
+}
+
+// 第三方服务接入状态（后台展示）
+function providerStatus(origin) {
+  const svc = [
+    { key: 'realname', label: '实名核验 + 人脸识别活体', fallback: '人工复核认证材料', group: '认证' },
+    { key: 'education', label: '学历在线核验（学信网）', fallback: '人工复核学历材料', group: '认证' },
+    { key: 'occupation', label: '职业/在职证明核验', fallback: '人工复核工牌/在职证明', group: '认证' },
+    { key: 'asset', label: '房产/车产核验', fallback: '人工复核房产证/行驶证', group: '认证' },
+    { key: 'pay', label: '微信/支付宝支付', fallback: '内置模拟支付桩（下单→确认即时生效）', group: '商业化' },
+    { key: 'sms', label: '短信验证码', fallback: '手机号密码注册登录（无需短信）', group: '账户' },
+    { key: 'virtual_phone', label: '线下见面虚拟号码', fallback: '功能入口已预留，待服务商确定', group: '安全' },
+    { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '红娘人工审核 + 风控日志', group: '风控' }
+  ]
+  return svc.map(s => {
+    const enabled = flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)
+    const url = providerUrl(`provider_${s.key}_url`, `PROVIDER_${s.key.toUpperCase()}_URL`) ||
+      (s.key === 'realname' ? process.env.VERIFY_PROVIDER_URL || '' : (s.key === 'pay' ? process.env.PAY_PROVIDER_URL || '' : ''))
+    const configured = enabled && !!url
+    return Object.assign({}, s, {
+      mode: configured ? 'external' : 'fallback',
+      mode_label: configured ? '已接入第三方' : '内置/人工兜底',
+      url: configured ? url : '',
+      fallback: s.fallback
+    })
+  })
+}
+
+function list() {
+  const rows = all('SELECT key,value,updated_at FROM config')
+  const map = {}
+  for (const r of rows) map[r.key] = r
+  return {
+    groups: GROUPS.map(g => ({
+      key: g.key, label: g.label, hint: g.hint || '',
+      fields: g.fields.map(f => ({
+        key: f.key, label: f.label, type: f.type, hint: f.hint || '',
+        value: isSecret(f.key) ? (map[f.key] && map[f.key].value ? '******' : '') : (f.type === 'json' ? prettyJson(map[f.key] && map[f.key].value) : (map[f.key] ? map[f.key].value : '')),
+        updated_at: map[f.key] ? map[f.key].updated_at : ''
+      }))
+    })),
+    providers: providerStatus()
+  }
+}
+
+function prettyJson(s) {
+  if (!s) return ''
+  try { return JSON.stringify(JSON.parse(s), null, 2) } catch (e) { return s }
+}
+
+function set(key, rawValue, { allowNew = false } = {}) {
+  const f = FIELD_MAP[key]
+  if (!f) {
+    if (!allowNew) throw Object.assign(new Error('配置项不存在'), { status: 404 })
+  } else {
+    let v = rawValue
+    if (f.type === 'number') {
+      v = Number(v)
+      if (!Number.isFinite(v) || v < 0) throw Object.assign(new Error(f.label + '须为非负数字'), { status: 400 })
+      v = String(v)
+    } else if (f.type === 'switch') {
+      v = (v === true || v === '1' || v === 1 || v === 'true') ? '1' : '0'
+    } else if (f.type === 'json') {
+      try { JSON.parse(v) } catch (e) { throw Object.assign(new Error(f.label + '须为合法 JSON'), { status: 400 }) }
+      v = JSON.stringify(JSON.parse(v))
+    } else if (f.type === 'url') {
+      v = String(v || '').trim().slice(0, 500)
+      if (v && !/^https?:\/\//.test(v)) throw Object.assign(new Error('服务地址须以 http:// 或 https:// 开头'), { status: 400 })
+    } else {
+      v = String(v == null ? '' : v).slice(0, 20000)
+    }
+    // 掩码值不覆盖库中旧密钥
+    if (isSecret(key) && v === '******') return { ok: true, key, kept: true }
+    run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', [key, v, now()])
+    return { ok: true, key, value: isSecret(key) ? '******' : v }
+  }
+  run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', [key, String(rawValue), now()])
+  return { ok: true, key, value: String(rawValue) }
+}
+
+function bulkSave(items) {
+  if (!Array.isArray(items)) throw Object.assign(new Error('参数格式无效'), { status: 400 })
+  for (const it of items) set(it.key, it.value)
+  return list()
+}
+
+module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, providerUrl, list, set, bulkSave, providerStatus }

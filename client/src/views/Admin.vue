@@ -1,65 +1,103 @@
 <template>
   <div class="page" style="max-width:960px">
     <h2 class="title">管理后台</h2>
-    <div class="card">
-      <h3 class="title" style="font-size:16px">运营概览</h3>
-      <div class="grid3">
-        <div><div class="muted">注册用户</div><strong style="font-size:22px">{{ stats.users || 0 }}</strong></div>
-        <div><div class="muted">待审核认证</div><strong style="font-size:22px">{{ stats.verifications_pending || 0 }}</strong></div>
-        <div><div class="muted">付费订单</div><strong style="font-size:22px">{{ stats.paid_orders || 0 }}</strong></div>
-        <div><div class="muted">GMV (元)</div><strong style="font-size:22px">{{ ((stats.gmv_cents || 0) / 100).toFixed(2) }}</strong></div>
-        <div><div class="muted">牵线数</div><strong style="font-size:22px">{{ stats.intros || 0 }}</strong></div>
-        <div><div class="muted">动态数</div><strong style="font-size:22px">{{ stats.moments || 0 }}</strong></div>
-      </div>
+    <div class="tabs">
+      <button v-for="t in tabs" :key="t.k" class="tab" :class="{ active: tab === t.k }" @click="tab = t.k; load()">{{ t.label }}</button>
     </div>
-    <div class="card">
-      <h3 class="title" style="font-size:16px">配置中心（唯一真相源）</h3>
-      <div v-for="c in configs" :key="c.key" class="field">
-        <label>{{ c.key }}</label>
-        <div class="row">
-          <input v-model="c.value" />
-          <button class="btn btn-sm" :disabled="busy" @click="saveConfig(c)">保存</button>
+
+    <template v-if="tab === 'stats'">
+      <div class="card">
+        <h3 class="title" style="font-size:16px">运营概览</h3>
+        <div class="grid3">
+          <div><div class="muted">注册用户</div><strong style="font-size:22px">{{ stats.users || 0 }}</strong></div>
+          <div><div class="muted">待审核认证</div><strong style="font-size:22px">{{ stats.verifications_pending || 0 }}</strong></div>
+          <div><div class="muted">付费订单</div><strong style="font-size:22px">{{ stats.paid_orders || 0 }}</strong></div>
+          <div><div class="muted">GMV (元)</div><strong style="font-size:22px">{{ ((stats.gmv_cents || 0) / 100).toFixed(2) }}</strong></div>
+          <div><div class="muted">牵线数</div><strong style="font-size:22px">{{ stats.intros || 0 }}</strong></div>
+          <div><div class="muted">动态数</div><strong style="font-size:22px">{{ stats.moments || 0 }}</strong></div>
         </div>
       </div>
-      <div class="muted">当前动态域名：{{ origin }}</div>
-    </div>
-    <div class="card">
-      <h3 class="title" style="font-size:16px">风控日志</h3>
-      <div v-if="!risks.length" class="muted">暂无风控记录</div>
-      <div v-for="r in risks" :key="r.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ r.kind }} · {{ r.user_id || '匿名' }} · {{ r.detail }} · {{ r.created_at.slice(0, 19).replace('T', ' ') }}</div>
-    </div>
-    <div class="card">
-      <h3 class="title" style="font-size:16px">角色与账号状态</h3>
-      <div class="row">
-        <input v-model.trim="targetId" class="input" placeholder="用户 ID" />
-        <select v-model="role" class="input" style="width:130px"><option value="user">普通用户</option><option value="matchmaker">红娘</option><option value="admin">管理员</option></select>
-        <button class="btn btn-sm" :disabled="busy" @click="setRole">设角色</button>
-        <button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStatus('disabled')">禁用</button>
-        <button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStatus('active')">解禁</button>
+      <div class="card">
+        <h3 class="title" style="font-size:16px">角色与账号状态</h3>
+        <div class="row" style="flex-wrap:wrap">
+          <input v-model.trim="targetId" class="input" placeholder="用户 ID" style="flex:1;min-width:160px" />
+          <select v-model="role" class="input" style="width:130px"><option value="user">普通用户</option><option value="matchmaker">红娘</option><option value="admin">管理员</option></select>
+          <button class="btn btn-sm" :disabled="busy" @click="setRole">设角色</button>
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStatus('disabled')">禁用</button>
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStatus('active')">解禁</button>
+        </div>
       </div>
-    </div>
+      <div class="card">
+        <h3 class="title" style="font-size:16px">风控日志</h3>
+        <div v-if="!risks.length" class="muted">暂无风控记录</div>
+        <div v-for="r in risks" :key="r.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ r.kind }} · {{ r.user_id || '匿名' }} · {{ r.detail }} · {{ r.created_at.slice(0, 19).replace('T', ' ') }}</div>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'config'">
+      <div class="muted" style="margin-bottom:12px">全部运营参数由此管理，保存即刻生效（服务端配置表为唯一真相源）。当前动态域名：{{ origin }}</div>
+      <div v-for="g in groups" :key="g.key" class="card">
+        <h3 class="title" style="font-size:16px">{{ g.label }}</h3>
+        <div v-if="g.hint" class="muted" style="margin-bottom:10px">{{ g.hint }}</div>
+        <div v-for="f in g.fields" :key="f.key" class="field">
+          <label>{{ f.label }}</label>
+          <template v-if="f.type === 'switch'">
+            <button class="btn btn-sm" :class="f.value === '1' ? '' : 'btn-ghost'" @click="toggleSwitch(f)">{{ f.value === '1' ? '已启用' : '未启用' }}</button>
+          </template>
+          <template v-else-if="f.type === 'json'">
+            <textarea v-model="f.value" rows="5" class="input" style="font-family:monospace;font-size:12px"></textarea>
+          </template>
+          <template v-else>
+            <input v-model="f.value" :type="f.type === 'password' ? 'password' : 'text'" />
+          </template>
+          <div v-if="f.hint" class="muted" style="font-size:12px;margin-top:4px">{{ f.hint }}</div>
+          <button v-if="f.type !== 'switch'" class="btn btn-sm btn-ghost" style="margin-top:6px" :disabled="busy" @click="saveField(f)">保存</button>
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'providers'">
+      <div class="muted" style="margin-bottom:12px">第三方服务先以功能入口 + 内置桩/人工复核兜底运行；确定服务商后在「配置中心 → 第三方服务接入」填地址并启用即自动切换，未配置不影响主流程。</div>
+      <div class="card">
+        <div v-for="p in providers" :key="p.key" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
+          <div class="row-between"><strong>{{ p.group }} · {{ p.label }}</strong><span class="tag" :class="p.mode === 'external' ? '' : 'tag-gray'">{{ p.mode_label }}</span></div>
+          <div class="muted" style="margin-top:4px">{{ p.mode === 'external' ? ('服务地址：' + p.url) : ('当前兜底：' + p.fallback) }}</div>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { api } from '../api'
 const toast = inject('toast')
-const stats = ref({}), configs = ref([]), risks = ref([]), origin = ref(''), busy = ref(false)
+const tabs = [{ k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' }, { k: 'providers', label: '第三方服务' }]
+const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false)
 const targetId = ref(''), role = ref('user')
 async function load() {
   try {
-    stats.value = await api.get('/admin/stats')
-    const cfg = await api.get('/admin/config')
-    configs.value = cfg.items || []; origin.value = cfg.origin
-    risks.value = (await api.get('/admin/risk-logs')).items || []
+    if (tab.value === 'stats') {
+      stats.value = await api.get('/admin/stats')
+      risks.value = (await api.get('/admin/risk-logs')).items || []
+    } else if (tab.value === 'config') {
+      const r = await api.get('/admin/config')
+      groups.value = r.groups || []; origin.value = r.origin
+    } else if (tab.value === 'providers') {
+      providers.value = (await api.get('/admin/providers')).items || []
+    }
   } catch (e) { toast(e.message) }
 }
-async function saveConfig(c) {
+async function saveField(f) {
   if (busy.value) return
   busy.value = true
-  try { await api.put('/admin/config/' + c.key, { value: c.value }); toast('已保存 ' + c.key) }
+  try { await api.put('/admin/config/' + f.key, { value: f.value }); toast('已保存 ' + f.label); load() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
+}
+async function toggleSwitch(f) {
+  const val = f.value === '1' ? '0' : '1'
+  try { await api.put('/admin/config/' + f.key, { value: val }); toast('已' + (val === '1' ? '启用' : '关闭') + ' ' + f.label); load() }
+  catch (e) { toast(e.message) }
 }
 async function setRole() {
   if (!targetId.value) return toast('请填写用户 ID')

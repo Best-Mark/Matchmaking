@@ -18,6 +18,9 @@ router.post('/workbench/intros', authRequired, roleRequired('matchmaker', 'admin
 router.get('/workbench/intros', authRequired, roleRequired('matchmaker', 'admin'), (req, res) =>
   res.json({ items: match.allIntros() }))
 
+// 线下见面虚拟号码保护（功能入口，待服务商确定）
+router.post('/virtual-phone', authRequired, asyncHandler(async (req, res) =>
+  res.json(await require('../services/providers').requestVirtualPhone(req.user.id, req.body || {}))))
 // C 端我的牵线
 router.get('/intros', authRequired, (req, res) => res.json({ items: match.myIntros(req.user.id) }))
 router.post('/intros/:id/respond', authRequired, asyncHandler((req, res) =>

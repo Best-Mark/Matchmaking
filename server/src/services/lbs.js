@@ -1,7 +1,8 @@
 'use strict'
-const { get, all, run, cfg } = require('../db')
-const { now, clamp, distanceKm, fuzzyDistance, jsonParse } = require('../utils/helpers')
+const { get, all, run } = require('../db')
+const { now, clamp, distanceKm, fuzzyDistance } = require('../utils/helpers')
 const { publicProfile, isBlockedEither, inPrivacyZone } = require('./profile')
+const settings = require('./settings')
 
 // GeoHash 编码（空间索引 & 相遇轨迹用）
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
@@ -27,7 +28,7 @@ function checkVirtualLocation(userId, lat, lng, prev) {
   if (!prev || prev.lat == null || prev.lng == null || !prev.at) return true
   const hours = Math.max(1 / 60, (Date.now() - new Date(prev.at).getTime()) / 3600000)
   const km = distanceKm(prev.lat, prev.lng, lat, lng)
-  if (km / hours > 900) {
+  if (km / hours > settings.num('virtual_location_max_kmh', 900)) {
     run('INSERT INTO risk_logs(id,user_id,kind,detail,created_at) VALUES(?,?,?,?,?)',
       ['rk_' + Math.random().toString(36).slice(2, 10), userId, 'virtual_location', `位移 ${km.toFixed(1)}km / ${(hours * 60).toFixed(1)}min`, now()])
     return false
@@ -43,9 +44,10 @@ function updateLocation(userId, lat, lng) {
   }
   run('UPDATE profiles SET lat=?, lng=?, updated_at=? WHERE user_id=?', [clamp(lat, -90, 90, 0), clamp(lng, -180, 180, 0), now(), userId])
   const day = now().slice(0, 10)
-  const gh = geohash(lat, lng, 5)
+  const precision = clamp(settings.num('geohash_precision', 5), 4, 8, 5)
+  const gh = geohash(lat, lng, precision)
   run('INSERT OR REPLACE INTO tracks(user_id,day,geohash,lat,lng,created_at) VALUES(?,?,?,?,?,?)', [userId, day, gh, lat, lng, now()])
-  return { ok: true, geohash: geohash(lat, lng) }
+  return { ok: true, geohash: gh }
 }
 
 function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, education, page = 1, size = 20 } = {}) {
@@ -53,7 +55,8 @@ function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, educati
   if (!me) return { items: [], total: 0 }
   lat = lat != null ? Number(lat) : me.lat
   lng = lng != null ? Number(lng) : me.lng
-  const radius = clamp(radius_km, 0.5, 50, Number(cfg('nearby_default_km', '5')) || 5)
+  const maxKm = settings.num('nearby_max_km', 50)
+  const radius = clamp(radius_km, 0.5, maxKm, settings.num('nearby_default_km', 5))
   if (lat == null || lng == null) return { items: [], total: 0, tip: '请先授权定位或填写所在城市' }
 
   const rows = all('SELECT user_id, gender, birth_year, education, income, occupation_type, lat, lng, visible_nearby, invisible, privacy_zones FROM profiles WHERE user_id != ?', [userId])
@@ -91,7 +94,8 @@ function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, educati
 }
 
 // 相遇轨迹：近 7 天生活轨迹有交集（同日同 GeoHash 网格）
-function encounters(userId, days = 7) {
+function encounters(userId, days) {
+  days = days || settings.num('encounter_days', 7)
   const mine = all('SELECT day, geohash FROM tracks WHERE user_id=? AND created_at >= ?', [userId, new Date(Date.now() - days * 86400000).toISOString()])
   if (!mine.length) return { items: [], tip: '开启定位并记录几天生活轨迹后，可看到相遇的人' }
   const map = new Map()

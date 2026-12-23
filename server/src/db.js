@@ -259,14 +259,10 @@ function migrate() {
   addColumnIfMissing('matchmaker_intros', 'a_yes', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('matchmaker_intros', 'b_yes', "INTEGER NOT NULL DEFAULT 0")
 
-  // 幂等种子配置（INSERT OR IGNORE 绝不覆盖已存值）
+  // 幂等种子配置（INSERT OR IGNORE 绝不覆盖已存值；全部运营参数由 settings.js GROUPS 管理）
   const ts = new Date().toISOString()
   const seeds = [
-    ['daily_greeting_free', '10'],
-    ['nearby_default_km', '5'],
-    ['free_greeting_limit', '10'],
-    ['point_signin', '5'],
-    ['point_complete_profile', '30'],
+    // 会员与定价
     ['plans', JSON.stringify([
       { code: 'trial3', name: '体验卡 3天', days: 3, amount_cents: 990 },
       { code: 'trial7', name: '体验卡 7天', days: 7, amount_cents: 1990 },
@@ -274,7 +270,44 @@ function migrate() {
       { code: 'quarter', name: 'VIP 季卡', days: 90, amount_cents: 26900, level: 1 },
       { code: 'year', name: 'SVIP 年卡', days: 365, amount_cents: 89900, level: 2 },
       { code: 'svip_month', name: 'SVIP 红娘会员', days: 30, amount_cents: 29900, level: 2 }
-    ])]
+    ])],
+    ['point_redeem_cost', '500'],
+    ['point_redeem_days', '1'],
+    ['svip_weekly_recommend', '5'],
+    // 打招呼与互动
+    ['daily_greeting_free', '10'],
+    ['greeting_dedup_hours', '1'],
+    ['greet_templates', JSON.stringify([
+      '你好，看了资料觉得挺契合的，方便认识一下吗？',
+      '同城又是相近的圈层，想和你聊聊，不着急慢慢来～',
+      '你好，认真看了你的介绍，感觉三观很合，冒昧打个招呼。'
+    ])],
+    ['gifts', JSON.stringify([
+      { code: 'flower', name: '一束鲜花', points: 10 },
+      { code: 'coffee', name: '一杯咖啡', points: 20 }
+    ])],
+    ['message_max_len', '500'],
+    // 积分与成长
+    ['point_signin', '5'],
+    ['point_complete_profile', '30'],
+    ['point_complete_threshold', '80'],
+    // LBS 与隐私
+    ['nearby_default_km', '5'],
+    ['nearby_max_km', '50'],
+    ['virtual_location_max_kmh', '900'],
+    ['encounter_days', '7'],
+    ['geohash_precision', '5'],
+    // 内容与活动
+    ['activity_default_capacity', '20'],
+    ['moment_max_images', '9'],
+    ['profile_max_photos', '12'],
+    // 第三方服务接入（默认全关，走内置桩/人工复核）
+    ['provider_realname_enabled', '0'], ['provider_realname_url', ''], ['provider_realname_key', ''],
+    ['provider_education_enabled', '0'], ['provider_education_url', ''],
+    ['provider_pay_enabled', '0'], ['provider_pay_url', ''], ['provider_pay_key', ''],
+    ['provider_sms_enabled', '0'], ['provider_sms_url', ''],
+    ['provider_virtual_phone_enabled', '0'], ['provider_virtual_phone_url', ''],
+    ['provider_content_audit_enabled', '0'], ['provider_content_audit_url', '']
   ]
   for (const [k, v] of seeds) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [k, v, ts])
 }

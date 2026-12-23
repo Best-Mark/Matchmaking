@@ -6,6 +6,8 @@ const { authRequired, optionalAuth } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 const { requestOrigin } = require('../utils/origin')
 
+router.post('/sms-code', asyncHandler(async (req, res) =>
+  res.json(await require('../services/providers').requestSmsCode(req.body.phone))))
 router.post('/register', asyncHandler((req, res) => res.json(users.register(req.body || {}))))
 router.post('/login', asyncHandler((req, res) => res.json(users.login(req.body || {}))))
 router.get('/me', authRequired, (req, res) => res.json({ user: users.getAccount(req.user.id) }))

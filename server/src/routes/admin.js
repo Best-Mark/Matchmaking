@@ -1,29 +1,20 @@
 'use strict'
 const express = require('express')
 const router = express.Router()
-const { get, all, run, cfg } = require('../db')
+const { get, all, run } = require('../db')
 const { authRequired, roleRequired } = require('../utils/auth')
-const { now } = require('../utils/helpers')
+const { now, asyncHandler } = require('../utils/helpers')
 const { requestOrigin } = require('../utils/origin')
+const settings = require('../services/settings')
 
 router.use(authRequired, roleRequired('admin'))
 
-router.get('/config', (req, res) => {
-  const rows = all('SELECT key,value,updated_at FROM config ORDER BY key')
-  res.json({ items: rows.map(r => ({ key: r.key, value: r.value, updated_at: r.updated_at })), origin: requestOrigin(req) })
-})
-router.put('/config/:key', (req, res) => {
-  const key = req.params.key
-  if (!get('SELECT key FROM config WHERE key=?', [key])) return res.status(404).json({ error: '配置项不存在' })
-  let v = req.body.value
-  if (key === 'plans') {
-    try { JSON.parse(v) } catch (e) { return res.status(400).json({ error: '套餐配置须为合法 JSON' }) }
-  } else if (['daily_greeting_free', 'nearby_default_km', 'point_signin', 'point_complete_profile'].includes(key)) {
-    v = String(Math.max(0, Number(v) || 0))
-  }
-  run('UPDATE config SET value=?, updated_at=? WHERE key=?', [String(v), now(), key])
-  res.json({ ok: true, key, value: String(v) })
-})
+// 配置中心唯一真相源：GROUPS schema 自动渲染 + 第三方服务接入状态
+router.get('/config', (req, res) => res.json(Object.assign(settings.list(), { origin: requestOrigin(req) })))
+router.put('/config/:key', asyncHandler((req, res) => res.json(settings.set(req.params.key, req.body.value))))
+router.post('/config/bulk', asyncHandler((req, res) => res.json(settings.bulkSave(req.body.items))))
+router.get('/providers', (req, res) => res.json({ items: settings.providerStatus() }))
+
 router.get('/risk-logs', (req, res) => res.json({ items: all('SELECT * FROM risk_logs ORDER BY created_at DESC LIMIT 100') }))
 router.get('/stats', (req, res) => {
   const count = t => get('SELECT COUNT(*) AS n FROM ' + t).n

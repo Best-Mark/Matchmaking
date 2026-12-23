@@ -77,4 +77,7 @@
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
 ## 后台 `/api/admin`（仅 admin）
-GET/PUT `/config`、GET `/risk-logs`、GET `/stats`、POST `/users/:id/role`、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 第三方服务状态）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/risk-logs`、GET `/stats`、POST `/users/:id/role`、POST `/users/:id/status`
+
+## 第三方服务功能入口
+POST `/auth/sms-code` 短信验证码、POST `/match/virtual-phone` 虚拟号码、POST `/membership/notify` 支付回调；未配置服务商时返回 `available:false` 或走内置桩，不阻塞主流程。

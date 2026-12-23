@@ -4,7 +4,7 @@
     <div class="card">
       <div class="row-between"><strong>当前身份</strong><span class="tag">{{ m.active ? (m.vip_level >= 2 ? 'SVIP 红娘会员' : 'VIP 尊享会员') : '免费会员' }}</span></div>
       <div class="muted" style="margin-top:6px">有效期至：{{ m.vip_expires_at ? m.vip_expires_at.slice(0, 10) : '—' }} · 积分 {{ m.points || 0 }}</div>
-      <button class="btn btn-ghost btn-sm" style="margin-top:10px" :disabled="busy" @click="redeem">500 积分兑换 1 天会员</button>
+      <button class="btn btn-ghost btn-sm" style="margin-top:10px" :disabled="busy" @click="redeem">{{ m.redeem_cost || 500 }} 积分兑换 {{ m.redeem_days || 1 }} 天会员</button>
     </div>
     <div class="card">
       <h3 class="title" style="font-size:16px">分层权益</h3>

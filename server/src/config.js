@@ -24,9 +24,8 @@ module.exports = {
   BASE_URL: process.env.BASE_URL || 'http://localhost:5173',
   TOKEN_SECRET: process.env.TOKEN_SECRET || 'matchmaking-dev-secret-change-in-prod',
   TOKEN_TTL: 30 * 24 * 3600,
-  // 外部第三方能力（实名/活体/学信网/支付）接入点，缺省为内置桩
-  VERIFY_PROVIDER_URL: process.env.VERIFY_PROVIDER_URL || '',
-  PAY_PROVIDER_URL: process.env.PAY_PROVIDER_URL || '',
+  // 外部第三方能力接入点统一由后台 config 表管理（见 services/settings.js GROUPS）
+  // 这里仅保留环境变量兜底，方便部署脚本注入；后台配置优先
   EXTERNAL_TIMEOUT_MS: Number(process.env.EXTERNAL_TIMEOUT_MS || 6000),
   DAILY_GREETING_FREE: 10,
   NEARBY_DEFAULT_KM: 5

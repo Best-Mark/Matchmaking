@@ -2,6 +2,7 @@
 const { get, all, run, tx } = require('../db')
 const { now, uid, jsonParse, safeArray } = require('../utils/helpers')
 const { publicProfile } = require('./profile')
+const settings = require('./settings')
 
 const STAGES = ['registered', 'active', 'paid', 'matched', 'met', 'deal', 'lost']
 const STAGE_LABELS = {
@@ -126,7 +127,7 @@ function createActivity({ title, city, address, start_at, capacity, fee_cents })
   const id = uid('a_')
   run('INSERT INTO activities(id,title,city,address,start_at,capacity,fee_cents,status,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
     [id, String(title).slice(0, 100), String(city || '').slice(0, 40), String(address || '').slice(0, 200),
-      String(start_at || ''), Math.max(1, Number(capacity) || 20), Math.max(0, Number(fee_cents) || 0), 'open', now()])
+      String(start_at || ''), Math.max(1, Number(capacity) || settings.num('activity_default_capacity', 20)), Math.max(0, Number(fee_cents) || 0), 'open', now()])
   return get('SELECT * FROM activities WHERE id=?', [id])
 }
 function signupActivity(userId, activityId) {

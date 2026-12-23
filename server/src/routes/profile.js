@@ -22,8 +22,8 @@ router.post('/block/:id', authRequired, (req, res) => res.json(profile.blockUser
 router.delete('/block/:id', authRequired, (req, res) => res.json(profile.unblockUser(req.user.id, req.params.id)))
 router.get('/blocks', authRequired, (req, res) => res.json({ items: profile.myBlocks(req.user.id) }))
 router.get('/greet-templates', authRequired, (req, res) => {
-  const { GREET_TEMPLATES, GIFTS } = require('../services/interaction')
-  res.json({ templates: GREET_TEMPLATES, gifts: GIFTS })
+  const { greetTemplates, gifts } = require('../services/interaction')
+  res.json({ templates: greetTemplates(), gifts: gifts() })
 })
 router.get('/:id', authRequired, (req, res) => {
   const p = profile.publicProfile(req.params.id, req.user.id)

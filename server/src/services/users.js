@@ -1,7 +1,8 @@
 'use strict'
-const { get, all, run, tx, cfg } = require('../db')
+const { get, all, run, tx } = require('../db')
 const { hashPassword, verifyPassword, signToken } = require('../utils/auth')
-const { now, uid, jsonParse, isVipActive, vipLevel } = require('../utils/helpers')
+const { now, uid, isVipActive, vipLevel } = require('../utils/helpers')
+const settings = require('./settings')
 
 const PHONE_RE = /^1[3-9]\d{9}$/
 
@@ -111,7 +112,7 @@ function signin(userId) {
   const today = now().slice(0, 10)
   const got = get("SELECT id FROM point_logs WHERE user_id=? AND reason LIKE ? AND created_at >= ?", [userId, '每日签到%', today + 'T00:00:00'])
   if (got) return { done: true, points: get('SELECT points FROM users WHERE id=?', [userId]).points }
-  const p = Number(cfg('point_signin', '5')) || 5
+  const p = settings.num('point_signin', 5)
   addPoints(userId, p, '每日签到')
   return { done: false, added: p, points: get('SELECT points FROM users WHERE id=?', [userId]).points }
 }
