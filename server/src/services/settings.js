@@ -92,11 +92,29 @@ const GROUPS = [
     ]
   },
   {
+    key: 'matching', label: '匹配融合度',
+    hint: '融合度由价值观、生活方式、择偶期待、基础条件、资料与认证五个维度加权计算（0~100）。C 端只展示契合等级与共同标签，红娘工作台展示精确分数与逐项明细；后台权重仅影响此后推荐排序，不硬性过滤候选。',
+    fields: [
+      { key: 'fusion_enabled', label: '启用融合度计算与排序加权', type: 'switch' },
+      { key: 'fusion_weight', label: '融合度在推荐综合分中的权重（0~1）', type: 'number', hint: '0=只做展示不参与排序；建议 0.2~0.4' },
+      { key: 'fusion_level_high', label: '「契合度很高」最低分', type: 'number' },
+      { key: 'fusion_level_mid', label: '「契合度较高」最低分', type: 'number' }
+    ]
+  },
+  {
     key: 'content', label: '内容与活动',
+    hint: '结构化选项由后台 JSON 数组维护，前台资料页按此渲染多选标签，并直接参与融合度计算；照片类型由用户自标，服务端做尺寸/格式/清晰度校验，取图失败时记录未校验而不阻断主流程。',
     fields: [
       { key: 'activity_default_capacity', label: '线下活动默认名额', type: 'number' },
       { key: 'moment_max_images', label: '动态最多图片数', type: 'number' },
-      { key: 'profile_max_photos', label: '资料最多生活照数', type: 'number' }
+      { key: 'profile_max_photos', label: '资料最多生活照数', type: 'number' },
+      { key: 'profile_values_options', label: '价值观标准选项（JSON 数组）', type: 'json' },
+      { key: 'profile_lifestyle_options', label: '生活方式标准选项（JSON 数组）', type: 'json' },
+      { key: 'profile_partner_options', label: '择偶期待标准选项（JSON 数组）', type: 'json' },
+      { key: 'profile_photo_check_enabled', label: '启用服务端照片质量校验', type: 'switch' },
+      { key: 'profile_photo_min_side', label: '照片最短边像素下限', type: 'number' },
+      { key: 'profile_photo_max_mb', label: '照片大小上限（MB）', type: 'number' },
+      { key: 'profile_photo_min_sharpness', label: '照片清晰度下限（拉普拉斯方差）', type: 'number', hint: '过低判定为模糊/空白图，取图失败不阻断' }
     ]
   },
   {
@@ -116,7 +134,10 @@ const GROUPS = [
       { key: 'provider_virtual_phone_enabled', label: '启用虚拟号码保护', type: 'switch' },
       { key: 'provider_virtual_phone_url', label: '虚拟号码服务地址', type: 'url' },
       { key: 'provider_content_audit_enabled', label: '启用自动内容风控', type: 'switch' },
-      { key: 'provider_content_audit_url', label: '内容风控服务地址', type: 'url' }
+      { key: 'provider_content_audit_url', label: '内容风控服务地址', type: 'url' },
+      { key: 'provider_photo_ai_enabled', label: '启用人像视觉识别（近身/半身/全身/场景）', type: 'switch' },
+      { key: 'provider_photo_ai_url', label: '人像识别服务地址', type: 'url' },
+      { key: 'provider_photo_ai_key', label: '人像识别密钥（只写不回显）', type: 'password' }
     ]
   }
 ]
@@ -154,7 +175,8 @@ function providerStatus(origin) {
     { key: 'pay', label: '微信/支付宝支付', fallback: '内置模拟支付桩（下单→确认即时生效）', group: '商业化' },
     { key: 'sms', label: '短信验证码', fallback: '手机号密码注册登录（无需短信）', group: '账户' },
     { key: 'virtual_phone', label: '线下见面虚拟号码', fallback: '功能入口已预留，待服务商确定', group: '安全' },
-    { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '红娘人工审核 + 风控日志', group: '风控' }
+    { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '红娘人工审核 + 风控日志', group: '风控' },
+    { key: 'photo_ai', label: '照片近身/远身视觉识别', fallback: '用户自标 + sharp 尺寸/清晰度校验', group: '资料' }
   ]
   return svc.map(s => {
     const enabled = flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)

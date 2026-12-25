@@ -3,6 +3,7 @@ const { get, all, run, tx } = require('../db')
 const { now, uid, jsonParse, safeArray } = require('../utils/helpers')
 const { publicProfile } = require('./profile')
 const settings = require('./settings')
+const fusion = require('./fusion')
 
 const STAGES = ['registered', 'active', 'paid', 'matched', 'met', 'deal', 'lost']
 const STAGE_LABELS = {
@@ -41,10 +42,10 @@ function updateCrm(userId, { stage, internal_tags, note, matchmaker_id }) {
   return get('SELECT * FROM crm_profiles WHERE user_id=?', [userId])
 }
 
-function recommendCandidates(matchmakerId, { city, gender, min_age, max_age, education, stage, limit = 30 } = {}) {
+function recommendCandidates(matchmakerId, { city, gender, min_age, max_age, education, stage, for_user, limit = 30 } = {}) {
   const year = new Date().getFullYear()
   let sql = `SELECT p.user_id, p.gender, p.birth_year, p.city, p.education, p.occupation, p.income, p.about,
-             c.stage, c.internal_tags, u.vip_level, u.nickname
+             p.completeness, c.stage, c.internal_tags, u.vip_level, u.nickname
              FROM profiles p JOIN users u ON u.id=p.user_id
              LEFT JOIN crm_profiles c ON c.user_id=p.user_id WHERE u.status='active'`
   const params = []
@@ -52,14 +53,25 @@ function recommendCandidates(matchmakerId, { city, gender, min_age, max_age, edu
   if (gender) { sql += ' AND p.gender=?'; params.push(Number(gender)) }
   if (education) { sql += ' AND p.education=?'; params.push(education) }
   if (stage) { sql += ' AND c.stage=?'; params.push(stage) }
-  sql += ' ORDER BY u.vip_level DESC, p.completeness DESC LIMIT ?'
-  params.push(Math.min(100, Math.max(1, Number(limit) || 30)))
-  return all(sql, params).map(r => {
+  sql += ' ORDER BY u.vip_level DESC, p.completeness DESC LIMIT 200'
+  const ref = for_user ? get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [for_user]) : null
+  const items = all(sql, params).map(r => {
     const age = r.birth_year ? year - r.birth_year : null
     if (min_age && (age == null || age < Number(min_age))) return null
     if (max_age && (age == null || age > Number(max_age))) return null
-    return Object.assign(r, { age, internal_tags: jsonParse(r.internal_tags, []) })
+    if (ref && r.user_id === ref.id) return null
+    return Object.assign(r, { age, internal_tags: jsonParse(r.internal_tags, []), fusion: ref ? fusion.full(ref.id, r.user_id) : null })
   }).filter(Boolean)
+  if (ref) items.sort((a, b) => b.fusion.score - a.fusion.score || (b.completeness || 0) - (a.completeness || 0))
+  return items.slice(0, Math.min(100, Math.max(1, Number(limit) || 30)))
+}
+
+// 红娘精确融合度明细：两位相亲者之间计算，含逐项得分与共同标签
+function fusionDetail(userA, userB) {
+  const a = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [userA])
+  const b = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [userB])
+  if (!a || !b || a.id === b.id) throw Object.assign(new Error('请选择两位不同的有效相亲者'), { status: 400 })
+  return Object.assign({ user_a: a.id, user_b: b.id }, fusion.full(a.id, b.id))
 }
 
 function createIntro(matchmakerId, { user_a, user_b, card_text }) {
@@ -140,7 +152,7 @@ function signupActivity(userId, activityId) {
 }
 
 module.exports = {
-  STAGES, STAGE_LABELS, ensureCrm, crmList, updateCrm, recommendCandidates,
+  STAGES, STAGE_LABELS, ensureCrm, crmList, updateCrm, recommendCandidates, fusionDetail,
   createIntro, respondIntro, myIntros, allIntros, pendingVerifications,
   listActivities, createActivity, signupActivity
 }

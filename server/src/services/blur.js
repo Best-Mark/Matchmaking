@@ -51,25 +51,25 @@ function safeUrl(raw) {
   return u
 }
 
-function fetchBinary(raw, redirects = 0) {
+function fetchBinary(raw, redirects = 0, maxBytes = MAX_BYTES) {
   return new Promise((resolve, reject) => {
     const u = safeUrl(raw)
     if (!u) return reject(new Error('图片地址不可用'))
     const lib = u.protocol === 'https:' ? https : http
-    const req = lib.get(u, { timeout: FETCH_TIMEOUT, headers: { Accept: 'image/*', 'User-Agent': 'MatchmakingBlur/1.0' } }, res => {
+    const req = lib.get(u, { timeout: FETCH_TIMEOUT, headers: { Accept: 'image/*', 'User-Agent': 'MatchmakingImage/1.0' } }, res => {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects < 3) {
         res.resume()
-        return fetchBinary(new URL(res.headers.location, u).toString(), redirects + 1).then(resolve, reject)
+        return fetchBinary(new URL(res.headers.location, u).toString(), redirects + 1, maxBytes).then(resolve, reject)
       }
       if (res.statusCode !== 200) { res.resume(); return reject(new Error('图片响应异常 ' + res.statusCode)) }
-      if (res.headers['content-length'] && Number(res.headers['content-length']) > MAX_BYTES) {
+      if (res.headers['content-length'] && Number(res.headers['content-length']) > maxBytes) {
         res.resume(); return reject(new Error('图片体积过大'))
       }
       const chunks = []
       let total = 0
       res.on('data', c => {
         total += c.length
-        if (total > MAX_BYTES) { req.destroy(new Error('图片体积过大')); return }
+        if (total > maxBytes) { req.destroy(new Error('图片体积过大')); return }
         chunks.push(c)
       })
       res.on('end', () => resolve(Buffer.concat(chunks)))
@@ -117,4 +117,4 @@ async function render(src, size = 240, blur = 14) {
   return task
 }
 
-module.exports = { sign, verify, blurUrl, render, safeUrl }
+module.exports = { sign, verify, blurUrl, render, safeUrl, fetchBinary }

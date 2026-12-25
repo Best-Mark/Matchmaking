@@ -62,7 +62,7 @@ function checkProfileConsistency(profile) {
       if (age < min || age > max) reasons.push(`红娘年龄须在 ${min}~${max} 岁之间`)
     }
   }
-  const contactFields = ['about', 'marriage_view', 'family_bg', 'future_plan']
+  const contactFields = ['about', 'marriage_view', 'family_bg', 'future_plan', 'most_highlight', 'most_embarrassing']
   for (const f of contactFields) {
     for (const c of checkText(profile[f], { blockContact: settings.flag('local_audit_contact_leak') })) {
       reasons.push(f + '：' + c)

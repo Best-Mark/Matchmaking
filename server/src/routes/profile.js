@@ -19,6 +19,7 @@ router.get('/blur', asyncHandler(async (req, res) => {
   res.set('X-Content-Type-Options', 'nosniff')
   res.type(out.content_type).send(out.buffer)
 }))
+router.get('/options', (req, res) => res.json(profile.profileOptions()))
 router.get('/mine', authRequired, (req, res) => {
   res.json({
     profile: profile.publicProfile(req.user.id, req.user.id),
@@ -26,7 +27,7 @@ router.get('/mine', authRequired, (req, res) => {
     audit_logs: localAudit.auditLogs(req.user.id)
   })
 })
-router.put('/mine', authRequired, asyncHandler((req, res) => res.json({ profile: profile.updateProfile(req.user.id, req.body || {}) })))
+router.put('/mine', authRequired, asyncHandler(async (req, res) => res.json({ profile: await profile.updateProfile(req.user.id, req.body || {}) })))
 router.post('/location', authRequired, asyncHandler(async (req, res) =>
   res.json(lbs.updateLocation(req.user.id, req.body.lat, req.body.lng))))
 router.post('/verifications', authRequired, asyncHandler(async (req, res) =>

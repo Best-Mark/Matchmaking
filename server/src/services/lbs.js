@@ -4,6 +4,7 @@ const { now, clamp, distanceKm, fuzzyDistance } = require('../utils/helpers')
 const { publicProfile, isBlockedEither, inPrivacyZone } = require('./profile')
 const access = require('./access')
 const settings = require('./settings')
+const fusion = require('./fusion')
 
 // GeoHash 编码（空间索引 & 相遇轨迹用）
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
@@ -62,6 +63,7 @@ function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, educati
 
   const rows = all('SELECT user_id, gender, birth_year, education, income, occupation_type, lat, lng, visible_nearby, invisible, privacy_zones FROM profiles WHERE user_id != ?', [userId])
   const year = new Date().getFullYear()
+  const fusionWeight = settings.flag('fusion_enabled') ? Math.min(0.8, settings.num('fusion_weight', 0.25)) : 0
   const candidates = []
   for (const r of rows) {
     if (r.invisible || !r.visible_nearby) continue
@@ -75,11 +77,13 @@ function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, educati
     if (min_age && (age == null || age < Number(min_age))) continue
     if (max_age && (age == null || age > Number(max_age))) continue
     if (education && r.education !== education) continue
-    // 智能加权：距离 50% + 画像契合 50%（非付费买排序）
+    // 智能加权：距离+基础画像与结构化融合度按后台权重合成（非付费买排序）
     const ageFit = age && me.birth_year ? Math.max(0, 1 - Math.abs(age - (year - me.birth_year)) / 15) : 0.3
     const eduFit = education && me.education ? (r.education === me.education ? 1 : 0.4) : 0.3
     const incFit = r.income && me.income ? (r.income === me.income ? 1 : 0.5) : 0.3
-    const score = (1 - km / radius) * 50 + (ageFit * 0.4 + eduFit * 0.3 + incFit * 0.3) * 50
+    const base = (1 - km / radius) * 50 + (ageFit * 0.4 + eduFit * 0.3 + incFit * 0.3) * 50
+    const fusionScore = fusionWeight > 0 ? fusion.full(userId, r.user_id).score : 0
+    const score = base * (1 - fusionWeight) + fusionScore * fusionWeight
     candidates.push({ user_id: r.user_id, km, fuzzy: fuzzyDistance(km), score: Math.round(score * 10) / 10 })
   }
   candidates.sort((a, b) => b.score - a.score)
@@ -93,7 +97,10 @@ function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, educati
     const p = unlocked ? publicProfile(c.user_id, userId) : access.briefProfile(c.user_id, userId)
     if (!p) return null
     delete p.lat; delete p.lng
-    return Object.assign(p, { distance_km: Math.round(c.km * 100) / 100, distance_label: c.fuzzy, match_score: c.score })
+    return Object.assign(p, {
+      distance_km: Math.round(c.km * 100) / 100, distance_label: c.fuzzy, match_score: c.score,
+      fusion: fusion.brief(userId, c.user_id)
+    })
   }).filter(Boolean)
   return { items, total, radius_km: radius }
 }
@@ -114,7 +121,8 @@ function encounters(userId, days) {
     }
   }
   const items = [...hits.values()].sort((a, b) => b.count - a.count).slice(0, 20)
-    .map(h => Object.assign((access.canViewFullInfo({ id: userId }, h.user_id) ? publicProfile(h.user_id, userId) : access.briefProfile(h.user_id, userId)) || {}, { overlap_day: h.day, overlap_count: h.count }))
+    .map(h => Object.assign((access.canViewFullInfo({ id: userId }, h.user_id) ? publicProfile(h.user_id, userId) : access.briefProfile(h.user_id, userId)) || {},
+      { overlap_day: h.day, overlap_count: h.count, fusion: fusion.brief(userId, h.user_id) }))
     .filter(x => x.user_id)
   return { items }
 }

@@ -68,9 +68,19 @@
     </div>
 
     <div v-else-if="tab === 'candidates'" class="card">
-      <div v-for="c in items" :key="c.user_id" class="row-between" style="padding:10px 0;border-bottom:1px solid var(--t-line)">
-        <div><strong>{{ c.nickname }}</strong> <span class="muted">{{ c.age }}岁 · {{ c.city }} · {{ c.education }}</span></div>
-        <router-link :to="'/profile/' + c.user_id" class="btn btn-sm">查看</router-link>
+      <div class="field">
+        <label>以哪位会员为基准计算融合度（可选）</label>
+        <BottomSelect v-model="refUser" :options="refOptions" placeholder="选择基准会员" @update:modelValue="load" />
+      </div>
+      <div v-for="c in items" :key="c.user_id" style="padding:10px 0;border-bottom:1px solid var(--t-line)">
+        <div class="row-between">
+          <div><strong>{{ c.nickname }}</strong> <span class="muted">{{ c.age }}岁 · {{ c.city }} · {{ c.education }}</span></div>
+          <router-link :to="'/profile/' + c.user_id" class="btn btn-sm">查看</router-link>
+        </div>
+        <div v-if="c.fusion" style="margin-top:6px">
+          <span class="tag">融合度 {{ c.fusion.score }} 分 · {{ c.fusion.level_label }}</span>
+          <div class="muted" style="margin-top:4px">{{ fusionSummary(c.fusion) }}</div>
+        </div>
       </div>
     </div>
 
@@ -98,7 +108,7 @@
   </div>
 </template>
 <script setup>
-import { ref, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject } from 'vue'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
@@ -118,6 +128,13 @@ const progressOptions = [
 ]
 const stepOptions = progressOptions.slice(1)
 const count = ref(1), batch = ref(''), newCodes = ref([]), act = ref({ title: '', city: '', address: '' })
+const refUser = ref(''), refList = ref([])
+const refOptions = computed(() => [{ value: '', label: '不指定（默认排序）' }].concat(
+  refList.value.map(u => ({ value: u.user_id, label: u.nickname || u.user_id }))))
+function fusionSummary(f) {
+  const parts = (f.details || []).map(d => d.label + ' ' + d.score)
+  return parts.join(' · ') + (f.shared && f.shared.length ? ' ｜ 共同：' + f.shared.join('、') : '')
+}
 function aStatus(s) { return { pending: '待双红娘确认', confirmed: '已确认', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 async function load() {
   try {
@@ -130,6 +147,13 @@ async function load() {
     let query
     if (tab.value === 'crm' && stage.value) query = { stage: stage.value }
     if (tab.value === 'invitees') query = { stage: progressStage.value, keyword: keyword.value }
+    if (tab.value === 'candidates') {
+      if (!refList.value.length) {
+        const cr = await api.get('/match/workbench/crm', { size: 100 })
+        refList.value = cr.items || []
+      }
+      if (refUser.value) query = { for_user: refUser.value }
+    }
     const r = await api.get(map[tab.value], query)
     items.value = r.items || []
     if (tab.value === 'invitees') invitees.value = r

@@ -10,7 +10,7 @@
             <img v-if="data.brief.avatar" class="avatar" :src="data.brief.avatar" style="width:72px;height:72px" alt="" />
             <div v-else class="avatar" style="width:72px;height:72px">{{ (data.brief.nickname || '?').slice(0, 1) }}</div>
             <div>
-              <div style="font-size:20px;font-weight:600">{{ data.brief.nickname }} <span class="tag">未解锁</span></div>
+              <div style="font-size:20px;font-weight:600">{{ data.brief.nickname }} <span class="tag">未解锁</span><span v-if="data.fusion" class="tag tag-gray">{{ data.fusion.level_label }}</span></div>
               <div class="muted">{{ genderLabel(data.brief.gender) }} · {{ data.brief.age || '?' }}岁 · {{ data.brief.city || '未填城市' }}</div>
             </div>
           </div>
@@ -36,7 +36,7 @@
             <img v-if="p.avatar" class="avatar" :src="p.avatar" :alt="p.nickname" style="width:72px;height:72px" />
             <div v-else class="avatar" style="width:72px;height:72px">{{ (p.nickname || '?').slice(0, 1) }}</div>
             <div>
-              <div style="font-size:20px;font-weight:600">{{ p.nickname }} <span v-if="p.vip_level >= 2" class="tag">SVIP</span><span v-else-if="p.vip_level === 1" class="tag">VIP</span></div>
+              <div style="font-size:20px;font-weight:600">{{ p.nickname }} <span v-if="p.vip_level >= 2" class="tag">SVIP</span><span v-else-if="p.vip_level === 1" class="tag">VIP</span><span v-if="p.fusion" class="tag tag-gray">{{ p.fusion.level_label }}</span></div>
               <div class="muted">{{ ageOf(p.birth_year) }}岁 · {{ p.height || '?' }}cm · {{ p.city }}{{ p.district ? '·' + p.district : '' }}</div>
             </div>
           </div>
@@ -53,6 +53,18 @@
           <div class="row-between"><span class="muted">婚况</span><span>{{ p.marital || '—' }}</span></div>
           <div class="row-between"><span class="muted">房车</span><span>{{ [p.house, p.car].filter(Boolean).join(' / ') || '—' }}</span></div>
         </div>
+        <div v-if="(p.values_tags && p.values_tags.length) || (p.lifestyle_tags && p.lifestyle_tags.length) || (p.partner_expect && p.partner_expect.length)" class="card">
+          <h3 class="title" style="font-size:16px">价值观与期待</h3>
+          <div v-if="p.values_tags && p.values_tags.length" style="margin-top:6px"><span class="muted">价值观：</span><span v-for="t in p.values_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
+          <div v-if="p.lifestyle_tags && p.lifestyle_tags.length" style="margin-top:6px"><span class="muted">生活方式：</span><span v-for="t in p.lifestyle_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
+          <div v-if="p.partner_expect && p.partner_expect.length" style="margin-top:6px"><span class="muted">择偶期待：</span><span v-for="t in p.partner_expect" :key="t" class="tag tag-gray">{{ t }}</span></div>
+          <div v-if="p.fusion && p.fusion.shared && p.fusion.shared.length" class="muted" style="margin-top:8px">共同标签：{{ p.fusion.shared.join('、') }}</div>
+        </div>
+        <div v-if="p.most_highlight || p.most_embarrassing" class="card">
+          <h3 class="title" style="font-size:16px">趣味问答</h3>
+          <p v-if="p.most_highlight"><b>最精彩的事：</b>{{ p.most_highlight }}</p>
+          <p v-if="p.most_embarrassing"><b>最糗的事：</b>{{ p.most_embarrassing }}</p>
+        </div>
         <div v-if="p.marriage_view || p.family_bg || p.future_plan || p.about" class="card">
           <h3 class="title" style="font-size:16px">关于我</h3>
           <p v-if="p.marriage_view"><b>婚恋观：</b>{{ p.marriage_view }}</p>
@@ -62,7 +74,12 @@
         </div>
         <div v-if="p.photos && p.photos.length" class="card">
           <h3 class="title" style="font-size:16px">生活照</h3>
-          <div class="row" style="flex-wrap:wrap"><img v-for="(src, i) in p.photos" :key="i" :src="src" style="width:88px;height:88px;object-fit:cover;border-radius:8px;margin:4px" /></div>
+          <div class="row" style="flex-wrap:wrap">
+            <div v-for="(src, i) in p.photos" :key="i" style="margin:4px;text-align:center">
+              <img :src="src" style="width:88px;height:88px;object-fit:cover;border-radius:8px" />
+              <div v-if="(p.photo_types || [])[i]" class="muted" style="font-size:12px;margin-top:2px">{{ photoTypeLabel((p.photo_types || [])[i]) }}</div>
+            </div>
+          </div>
         </div>
       </template>
       <!-- 操作层统一收进 dock -->
@@ -113,6 +130,8 @@ const vipActive = computed(() => !!(data.value && data.value.vip_active))
 const lockedActionLabel = computed(() => !vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '权益值不足 · 去充值' : '消耗 ' + viewCost.value + ' 权益值查看'))
 function genderLabel(g) { return g === 1 ? '男' : (g === 2 ? '女' : '性别未填') }
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
+function isShared(t) { return !!(p.value && p.value.fusion && (p.value.fusion.shared || []).includes(t)) }
+function photoTypeLabel(t) { return { closeup: '近身照', half: '半身照', full: '全身照', scene: '场景照' }[t] || '' }
 function goCredits() { router.push('/me/credits') }
 function goMembership() { router.push('/me/membership') }
 function lockedAction() {

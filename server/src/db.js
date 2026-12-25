@@ -428,6 +428,12 @@ function migrate() {
   addColumnIfMissing('profiles', 'privacy_zones', "TEXT NOT NULL DEFAULT '[]'")
   addColumnIfMissing('profiles', 'completeness', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('profiles', 'gift_tiers', "TEXT NOT NULL DEFAULT '[]'")
+  addColumnIfMissing('profiles', 'values_tags', "TEXT NOT NULL DEFAULT '[]'")
+  addColumnIfMissing('profiles', 'lifestyle_tags', "TEXT NOT NULL DEFAULT '[]'")
+  addColumnIfMissing('profiles', 'partner_expect', "TEXT NOT NULL DEFAULT '[]'")
+  addColumnIfMissing('profiles', 'most_highlight', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('profiles', 'most_embarrassing', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('profiles', 'photo_types', "TEXT NOT NULL DEFAULT '[]'")
   addColumnIfMissing('matchmaker_intros', 'a_yes', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('matchmaker_intros', 'b_yes', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('direct_dates', 'locked_at', "TEXT")
@@ -495,6 +501,25 @@ function migrate() {
     ['activity_default_capacity', '20'],
     ['moment_max_images', '9'],
     ['profile_max_photos', '12'],
+    // 资料结构化选项与照片质量校验
+    ['profile_values_options', JSON.stringify([
+      '家庭优先', '事业进取', '稳定踏实', '热爱自由', '注重仪式感', '终身学习', '理性消费', '乐于分享', '孝顺顾家', '共同成长'
+    ])],
+    ['profile_lifestyle_options', JSON.stringify([
+      '规律作息', '健身运动', '旅行探索', '美食烹饪', '阅读观影', '宠物陪伴', '居家放松', '朋友聚会', '摄影记录', '公益志愿'
+    ])],
+    ['profile_partner_options', JSON.stringify([
+      '情绪稳定', '有责任心', '沟通顺畅', '顾家', '积极上进', '三观契合', '独立空间', '幽默有趣', '生活自律', '善待家人'
+    ])],
+    ['profile_photo_check_enabled', '1'],
+    ['profile_photo_min_side', '300'],
+    ['profile_photo_max_mb', '8'],
+    ['profile_photo_min_sharpness', '12'],
+    // 匹配融合度（后台可配开关、权重与等级线）
+    ['fusion_enabled', '1'],
+    ['fusion_weight', '0.25'],
+    ['fusion_level_high', '80'],
+    ['fusion_level_mid', '60'],
     // 红娘入驻 / 分销 / CDK
     ['matchmaker_fee_cents', '19900'],
     ['view_unlock_cents', '1990'],
@@ -542,7 +567,8 @@ function migrate() {
     ['provider_pay_enabled', '0'], ['provider_pay_url', ''], ['provider_pay_key', ''],
     ['provider_sms_enabled', '0'], ['provider_sms_url', ''],
     ['provider_virtual_phone_enabled', '0'], ['provider_virtual_phone_url', ''],
-    ['provider_content_audit_enabled', '0'], ['provider_content_audit_url', '']
+    ['provider_content_audit_enabled', '0'], ['provider_content_audit_url', ''],
+    ['provider_photo_ai_enabled', '0'], ['provider_photo_ai_url', ''], ['provider_photo_ai_key', '']
   ]
   for (const [k, v] of seeds) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [k, v, ts])
 }

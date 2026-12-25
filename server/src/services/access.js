@@ -6,6 +6,7 @@ const { publicProfile, getGiftTiers, badgesOf } = require('./profile')
 const credits = require('./credits')
 const notifications = require('./notifications')
 const blur = require('./blur')
+const fusion = require('./fusion')
 
 function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
@@ -44,6 +45,7 @@ function viewProfile(viewer, targetId) {
     const vipActive = isVipActive(viewer)
     return {
       locked: true, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId),
+      fusion: fusion.brief(viewer.id, targetId),
       vip_active: vipActive, view_cost: credits.viewCost(), credit_balance: credits.balanceOf(viewer.id),
       tip: vipActive ? '消耗权益值后可查看清晰照片与完整资料（不含联系方式）' : '开通会员后可用权益值查看清晰照片与完整资料（不含联系方式）'
     }

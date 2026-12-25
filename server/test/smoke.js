@@ -671,13 +671,14 @@ const server = app.listen(0, '127.0.0.1', async () => {
     await test('未解锁摘要与服务端真模糊：仅基础条件+勋章、原图零泄漏、订阅闸门与到期续费', async () => {
       const http = require('http')
       const sharp = require('sharp')
-      const raw = Buffer.alloc(64 * 64 * 3)
-      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
-        const i = (y * 64 + x) * 3
-        const red = (Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0
+      const SIDE = 400
+      const raw = Buffer.alloc(SIDE * SIDE * 3)
+      for (let y = 0; y < SIDE; y++) for (let x = 0; x < SIDE; x++) {
+        const i = (y * SIDE + x) * 3
+        const red = (Math.floor(x / 24) + Math.floor(y / 24)) % 2 === 0
         raw[i] = red ? 240 : 30; raw[i + 1] = 30; raw[i + 2] = red ? 30 : 240
       }
-      const png = await sharp(raw, { raw: { width: 64, height: 64, channels: 3 } }).png().toBuffer()
+      const png = await sharp(raw, { raw: { width: SIDE, height: SIDE, channels: 3 } }).png().toBuffer()
       const imgServer = http.createServer((req, res) => {
         res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length })
         res.end(png)
@@ -745,6 +746,110 @@ const server = app.listen(0, '127.0.0.1', async () => {
         const renew = await call('POST', '/membership/orders', { plan_code: 'month' }, f.data.token)
         assert.strictEqual((await call('POST', '/membership/orders/' + renew.data.id + '/pay', {}, f.data.token)).data.status, 'paid')
         assert.strictEqual((await call('POST', '/access/unlock', { target_id: g.data.user.id }, f.data.token)).status, 200, 'renew unlock: ' + JSON.stringify((await call('GET', '/auth/me', undefined, f.data.token)).data))
+        assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+      } finally {
+        delete process.env.BLUR_ALLOW_PRIVATE
+        await new Promise(r => imgServer.close(r))
+      }
+    })
+    await test('资料规范化 + 价值观/趣味问答 + 照片自标与质量校验 + 融合度等级/明细', async () => {
+      const http = require('http'), sharp = require('sharp')
+      const makePng = async (side, cell, blank) => {
+        const raw = Buffer.alloc(side * side * 3)
+        for (let y = 0; y < side; y++) for (let x = 0; x < side; x++) {
+          const i = (y * side + x) * 3
+          const bright = blank ? true : (Math.floor(x / cell) + Math.floor(y / cell)) % 2 === 0
+          raw[i] = bright ? 235 : 35; raw[i + 1] = 35; raw[i + 2] = bright ? 35 : 235
+        }
+        return sharp(raw, { raw: { width: side, height: side, channels: 3 } }).png().toBuffer()
+      }
+      const files = {
+        '/good.png': await makePng(400, 24, false),
+        '/tiny.png': await makePng(80, 10, false),
+        '/blank.png': await makePng(400, 400, true)
+      }
+      const imgServer = http.createServer((req, res) => {
+        const b = files[req.url]
+        if (!b) { res.writeHead(404); return res.end() }
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': b.length }); res.end(b)
+      })
+      await new Promise(r => imgServer.listen(0, '127.0.0.1', r))
+      const ph = name => 'http://127.0.0.1:' + imgServer.address().port + '/' + name
+      process.env.BLUR_ALLOW_PRIVATE = '1'
+      try {
+        const meta = await call('GET', '/meta')
+        const opts = await call('GET', '/profile/options')
+        assert(meta.data.profile_options.values.length > 3)
+        assert.strictEqual(opts.data.photo_types.length, 4)
+        const s1 = await call('POST', '/auth/register', { phone: '13700003001', password: 'pass123456', nickname: '同好甲', agent_code: 'MM-AGENT-001' })
+        const s2 = await call('POST', '/auth/register', { phone: '13700003002', password: 'pass123456', nickname: '同好乙', agent_code: 'MM-AGENT-001' })
+        assert.strictEqual(s1.status, 200); assert.strictEqual(s2.status, 200)
+        const t1 = s1.data.token, t2 = s2.data.token, id1 = s1.data.user.id, id2 = s2.data.user.id
+        assert.strictEqual((await call('PUT', '/profile/mine', { values_tags: ['字典外的值'] }, t1)).status, 400)
+        assert.strictEqual((await call('PUT', '/profile/mine', { most_highlight: '联系我 wx:abcdef123' }, t1)).status, 400)
+        const tiny = await call('PUT', '/profile/mine', { photos: [ph('tiny.png')], photo_types: ['closeup'] }, t1)
+        assert.strictEqual(tiny.status, 400); assert(tiny.data.error.includes('分辨率'))
+        const blank = await call('PUT', '/profile/mine', { photos: [ph('blank.png')], photo_types: ['closeup'] }, t1)
+        assert.strictEqual(blank.status, 400); assert(blank.data.error.includes('模糊'))
+        const shared = ['家庭优先', '稳定踏实', '孝顺顾家']
+        const baseProfile = {
+          gender: 2, birth_year: 1996, height: 164, city: '成都', education: '本科',
+          occupation: '设计师', income: '1万-2万', marital: '未婚', about: '喜欢摄影与阅读',
+          marriage_view: '三观契合', tags: ['摄影'],
+          values_tags: shared, lifestyle_tags: ['阅读观影', '旅行探索'], partner_expect: ['情绪稳定', '有责任心'],
+          most_highlight: '独自完成了一次川西骑行', most_embarrassing: '把盐当糖撒进了蛋糕'
+        }
+        const p1 = await call('PUT', '/profile/mine', Object.assign({}, baseProfile, {
+          photos: [ph('good.png'), 'https://x/unreachable.jpg'], photo_types: ['closeup', '']
+        }), t1)
+        assert.strictEqual(p1.status, 200, 'p1: ' + JSON.stringify(p1.data))
+        assert.deepStrictEqual(p1.data.profile.values_tags, shared)
+        assert.deepStrictEqual(p1.data.profile.photo_types, ['closeup', ''])
+        assert(p1.data.profile.completeness >= 80)
+        const p2 = await call('PUT', '/profile/mine', Object.assign({}, baseProfile, { gender: 1, birth_year: 1995 }), t2)
+        assert.strictEqual(p2.status, 200, 'p2: ' + JSON.stringify(p2.data))
+        assertNoContact(p1.data, '结构化资料')
+        // C 端只拿等级与共同标签，绝不暴露分数/明细
+        const briefFusion = await call('GET', '/profile/' + id2, undefined, t1)
+        assert.strictEqual(briefFusion.status, 200)
+        assert(briefFusion.data.fusion && briefFusion.data.fusion.level_label)
+        assert.strictEqual(briefFusion.data.fusion.score, undefined)
+        assert.strictEqual(briefFusion.data.fusion.details, undefined)
+        assert(briefFusion.data.fusion.shared.includes('家庭优先'))
+        // 订阅 + 解锁后可见完整趣味资料与照片类型
+        const cr = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, t1)
+        assert.strictEqual((await call('POST', '/membership/orders/' + cr.data.id + '/pay', {}, t1)).data.status, 'paid')
+        const sub = await call('POST', '/membership/orders', { plan_code: 'month' }, t1)
+        assert.strictEqual((await call('POST', '/membership/orders/' + sub.data.id + '/pay', {}, t1)).data.status, 'paid')
+        assert.strictEqual((await call('POST', '/access/unlock', { target_id: id2 }, t1)).status, 200)
+        const fullOther = await call('GET', '/profile/' + id2, undefined, t1)
+        assert.strictEqual(fullOther.data.locked, false)
+        assert.strictEqual(fullOther.data.profile.most_highlight, baseProfile.most_highlight)
+        assert.deepStrictEqual(fullOther.data.profile.values_tags, shared)
+        assertNoContact(fullOther.data, '解锁后结构化资料')
+        // 红娘工作台：精确分 + 逐项明细 + 候选按融合度排序
+        const fd = await call('GET', '/match/workbench/fusion?user_a=' + id1 + '&user_b=' + id2, undefined, tm1)
+        assert.strictEqual(fd.status, 200, 'fusion detail: ' + JSON.stringify(fd.data))
+        assert(typeof fd.data.score === 'number' && fd.data.score >= 80, '高分融合度: ' + fd.data.score)
+        assert.strictEqual(fd.data.details.length, 5)
+        assert(fd.data.shared.includes('家庭优先'))
+        const cand = await call('GET', '/match/workbench/candidates?for_user=' + id1, undefined, tm1)
+        assert.strictEqual(cand.status, 200)
+        assert(cand.data.items.length >= 2 && cand.data.items.every(x => x.fusion && typeof x.fusion.score === 'number'))
+        for (let i = 1; i < cand.data.items.length; i++) {
+          assert(cand.data.items[i - 1].fusion.score >= cand.data.items[i].fusion.score)
+        }
+        // 发现页携带融合度等级，后台开关可关闭
+        await call('POST', '/profile/location', { lat: 30.65, lng: 104.06 }, t1)
+        await call('POST', '/profile/location', { lat: 30.65, lng: 104.06 }, t2)
+        const near = await call('GET', '/discover/nearby?radius_km=5', undefined, t1)
+        const hit = (near.data.items || []).find(x => x.user_id === id2)
+        assert(hit && hit.fusion && hit.fusion.level_label && hit.fusion.score === undefined)
+        assert.strictEqual((await call('PUT', '/admin/config/fusion_enabled', { value: '0' }, tad)).status, 200)
+        const nearOff = await call('GET', '/discover/nearby?radius_km=5', undefined, t1)
+        const hitOff = (nearOff.data.items || []).find(x => x.user_id === id2)
+        assert(hitOff && hitOff.fusion === null)
+        assert.strictEqual((await call('PUT', '/admin/config/fusion_enabled', { value: '1' }, tad)).status, 200)
         assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
       } finally {
         delete process.env.BLUR_ALLOW_PRIVATE

@@ -24,6 +24,8 @@ router.put('/workbench/crm/:userId', ...MM, asyncHandler((req, res) =>
   res.json(match.updateCrm(req.params.userId, req.body || {}))))
 router.get('/workbench/candidates', ...MM, (req, res) =>
   res.json({ items: match.recommendCandidates(req.user.id, req.query) }))
+router.get('/workbench/fusion', ...MM, (req, res) =>
+  res.json(match.fusionDetail(req.query.user_a, req.query.user_b)))
 router.get('/workbench/verifications', ...MM, (req, res) =>
   res.json({ items: match.pendingVerifications() }))
 router.post('/workbench/verifications/:id/review', ...MM, asyncHandler((req, res) =>

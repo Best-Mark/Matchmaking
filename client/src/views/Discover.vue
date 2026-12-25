@@ -27,7 +27,8 @@
         </div>
         <div class="row" style="margin-top:10px;flex-wrap:wrap">
           <span v-if="p.distance_label" class="tag tag-gray">{{ p.distance_label }}</span>
-          <span v-if="p.match_score" class="tag tag-gray">契合 {{ p.match_score }}</span>
+          <span v-if="p.fusion" class="tag">{{ p.fusion.level_label }}</span>
+          <span v-for="t in (p.fusion && p.fusion.shared || []).slice(0, 2)" :key="t" class="tag tag-gray">同好 · {{ t }}</span>
           <span v-if="p.overlap_count" class="tag">轨迹交集 {{ p.overlap_count }} 次</span>
           <span v-for="b in (p.badges || []).slice(0, 3)" :key="b.type" class="tag">{{ b.label }}</span>
         </div>

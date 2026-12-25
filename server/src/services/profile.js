@@ -5,7 +5,16 @@ const { ensureProfile } = require('./users')
 const settings = require('./settings')
 const localAudit = require('./local-audit')
 const notifications = require('./notifications')
+const photoCheck = require('./photo-check')
+const fusion = require('./fusion')
 const { withProvider } = require('../utils/http')
+
+const OPTION_FIELDS = {
+  values_tags: 'profile_values_options',
+  lifestyle_tags: 'profile_lifestyle_options',
+  partner_expect: 'profile_partner_options'
+}
+const STORY_LIMIT = 300
 
 const MAX_GIFT_TIERS = 3
 
@@ -51,14 +60,56 @@ const BADGE_LABELS = {
 const EDITABLE = ['gender', 'birth_year', 'height', 'weight', 'city', 'district', 'lat', 'lng',
   'education', 'occupation', 'occupation_type', 'income', 'marital', 'house', 'car',
   'about', 'marriage_view', 'family_bg', 'future_plan', 'tags', 'photos',
+  'values_tags', 'lifestyle_tags', 'partner_expect', 'most_highlight', 'most_embarrassing', 'photo_types',
   'visible_nearby', 'privacy_zones', 'invisible']
 
 function calcCompleteness(p) {
-  const fields = ['gender', 'birth_year', 'height', 'city', 'education', 'occupation', 'income', 'about', 'marriage_view']
-  const filled = fields.filter(f => p[f] !== null && p[f] !== undefined && p[f] !== '').length
+  const fields = ['gender', 'birth_year', 'height', 'city', 'education', 'occupation', 'income', 'about',
+    'marriage_view', 'values_tags', 'most_highlight', 'most_embarrassing']
+  const arrayFields = ['tags', 'values_tags', 'lifestyle_tags', 'partner_expect']
+  const has = f => {
+    const v = p[f]
+    if (v === null || v === undefined || v === '') return false
+    if (arrayFields.includes(f)) {
+      const list = Array.isArray(v) ? v : jsonParse(v, [])
+      return Array.isArray(list) && list.length > 0
+    }
+    return true
+  }
+  const filled = fields.filter(has).length
   const photos = Array.isArray(p.photos) ? p.photos : jsonParse(p.photos, [])
   const tags = Array.isArray(p.tags) ? p.tags : jsonParse(p.tags, [])
   return Math.min(100, Math.round((filled / fields.length) * 70 + Math.min(photos.length, 3) * 7 + Math.min(tags.length, 3) * 3))
+}
+
+// 结构化选项白名单：只接受后台配置字典中的标准项，避免自由脏值污染融合度
+function optionChoices(key) {
+  const raw = settings.json(key, [])
+  const list = Array.isArray(raw) ? raw : []
+  return list.filter(x => typeof x === 'string' && x.trim()).map(x => String(x).trim().slice(0, 24)).slice(0, 40)
+}
+
+function sanitizeOptions(raw, key) {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw Object.assign(new Error('结构化选项格式无效'), { status: 400 })
+  const allowed = optionChoices(key)
+  const picked = [...new Set(raw.map(x => String(x || '').trim()))].filter(Boolean)
+  if (picked.length > 10) throw Object.assign(new Error('每项最多选择 10 个选项'), { status: 400 })
+  const invalid = picked.filter(x => !allowed.includes(x))
+  if (invalid.length) throw Object.assign(new Error('存在不在标准选项内的值：' + invalid[0]), { status: 400 })
+  return picked
+}
+
+// 照片类型数组与照片数组按下标严格对齐；新增照片若无自标则采用第三方 AI 建议（可为空）
+function alignPhotoTypes(oldPhotos, oldTypes, newPhotos, pickedTypes, aiHints) {
+  const oldList = Array.isArray(oldPhotos) ? oldPhotos : jsonParse(oldPhotos, [])
+  const typeList = Array.isArray(oldTypes) ? oldTypes : jsonParse(oldTypes, [])
+  const n = newPhotos.length
+  return Array.from({ length: n }, (_, i) => {
+    if (Array.isArray(pickedTypes) && pickedTypes[i]) return photoCheck.PHOTO_TYPES.includes(pickedTypes[i]) ? pickedTypes[i] : ''
+    const sameAsOld = oldList[i] === newPhotos[i] ? (typeList[i] || '') : ''
+    return sameAsOld || (aiHints && aiHints[i]) || ''
+  })
 }
 
 function getProfile(userId) {
@@ -90,9 +141,26 @@ function publicProfile(userId, viewerId) {
     occupation_type: p.occupation_type, income: p.income, marital: p.marital,
     house: p.house, car: p.car, about: p.about, marriage_view: p.marriage_view,
     family_bg: p.family_bg, future_plan: p.future_plan,
+    most_highlight: p.most_highlight, most_embarrassing: p.most_embarrassing,
+    values_tags: jsonParse(p.values_tags, []), lifestyle_tags: jsonParse(p.lifestyle_tags, []),
+    partner_expect: jsonParse(p.partner_expect, []),
     tags: jsonParse(p.tags, []), photos: jsonParse(p.photos, []),
+    photo_types: photoCheck.sanitizePhotoTypes(jsonParse(p.photo_types, []), jsonParse(p.photos, []).length),
     visible_nearby: p.visible_nearby, invisible: p.invisible,
-    completeness: p.completeness, gift_tiers: getGiftTiers(userId), created_at: u.created_at, isOwner
+    completeness: p.completeness, gift_tiers: getGiftTiers(userId),
+    fusion: (!isOwner && viewerId) ? fusion.brief(viewerId, userId) : null,
+    created_at: u.created_at, isOwner
+  }
+}
+
+// 结构化资料选项字典（供表单与前端展示，零联系信息）
+function profileOptions() {
+  return {
+    values: optionChoices('profile_values_options'),
+    lifestyle: optionChoices('profile_lifestyle_options'),
+    partner: optionChoices('profile_partner_options'),
+    photo_types: photoCheck.PHOTO_TYPES.map(v => ({ value: v, label: photoCheck.PHOTO_TYPE_LABELS[v] })),
+    story_limit: STORY_LIMIT
   }
 }
 
@@ -101,33 +169,61 @@ function matchmakerList() {
   return all("SELECT id,nickname,avatar,invite_code FROM users WHERE role='matchmaker' AND status='active' ORDER BY created_at ASC LIMIT 100")
 }
 
-function updateProfile(userId, body) {
+async function updateProfile(userId, body) {
   ensureProfile(userId)
-  const sets = [], params = []
+  const p0 = getProfile(userId)
+  const oldPhotos = jsonParse(p0.photos, [])
+  const oldTypes = jsonParse(p0.photo_types, [])
+  const pickedTypes = body.photo_types
+  const clean = {}, sets = [], params = []
+  const jsonFields = ['privacy_zones', 'tags', 'photos', 'values_tags', 'lifestyle_tags', 'partner_expect']
   for (const k of EDITABLE) {
     if (body[k] === undefined) continue
     let v = body[k]
+    if (k === 'photo_types') continue
     if (k === 'privacy_zones') {
-      const zones = Array.isArray(v) ? v.slice(0, 10).map(z => ({
+      v = Array.isArray(v) ? v.slice(0, 10).map(z => ({
         label: String(z.label || '').slice(0, 30),
         lat: clamp(z.lat, -90, 90, null),
         lng: clamp(z.lng, -180, 180, null),
         radius_km: clamp(z.radius_km, 0.1, 10, 1)
       })).filter(z => z.lat != null && z.lng != null) : []
-      v = JSON.stringify(zones)
-    } else if (k === 'photos') v = JSON.stringify(safeArray(v, settings.num('profile_max_photos', 12), 300))
-    else if (k === 'tags') v = JSON.stringify(safeArray(v, 12, 300))
+    } else if (OPTION_FIELDS[k]) v = sanitizeOptions(v, OPTION_FIELDS[k])
+    else if (k === 'most_highlight' || k === 'most_embarrassing') v = String(v == null ? '' : v).trim().slice(0, STORY_LIMIT)
+    else if (k === 'photos') v = safeArray(v, settings.num('profile_max_photos', 12), 300)
+    else if (k === 'tags') v = safeArray(v, 12, 300)
     else if (['visible_nearby', 'invisible'].includes(k)) v = v ? 1 : 0
     else if (['gender', 'birth_year', 'height', 'weight'].includes(k)) v = v === '' || v === null ? null : clamp(v, 0, 2200, null)
     else if (k === 'lat') v = v === '' || v === null ? null : clamp(v, -90, 90, null)
     else if (k === 'lng') v = v === '' || v === null ? null : clamp(v, -180, 180, null)
     else v = String(v).slice(0, 500)
+    clean[k] = v
     sets.push(k + '=?')
-    params.push(v)
+    params.push(jsonFields.includes(k) ? JSON.stringify(v) : v)
+  }
+  // 照片类型与照片按下标对齐；仅对新增/变更的照片做服务端质量校验（软失败不阻断）
+  let aiHints = [], nextTypes
+  if (clean.photos !== undefined) {
+    const changed = clean.photos.filter((u, i) => oldPhotos[i] !== u)
+    for (const u of changed) {
+      const r = await photoCheck.checkPhoto(u)
+      if (r.checked && !r.ok) {
+        localAudit.logAudit(userId, 'photo', u.slice(0, 120), 'rejected', [r.reason])
+        throw Object.assign(new Error(r.reason), { status: 400 })
+      }
+      aiHints.push(r.ai_hint || '')
+    }
+    nextTypes = alignPhotoTypes(oldPhotos, oldTypes, clean.photos, pickedTypes, aiHints)
+  } else if (pickedTypes !== undefined) {
+    nextTypes = photoCheck.sanitizePhotoTypes(pickedTypes, oldPhotos.length)
+  }
+  if (nextTypes !== undefined) {
+    clean.photo_types = nextTypes
+    sets.push('photo_types=?')
+    params.push(JSON.stringify(nextTypes))
   }
   if (!sets.length) return publicProfile(userId, userId)
-  const p0 = getProfile(userId)
-  const merged = Object.assign({}, p0, body)
+  const merged = Object.assign({}, p0, clean)
   const u = get('SELECT role FROM users WHERE id=?', [userId])
   const auditReasons = localAudit.checkProfileConsistency(Object.assign({}, merged, { role: u ? u.role : 'seeker' }))
   if (auditReasons.length) {
@@ -139,7 +235,7 @@ function updateProfile(userId, body) {
   params.push(calcCompleteness(merged), now(), userId)
   tx(() => {
     run('UPDATE profiles SET ' + sets.join(',') + ' WHERE user_id=?', params)
-    if (body.photos !== undefined || body.tags !== undefined) {
+    if (['photos', 'tags', 'values_tags', 'most_highlight', 'most_embarrassing'].some(k => body[k] !== undefined)) {
       const c = calcCompleteness(merged)
       const threshold = settings.num('point_complete_threshold', 80)
       const old = get('SELECT points FROM users WHERE id=?', [userId]).points
@@ -256,7 +352,8 @@ function inPrivacyZone(profile, lat, lng) {
 
 module.exports = {
   BADGE_LABELS, VERIFY_TYPES, MAX_GIFT_TIERS, sanitizeGiftTiers, getGiftTiers, setGiftTiers,
-  calcCompleteness, getProfile, badgesOf, publicProfile, matchmakerList, updateProfile,
+  optionChoices, sanitizeOptions, profileOptions, calcCompleteness, getProfile,
+  badgesOf, publicProfile, matchmakerList, updateProfile,
   submitVerification, myVerifications, reviewVerification, recordVisit, myVisits,
   blockUser, unblockUser, myBlocks, isBlockedEither, inPrivacyZone, fuzzyDistance
 }

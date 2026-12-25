@@ -7,7 +7,7 @@
 | 表 | 关键字段 | 说明 |
 |---|---|---|
 | `users` | id, phone, password_hash, wx_openid, wx_unionid, wx_nickname, wx_avatar, role, is_admin, agent_matchmaker_id, status, nickname, avatar, vip_level, vip_expires_at, points, credit_balance, invite_code, invited_by, distributor_id, created_at | 业务角色 `seeker`/`matchmaker`；`is_admin` 为运维权限；`agent_matchmaker_id` 为相亲者归属红娘（首次绑定不可覆盖）；`invited_by` 为红娘三级分销层级链（首次绑定不可覆盖）；`distributor_id` 为相亲者分销员（独立字段，开关关闭只停用该归因，不影响 `invited_by` 层级）；`credit_balance` 为权益值余额 |
-| `profiles` | user_id, gender, birth_year, height, weight, city, district, lat, lng, education, occupation, occupation_type, income, marital, house, car, about, marriage_view, family_bg, future_plan, badges, tags, photos, visible_nearby, privacy_zones, invisible, completeness, gift_tiers | 婚恋资料与 LBS 隐私设置，与账户资料互不混用；公开读走白名单；`gift_tiers` 为自定约见赠礼门槛（最多三档） |
+| `profiles` | user_id, gender, birth_year, height, weight, city, district, lat, lng, education, occupation, occupation_type, income, marital, house, car, about, marriage_view, family_bg, future_plan, values_tags, lifestyle_tags, partner_expect, most_highlight, most_embarrassing, tags, photos, photo_types, visible_nearby, privacy_zones, invisible, completeness, gift_tiers | 婚恋资料与 LBS 隐私设置，与账户资料互不混用；公开读走白名单；`gift_tiers` 为自定约见赠礼门槛（最多三档）；结构化选项与趣味问答参与完整度和融合度；`photo_types` 与 `photos` 下标一一对应 |
 
 ## 认证与本地审核
 
@@ -47,6 +47,14 @@
 | `orders` | user_id, amount_cents, plan_code, status(pending/paid), `order_type`(`membership`/`credit_recharge`/`view_unlock`/`matchmaker`), `target_id`, `agent_id`, `credit_amount`, trade_no |
 | `credit_logs` | (user_id, delta, balance_after, reason, ref_id, created_at) 权益值充入、订阅赠送、查看扣减、赠礼预扣/退还/锁约结算/仲裁追回全量流水 |
 | `notifications` | (id, user_id, type, title, body, link, ref_id, read_at, created_at) 全局通知中心，按 `(user_id,type,ref_id)` 幂等去重 |
+
+## 结构化资料、融合度与照片校验
+
+| 项 | 说明 |
+|---|---|
+| `services/profile.js` | `values_tags`/`lifestyle_tags`/`partner_expect` 按后台 `profile_*_options` 白名单校验（每项最多 10 项）；`most_highlight`/`most_embarrassing` ≤300 字并纳入本地审核联系方式/敏感词检测；`calcCompleteness()` 计入结构化字段；选项字典由 `GET /api/meta` 与 `GET /api/profile/options` 下发 |
+| `services/fusion.js` | 融合度 0~100：价值观 0.35 + 生活方式 0.20 + 择偶期待 0.15 + 基础条件 0.20 + 资料与认证 0.10；缺数据给中性 50 不臆断；`brief()` 仅两位 `seeker` 之间返回等级与共同标签（C 端零分数），`full()` 提供精确分与逐项明细（红娘工作台） |
+| `services/photo-check.js` | 用户自标 `closeup`/`half`/`full`/`scene`；`sharp` 校验 JPG/PNG/WebP、最短边 ≥ 后台阈值（默认 300px）、拉普拉斯方差 ≥ 清晰度阈值（默认 12）；外部图片不可达或校验关闭只记 `checked:false` 不阻断资料保存；第三方视觉识别 `provider_photo_ai_*` 可插拔，结果仅作未标注项的 AI 建议 |
 
 ## 未解锁摘要与服务端模糊
 
