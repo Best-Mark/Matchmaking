@@ -114,7 +114,7 @@ function encounters(userId, days) {
     }
   }
   const items = [...hits.values()].sort((a, b) => b.count - a.count).slice(0, 20)
-    .map(h => Object.assign(publicProfile(h.user_id, userId) || {}, { overlap_day: h.day, overlap_count: h.count }))
+    .map(h => Object.assign((access.canViewFullInfo({ id: userId }, h.user_id) ? publicProfile(h.user_id, userId) : access.briefProfile(h.user_id, userId)) || {}, { overlap_day: h.day, overlap_count: h.count }))
     .filter(x => x.user_id)
   return { items }
 }

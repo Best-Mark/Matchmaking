@@ -1,10 +1,11 @@
 'use strict'
 // 付费查看资料（永不含联系信息）+ 中意 + 单/双红娘组织面约见
 const { get, all, run, tx } = require('../db')
-const { now, uid } = require('../utils/helpers')
-const { publicProfile, getGiftTiers } = require('./profile')
+const { now, uid, isVipActive, jsonParse } = require('../utils/helpers')
+const { publicProfile, getGiftTiers, badgesOf } = require('./profile')
 const credits = require('./credits')
 const notifications = require('./notifications')
+const blur = require('./blur')
 
 function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
@@ -16,15 +17,22 @@ function canViewFullInfo(viewer, targetId) {
   return !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [viewer.id, targetId])
 }
 
-// 脱敏摘要：未付费时仅展示公开摘要，绝不含联系信息与详细条件
+// 脱敏摘要：未解锁仅展示基础条件 + 认证勋章；头像/相册只给服务端模糊图地址，原图 URL 绝不下发
 function briefProfile(targetId, viewerId) {
   const u = get('SELECT id,nickname,avatar FROM users WHERE id=? AND status=?', [targetId, 'active'])
   if (!u) return null
-  const p = get('SELECT gender,birth_year,city,photos FROM profiles WHERE user_id=?', [targetId])
+  const p = get('SELECT gender,birth_year,height,city,education,occupation,marital,photos FROM profiles WHERE user_id=?', [targetId])
+  const rawPhotos = p ? p.photos : []
+  const photos = Array.isArray(rawPhotos) ? rawPhotos : jsonParse(rawPhotos, [])
   return {
-    user_id: u.id, nickname: u.nickname, avatar: u.avatar,
+    user_id: u.id, nickname: u.nickname,
+    avatar: u.avatar ? blur.blurUrl(u.avatar, { size: 160, blur: 14 }) : '',
     gender: p ? p.gender : 0, age: p && p.birth_year ? new Date().getFullYear() - p.birth_year : null,
-    city: p ? p.city : '', photo_count: p && p.photos ? JSON.parse(p.photos).length : 0,
+    city: p ? p.city : '', height: p ? p.height : null,
+    education: p ? p.education : '', occupation: p ? p.occupation : '', marital: p ? p.marital : '',
+    badges: badgesOf(targetId),
+    photo_count: photos.length,
+    photos: photos.slice(0, 3).map(src => blur.blurUrl(src, { size: 240, blur: 14 })),
     locked: true
   }
 }
@@ -33,14 +41,19 @@ function viewProfile(viewer, targetId) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [targetId])
   if (!target || target.status !== 'active') throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (!canViewFullInfo(viewer, targetId)) {
-    return { locked: true, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId), view_cost: credits.viewCost(), tip: '消耗权益值后可查看完整资料（不含联系方式）' }
+    const vipActive = isVipActive(viewer)
+    return {
+      locked: true, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId),
+      vip_active: vipActive, view_cost: credits.viewCost(), credit_balance: credits.balanceOf(viewer.id),
+      tip: vipActive ? '消耗权益值后可查看清晰照片与完整资料（不含联系方式）' : '开通会员后可用权益值查看清晰照片与完整资料（不含联系方式）'
+    }
   }
   const full = publicProfile(targetId, viewer.id)
   if (full) full.locked = false
   return { locked: false, profile: full, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId) }
 }
 
-// 消耗权益值解锁查看一位相亲者资料（不含联系信息）；已解锁幂等不重复扣
+// 消耗权益值解锁查看一位相亲者资料（不含联系信息）：须有效订阅 + 权益值充足；已解锁幂等不重复扣
 function unlockWithCredits(viewer, targetId) {
   if (!targetId || targetId === viewer.id) throw Object.assign(new Error('解锁对象无效'), { status: 400 })
   const target = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [targetId])
@@ -48,6 +61,10 @@ function unlockWithCredits(viewer, targetId) {
   const cost = credits.viewCost()
   if (canViewFullInfo(viewer, targetId)) {
     return { unlocked: true, already: true, cost: 0, balance: credits.balanceOf(viewer.id) }
+  }
+  const me = get('SELECT * FROM users WHERE id=?', [viewer.id])
+  if (!isVipActive(me)) {
+    throw Object.assign(new Error('请先开通会员，会员有效期内可用权益值查看对方资料'), { status: 403, code: 'MEMBERSHIP_REQUIRED' })
   }
   let balance = 0
   tx(() => {

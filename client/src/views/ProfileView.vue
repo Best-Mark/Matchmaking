@@ -3,18 +3,31 @@
     <div v-if="loading" class="empty">加载中…</div>
     <div v-else-if="!data" class="empty">资料不可用</div>
     <template v-else>
-      <!-- 信息展示区：只放信息，绝不展示联系信息 -->
+      <!-- 信息展示区：只放信息（基础条件 + 认证勋章 + 服务端模糊照片），绝不展示联系信息 -->
       <template v-if="data.locked">
         <div class="card">
           <div class="row">
-            <img v-if="data.brief.avatar" class="avatar" :src="data.brief.avatar" style="width:72px;height:72px" />
+            <img v-if="data.brief.avatar" class="avatar" :src="data.brief.avatar" style="width:72px;height:72px" alt="" />
             <div v-else class="avatar" style="width:72px;height:72px">{{ (data.brief.nickname || '?').slice(0, 1) }}</div>
             <div>
               <div style="font-size:20px;font-weight:600">{{ data.brief.nickname }} <span class="tag">未解锁</span></div>
-              <div class="muted">{{ data.brief.age || '?' }}岁 · {{ data.brief.city || '未填城市' }}</div>
+              <div class="muted">{{ genderLabel(data.brief.gender) }} · {{ data.brief.age || '?' }}岁 · {{ data.brief.city || '未填城市' }}</div>
             </div>
           </div>
-          <div class="muted" style="margin-top:14px">{{ data.tip }}</div>
+          <div style="margin-top:10px">
+            <span v-for="b in data.brief.badges" :key="b.type" class="tag">{{ b.label }}</span>
+          </div>
+          <div class="row-between" style="margin-top:12px"><span class="muted">身高</span><span>{{ data.brief.height || '—' }}</span></div>
+          <div class="row-between"><span class="muted">学历</span><span>{{ data.brief.education || '—' }}</span></div>
+          <div class="row-between"><span class="muted">职业</span><span>{{ data.brief.occupation || '—' }}</span></div>
+          <div class="row-between"><span class="muted">婚况</span><span>{{ data.brief.marital || '—' }}</span></div>
+        </div>
+        <div v-if="data.brief.photo_count" class="card">
+          <h3 class="title" style="font-size:16px">照片（{{ data.brief.photo_count }}）</h3>
+          <div class="row" style="flex-wrap:wrap;margin-top:8px">
+            <img v-for="(src, i) in data.brief.photos" :key="i" :src="src" alt=""
+              style="width:88px;height:88px;object-fit:cover;border-radius:8px;margin:4px" @click="guideOpen = true" />
+          </div>
         </div>
       </template>
       <template v-else>
@@ -55,13 +68,22 @@
       <!-- 操作层统一收进 dock -->
       <div v-if="!p || !p.isOwner" class="dock">
         <div class="dock-inner">
-          <button v-if="data.locked" class="btn" :disabled="busy" @click="creditBalance < viewCost ? goCredits() : unlock()">
-            {{ busy ? '处理中…' : (creditBalance < viewCost ? '权益值不足 · 去充值' : '消耗 ' + viewCost + ' 权益值查看') }}
+          <button v-if="data.locked" class="btn" :disabled="busy" @click="lockedAction">
+            {{ busy ? '处理中…' : lockedActionLabel }}
           </button>
           <button v-else class="btn" :disabled="busy" @click="interest">表达中意</button>
           <button v-if="giftTiers.length" class="btn btn-ghost" :disabled="busy" @click="giftOpen = true">赠礼约见</button>
         </div>
       </div>
+      <template v-if="guideOpen">
+        <!-- 引导只在弹层出现，只认按钮关闭 -->
+        <div class="mask"></div>
+        <div class="sheet">
+          <div class="row-between" style="margin-bottom:10px"><strong>查看清晰照片与完整资料</strong><button class="btn btn-ghost btn-sm" @click="guideOpen = false">关闭</button></div>
+          <div class="muted" style="margin-bottom:12px">{{ data.tip }}；每次查看消耗 {{ viewCost }} 权益值（不含联系方式），开通会员时赠送权益值，会员到期后可续费。</div>
+          <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="guideOpen = false; lockedAction()">{{ lockedActionLabel }}</button>
+        </div>
+      </template>
       <template v-if="giftOpen">
         <!-- 表单弹层只认按钮关闭 -->
         <div class="mask"></div>
@@ -83,11 +105,21 @@ import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
 const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0)
-const giftOpen = ref(false), tierIndex = ref(0), giftNote = ref('')
+const guideOpen = ref(false), giftOpen = ref(false), tierIndex = ref(0), giftNote = ref('')
 const p = computed(() => data.value && !data.value.locked ? data.value.profile : null)
 const giftTiers = computed(() => (data.value && data.value.gift_tiers) || [])
 const giftOptions = computed(() => giftTiers.value.map((t, i) => ({ value: i, label: t.name + ' · ' + t.credits + ' 权益值' })))
+const vipActive = computed(() => !!(data.value && data.value.vip_active))
+const lockedActionLabel = computed(() => !vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '权益值不足 · 去充值' : '消耗 ' + viewCost.value + ' 权益值查看'))
+function genderLabel(g) { return g === 1 ? '男' : (g === 2 ? '女' : '性别未填') }
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
+function goCredits() { router.push('/me/credits') }
+function goMembership() { router.push('/me/membership') }
+function lockedAction() {
+  if (!vipActive.value) return goMembership()
+  if (creditBalance.value < viewCost.value) return goCredits()
+  return unlock()
+}
 async function load() {
   loading.value = true
   try {
@@ -98,17 +130,17 @@ async function load() {
   } catch (e) { toast(e.message) }
   finally { loading.value = false }
 }
-function goCredits() { router.push('/me/credits') }
 async function unlock() {
   if (busy.value) return
   busy.value = true
   try {
     const r = await api.post('/access/unlock', { target_id: route.params.id })
-    toast('已解锁，可查看完整资料（不含联系方式）· 剩余 ' + r.balance + ' 权益值')
+    toast('已解锁，可查看清晰照片与完整资料（不含联系方式）· 剩余 ' + r.balance + ' 权益值')
     await load()
   } catch (e) {
     toast(e.message)
-    if (e.code === 'CREDIT_NOT_ENOUGH') goCredits()
+    if (e.code === 'MEMBERSHIP_REQUIRED') goMembership()
+    else if (e.code === 'CREDIT_NOT_ENOUGH') goCredits()
   } finally { busy.value = false }
 }
 async function interest() {

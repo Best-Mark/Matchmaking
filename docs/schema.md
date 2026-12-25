@@ -48,6 +48,14 @@
 | `credit_logs` | (user_id, delta, balance_after, reason, ref_id, created_at) 权益值充入、订阅赠送、查看扣减、赠礼预扣/退还/锁约结算/仲裁追回全量流水 |
 | `notifications` | (id, user_id, type, title, body, link, ref_id, read_at, created_at) 全局通知中心，按 `(user_id,type,ref_id)` 幂等去重 |
 
+## 未解锁摘要与服务端模糊
+
+| 项 | 说明 |
+|---|---|
+| `access.briefProfile()` | 未解锁时仅返回基础条件（昵称、性别、年龄、城市、身高、学历、职业、婚况）+ 认证勋章 + 照片张数；头像与相册仅返回 `/api/profile/blur` 签名模糊图 URL，原图地址零下发，绝不含联系信息 |
+| `GET /api/profile/blur` | `u`(原图地址)+`sig`(HMAC 签名)+`s`(尺寸)+`b`(模糊强度)，`sharp` 服务端真模糊并缓存（1 小时，最多 200 条），失败回退模糊占位 SVG 且绝不回退原图；校验签名、限制 http(s) 与私网地址、超时 4s、响应上限 4MB |
+| 解锁闸门 | `POST /api/access/unlock` 须有效订阅（`isVipActive`，未订阅/已到期返回 403 `MEMBERSHIP_REQUIRED`）+ 权益值充足；已解锁记录不因订阅到期失效，到期后续费可继续解锁新对象 |
+
 ## 社区与运营
 
 | 表 | 说明 |

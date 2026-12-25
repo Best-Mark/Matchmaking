@@ -31,8 +31,8 @@
           <span v-if="p.overlap_count" class="tag">轨迹交集 {{ p.overlap_count }} 次</span>
           <span v-for="b in (p.badges || []).slice(0, 3)" :key="b.type" class="tag">{{ b.label }}</span>
         </div>
-        <div v-if="p.occupation" class="muted" style="margin-top:8px">{{ p.occupation }} · {{ p.income || '收入未填' }}</div>
-        <div v-else-if="p.locked" class="muted" style="margin-top:8px">消耗权益值后可查看完整资料</div>
+        <div v-if="p.occupation" class="muted" style="margin-top:8px">{{ p.occupation }}{{ p.locked ? '' : ' · ' + (p.income || '收入未填') }}</div>
+        <div v-else-if="p.locked" class="muted" style="margin-top:8px">开通会员后可用权益值查看完整资料</div>
       </div>
     </div>
   </div>

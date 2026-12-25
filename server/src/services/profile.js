@@ -66,14 +66,20 @@ function getProfile(userId) {
   return get('SELECT * FROM profiles WHERE user_id=?', [userId])
 }
 
+// 认证勋章唯一口径：资料全量与未解锁摘要共用
+function badgesOf(userId) {
+  const badges = all('SELECT type FROM badges WHERE user_id=?', [userId]).map(b => ({ type: b.type, label: BADGE_LABELS[b.type] || b.type }))
+  const ver = all("SELECT type FROM verifications WHERE user_id=? AND status='approved'", [userId]).map(x => x.type)
+  for (const t of ver) if (!badges.some(b => b.type === t)) badges.push({ type: t, label: BADGE_LABELS[t] || t })
+  return badges
+}
+
 // 严格白名单：只返回展示字段，phone/wx_openid/邮箱等联系信息绝不进入任何资料接口
 function publicProfile(userId, viewerId) {
   const u = get('SELECT id,nickname,avatar,vip_level,vip_expires_at,role,created_at FROM users WHERE id=?', [userId])
   if (!u) return null
   const p = getProfile(userId)
-  const badges = all('SELECT type FROM badges WHERE user_id=?', [userId]).map(b => ({ type: b.type, label: BADGE_LABELS[b.type] || b.type }))
-  const ver = all("SELECT type FROM verifications WHERE user_id=? AND status='approved'", [userId]).map(x => x.type)
-  for (const t of ver) if (!badges.some(b => b.type === t)) badges.push({ type: t, label: BADGE_LABELS[t] || t })
+  const badges = badgesOf(userId)
   const vip = u.vip_level > 0 && (!u.vip_expires_at || u.vip_expires_at > now())
   const isOwner = viewerId === userId
   return {
@@ -250,7 +256,7 @@ function inPrivacyZone(profile, lat, lng) {
 
 module.exports = {
   BADGE_LABELS, VERIFY_TYPES, MAX_GIFT_TIERS, sanitizeGiftTiers, getGiftTiers, setGiftTiers,
-  calcCompleteness, getProfile, publicProfile, matchmakerList, updateProfile,
+  calcCompleteness, getProfile, badgesOf, publicProfile, matchmakerList, updateProfile,
   submitVerification, myVerifications, reviewVerification, recordVisit, myVisits,
   blockUser, unblockUser, myBlocks, isBlockedEither, inPrivacyZone, fuzzyDistance
 }

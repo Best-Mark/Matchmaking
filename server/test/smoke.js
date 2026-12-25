@@ -27,7 +27,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
   }
   async function test(name, fn) {
     try { await fn(); pass++; console.log('  ✓ ' + name) }
-    catch (e) { fail++; console.error('  ✗ ' + name + ' => ' + e.message) }
+    catch (e) { fail++; console.error('  ✗ ' + name + ' => ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 4).join('\n')) }
   }
   const W = [7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2], C = '10X98765432'
   function idCard(prefix17) {
@@ -106,18 +106,20 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const ok = await call('POST', '/feed', { content: '周末爬山，记录生活' }, ta)
       assert.strictEqual(ok.status, 201)
     })
-    await test('查看资料权益值闸门：未充值仅摘要、无联系信息、中意被拦', async () => {
+    await test('查看资料闸门：未订阅仅基础摘要+模糊照片、无权解锁、中意被拦', async () => {
       const v = await call('GET', '/profile/' + ub, undefined, ta)
       assert.strictEqual(v.status, 200); assert.strictEqual(v.data.locked, true)
+      assert.strictEqual(v.data.vip_active, false)
       assert(v.data.brief); assert.strictEqual(v.data.profile, undefined)
+      assert(!JSON.stringify(v.data).includes('https://x/a.jpg')) // 原图 URL 绝不下发
       assertNoContact(v.data, '未解锁资料')
-      const noCredit = await call('POST', '/access/unlock', { target_id: ub }, ta)
-      assert.strictEqual(noCredit.status, 400); assert.strictEqual(noCredit.data.code, 'CREDIT_NOT_ENOUGH')
+      const noVip = await call('POST', '/access/unlock', { target_id: ub }, ta)
+      assert.strictEqual(noVip.status, 403); assert.strictEqual(noVip.data.code, 'MEMBERSHIP_REQUIRED')
       const it = await call('POST', '/access/interests', { to_user: ub }, ta)
       assert.strictEqual(it.status, 403); assert.strictEqual(it.data.code, 'VIEW_LOCKED')
     })
     let rechargeOrder
-    await test('充值获得权益值 + 消耗权益值查看 + 幂等 + 归属红娘分佣 + 无联系信息', async () => {
+    await test('充值获得权益值 + 订阅后按次扣费查看 + 幂等 + 归属红娘分佣 + 无联系信息', async () => {
       const o = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, ta)
       assert.strictEqual(o.status, 201); assert.strictEqual(o.data.order_type, 'credit_recharge')
       assert.strictEqual(o.data.credits, 100); rechargeOrder = o.data
@@ -125,10 +127,17 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const cr = await call('GET', '/membership/credits', undefined, ta)
       assert.strictEqual(cr.data.balance, 100)
       assert(cr.data.items.some(l => l.delta === 100 && l.reason.includes('充值')))
+      // 有权益值但未订阅仍不可解锁
+      assert.strictEqual((await call('POST', '/access/unlock', { target_id: ub }, ta)).data.code, 'MEMBERSHIP_REQUIRED')
+      const sub = await call('POST', '/membership/orders', { plan_code: 'month' }, ta)
+      assert.strictEqual((await call('POST', '/membership/orders/' + sub.data.id + '/pay', {}, ta)).data.status, 'paid')
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, 200) // 充值 100 + VIP 赠送 100
+      const v0 = await call('GET', '/profile/' + ub, undefined, ta)
+      assert.strictEqual(v0.data.vip_active, true); assert.strictEqual(v0.data.view_cost, 20)
       const u = await call('POST', '/access/unlock', { target_id: ub }, ta)
-      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.cost, 20); assert.strictEqual(u.data.balance, 80)
+      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.cost, 20); assert.strictEqual(u.data.balance, 180)
       const again = await call('POST', '/access/unlock', { target_id: ub }, ta)
-      assert.strictEqual(again.data.already, true); assert.strictEqual(again.data.balance, 80)
+      assert.strictEqual(again.data.already, true); assert.strictEqual(again.data.balance, 180)
       const v = await call('GET', '/profile/' + ub, undefined, ta)
       assert.strictEqual(v.data.locked, false)
       assert.strictEqual(v.data.profile.occupation, '软件工程师')
@@ -160,8 +169,10 @@ const server = app.listen(0, '127.0.0.1', async () => {
     await test('同一红娘下双相亲者约见（单红娘一次确认即生效）', async () => {
       const co = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, tc)
       await call('POST', '/membership/orders/' + co.data.id + '/pay', {}, tc)
+      const cs = await call('POST', '/membership/orders', { plan_code: 'month' }, tc)
+      await call('POST', '/membership/orders/' + cs.data.id + '/pay', {}, tc)
       const u = await call('POST', '/access/unlock', { target_id: ua }, tc)
-      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.balance, 80)
+      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.balance, 180)
       const it = await call('POST', '/access/interests', { to_user: ua }, tc)
       assert.strictEqual(it.data.matchmaker_a, M1.data.user.id)
       assert.strictEqual(it.data.matchmaker_b, M1.data.user.id)
@@ -311,14 +322,14 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(p.data.status, 'paid')
       const m = await call('GET', '/membership/mine', undefined, tc)
       assert.strictEqual(m.data.vip_level, 1)
-      assert.strictEqual(m.data.credit_balance, 180) // 充值 100 - 查看 20 + VIP 订阅赠送 100
+      assert.strictEqual(m.data.credit_balance, 280) // 充值 100 + 首次订阅赠送 100 - 查看 20 + 续费赠送 100
       const cr = await call('GET', '/membership/credits', undefined, tc)
       assert(cr.data.items.some(l => l.delta === 100 && l.reason.includes('订阅')))
       // 订阅后查看另一位相亲者仍需消耗权益值
       const d = await call('POST', '/auth/register', { phone: '13800004444', password: 'pass123456', nickname: '小陈', agent_code: 'MM-AGENT-001' })
       assert.strictEqual(d.status, 200)
       const u = await call('POST', '/access/unlock', { target_id: d.data.user.id }, tc)
-      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.cost, 20); assert.strictEqual(u.data.balance, 160)
+      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.cost, 20); assert.strictEqual(u.data.balance, 260)
       const dist = await call('GET', '/auth/distribution', undefined, tm1)
       assert(dist.data.items.some(x => x.kind === 'seeker_pay'))
     })
@@ -656,6 +667,89 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.strictEqual(hit.amount_cents, amount)
       }
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+    })
+    await test('未解锁摘要与服务端真模糊：仅基础条件+勋章、原图零泄漏、订阅闸门与到期续费', async () => {
+      const http = require('http')
+      const sharp = require('sharp')
+      const raw = Buffer.alloc(64 * 64 * 3)
+      for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+        const i = (y * 64 + x) * 3
+        const red = (Math.floor(x / 8) + Math.floor(y / 8)) % 2 === 0
+        raw[i] = red ? 240 : 30; raw[i + 1] = 30; raw[i + 2] = red ? 30 : 240
+      }
+      const png = await sharp(raw, { raw: { width: 64, height: 64, channels: 3 } }).png().toBuffer()
+      const imgServer = http.createServer((req, res) => {
+        res.writeHead(200, { 'Content-Type': 'image/png', 'Content-Length': png.length })
+        res.end(png)
+      })
+      await new Promise(r => imgServer.listen(0, '127.0.0.1', r))
+      const photoUrl = 'http://127.0.0.1:' + imgServer.address().port + '/photo.png'
+      process.env.BLUR_ALLOW_PRIVATE = '1'
+      try {
+        const e = await call('POST', '/auth/register', { phone: '13700002001', password: 'pass123456', nickname: '棋盘', agent_code: 'MM-AGENT-001' })
+        const f = await call('POST', '/auth/register', { phone: '13700002002', password: 'pass123456', nickname: '访客', agent_code: 'MM-AGENT-001' })
+        const g = await call('POST', '/auth/register', { phone: '13700002003', password: 'pass123456', nickname: '目标', agent_code: 'MM-AGENT-001' })
+        assert.strictEqual(e.status, 200, 'reg e: ' + JSON.stringify(e.data))
+        assert(e.data.token, 'e.data.token missing: ' + JSON.stringify(e.data))
+        assert.strictEqual(f.status, 200, 'reg f: ' + JSON.stringify(f.data))
+        assert.strictEqual(g.status, 200, 'reg g: ' + JSON.stringify(g.data))
+        const pUp = await call('PUT', '/profile/mine', {
+          gender: 2, birth_year: 1996, height: 163, city: '成都', education: '本科', occupation: '设计师', marital: '未婚',
+          about: '热爱摄影与旅行', tags: ['摄影'], photos: [photoUrl]
+        }, e.data.token)
+        assert.strictEqual(pUp.status, 200, 'profile update: ' + JSON.stringify(pUp.data))
+        const vid = await call('POST', '/profile/verifications', {
+          type: 'realname', real_name: '棋盘', id_no: idCard('51010019960101002'), material_url: 'https://x/id.jpg'
+        }, e.data.token)
+        assert.strictEqual(vid.data.status, 'approved')
+        // F 充值但未订阅：只能看基础条件 + 勋章 + 模糊照片，无权解锁
+        const fo = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, f.data.token)
+        assert.strictEqual((await call('POST', '/membership/orders/' + fo.data.id + '/pay', {}, f.data.token)).data.status, 'paid')
+        const v = await call('GET', '/profile/' + e.data.user.id, undefined, f.data.token)
+        assert.strictEqual(v.status, 200, 'view locked: ' + JSON.stringify(v.data)); assert.strictEqual(v.data.locked, true); assert.strictEqual(v.data.vip_active, false)
+        assert(v.data.brief.badges.some(b => b.type === 'realname'))
+        assert.strictEqual(v.data.brief.height, 163); assert.strictEqual(v.data.brief.education, '本科')
+        assert.strictEqual(v.data.brief.occupation, '设计师'); assert.strictEqual(v.data.brief.marital, '未婚')
+        assert.strictEqual(v.data.brief.photo_count, 1)
+        assert.strictEqual(v.data.brief.about, undefined); assert.strictEqual(v.data.brief.tags, undefined)
+        assert(!JSON.stringify(v.data).includes(photoUrl)) // 原图地址零泄漏
+        const bp = v.data.brief.photos[0]
+        assert(bp && bp.includes('/api/profile/blur?'))
+        assert.strictEqual((await call('POST', '/access/unlock', { target_id: e.data.user.id }, f.data.token)).data.code, 'MEMBERSHIP_REQUIRED')
+        // 模糊端点签名校验 + 真实模糊（红蓝棋盘方差大幅下降）
+        const badSig = await fetch('http://127.0.0.1:' + port + bp.replace(/sig=[^&]+/, 'sig=bad'))
+        assert.strictEqual(badSig.status, 403)
+        const br = await fetch('http://127.0.0.1:' + port + bp)
+        assert.strictEqual(br.status, 200, 'blur status: ' + br.status + ' ' + (await br.clone().text()).slice(0, 120))
+        assert(br.headers.get('content-type').includes('image/png'))
+        const bbuf = Buffer.from(await br.arrayBuffer())
+        assert.strictEqual((await sharp(bbuf).metadata()).width, 240)
+        const origVar = (await sharp(png).stats()).channels[0].stdev
+        const blurVar = (await sharp(bbuf).stats()).channels[0].stdev
+        assert(blurVar < origVar * 0.5, '模糊后方差未显著下降 ' + blurVar + ' vs ' + origVar)
+        // 订阅后按次扣权益值解锁，解锁后可见原图与完整资料
+        const fs = await call('POST', '/membership/orders', { plan_code: 'month' }, f.data.token)
+        assert.strictEqual((await call('POST', '/membership/orders/' + fs.data.id + '/pay', {}, f.data.token)).data.status, 'paid')
+        const u = await call('POST', '/access/unlock', { target_id: e.data.user.id }, f.data.token)
+        assert.strictEqual(u.status, 200, 'unlock: ' + JSON.stringify(u.data)); assert.strictEqual(u.data.cost, 30)
+        const full = await call('GET', '/profile/' + e.data.user.id, undefined, f.data.token)
+        assert.strictEqual(full.data.locked, false)
+        assert.deepStrictEqual(full.data.profile.photos, [photoUrl])
+        assert.strictEqual(full.data.profile.about, '热爱摄影与旅行')
+        assertNoContact(full.data, '解锁后资料')
+        // 订阅到期：新解锁被拦，已付费解锁仍可回看；续费后恢复
+        require('../src/db').run('UPDATE users SET vip_expires_at=? WHERE id=?', ['2020-01-01T00:00:00.000Z', f.data.user.id])
+        const expired = await call('POST', '/access/unlock', { target_id: g.data.user.id }, f.data.token)
+        assert.strictEqual(expired.status, 403); assert.strictEqual(expired.data.code, 'MEMBERSHIP_REQUIRED')
+        assert.strictEqual((await call('GET', '/profile/' + e.data.user.id, undefined, f.data.token)).data.locked, false)
+        const renew = await call('POST', '/membership/orders', { plan_code: 'month' }, f.data.token)
+        assert.strictEqual((await call('POST', '/membership/orders/' + renew.data.id + '/pay', {}, f.data.token)).data.status, 'paid')
+        assert.strictEqual((await call('POST', '/access/unlock', { target_id: g.data.user.id }, f.data.token)).status, 200, 'renew unlock: ' + JSON.stringify((await call('GET', '/auth/me', undefined, f.data.token)).data))
+        assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+      } finally {
+        delete process.env.BLUR_ALLOW_PRIVATE
+        await new Promise(r => imgServer.close(r))
+      }
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {

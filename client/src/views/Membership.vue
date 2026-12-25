@@ -11,8 +11,8 @@
     </div>
     <div class="card">
       <h3 class="title" style="font-size:16px">分层权益</h3>
-      <div class="muted">免费：基础浏览与筛选、充值获取权益值，消耗 {{ m.credit_view_cost || 20 }} 权益值查看一位相亲者完整资料（不含联系方式）</div>
-      <div class="muted">VIP：订阅赠送 {{ m.credit_vip_grant || 100 }} 权益值、谁看过我、隐身访问；查看资料仍按次消耗权益值</div>
+      <div class="muted">未订阅：查看基础条件、认证勋章与模糊照片，可充值获取权益值</div>
+      <div class="muted">VIP：订阅有效期内可消耗 {{ m.credit_view_cost || 20 }} 权益值查看一位相亲者完整资料（不含联系方式），订阅赠送 {{ m.credit_vip_grant || 100 }} 权益值、谁看过我、隐身访问</div>
       <div class="muted">SVIP：订阅赠送 {{ m.credit_svip_grant || 300 }} 权益值 + VIP 全部权益 + 专属红娘 1v1 推荐、线下活动优先权</div>
       <div class="muted" style="margin-top:6px">原则：花钱买效率与特权，不买匹配排序。</div>
     </div>

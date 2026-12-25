@@ -5,10 +5,20 @@ const profile = require('../services/profile')
 const lbs = require('../services/lbs')
 const access = require('../services/access')
 const localAudit = require('../services/local-audit')
+const blur = require('../services/blur')
 const { authRequired } = require('../utils/auth')
 const { asyncHandler, vipLevel } = require('../utils/helpers')
 
 // 静态路由必须排在 /:id 之前，否则被动态参数抢占
+// 未解锁照片/头像统一走签名模糊代理，只输出模糊图，绝不返回原图地址
+router.get('/blur', asyncHandler(async (req, res) => {
+  const u = String((req.query || {}).u || '').slice(0, 500)
+  if (!u || !blur.verify(u, req.query.sig)) return res.status(403).json({ error: '图片地址无效' })
+  const out = await blur.render(u, req.query.s, req.query.b)
+  res.set('Cache-Control', 'public, max-age=86400')
+  res.set('X-Content-Type-Options', 'nosniff')
+  res.type(out.content_type).send(out.buffer)
+}))
 router.get('/mine', authRequired, (req, res) => {
   res.json({
     profile: profile.publicProfile(req.user.id, req.user.id),

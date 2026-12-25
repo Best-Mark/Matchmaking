@@ -25,7 +25,8 @@
 |---|---|---|
 | GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；编辑走本地一致性审核 |
 | GET/PUT | /gift-tiers | 我的约见赠礼门槛（最多三档 `{name,credits}`，名称走本地内容审核） |
-| GET | /:id | 他人资料：**未解锁仅摘要 `brief` + `locked:true`**；解锁/会员后白名单完整资料，永不含联系信息 |
+| GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），只输出服务端真模糊图，原图地址零下发 |
+| GET | /:id | 他人资料：**未解锁仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；解锁后白名单完整资料，永不含联系信息 |
 | POST | /location | 上报经纬度（虚拟定位风控） |
 | POST | /verifications | 提交认证材料（本地审核优先，通过即授勋章） |
 | GET | /verifications/mine | 我的认证记录 |
@@ -43,7 +44,7 @@
 ## 付费解锁、中意与约见 `/api/access`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | /unlock | 消耗权益值解锁查看一位相亲者资料（已解锁幂等不重复扣；不足返回 `CREDIT_NOT_ENOUGH`） |
+| POST | /unlock | 须有效订阅（未订阅或到期 403 `MEMBERSHIP_REQUIRED`），按次消耗权益值解锁查看一位相亲者资料（已解锁幂等不重复扣；权益值不足返回 `CREDIT_NOT_ENOUGH`） |
 | POST | /interests | 表达中意（须先解锁或会员；记录双方红娘） |
 | GET | /interests | 我的中意单 |
 | POST | /interests/:id/decline | 婉拒中意 |
