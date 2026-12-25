@@ -11,6 +11,23 @@
       <div class="card"><div class="muted">下级红娘</div><strong style="font-size:22px">{{ d.subagents || 0 }}</strong></div>
       <div class="card"><div class="muted">累计佣金（元）</div><strong style="font-size:22px">{{ ((d.total_cents || 0) / 100).toFixed(2) }}</strong></div>
     </div>
+
+    <div class="card">
+      <h3 class="title" style="font-size:16px">佣金提现</h3>
+      <div class="row-between" style="margin:8px 0"><span class="muted">可提现余额</span><strong style="font-size:20px;color:var(--t-accent)">¥{{ ((d.available_cents || 0) / 100).toFixed(2) }}</strong></div>
+      <div class="muted">已到账 ¥{{ ((d.paid_cents || 0) / 100).toFixed(2) }} · 审核/打款中 ¥{{ ((d.pending_cents || 0) / 100).toFixed(2) }} · 最低提现 ¥{{ ((d.min_cents || 10000) / 100).toFixed(2) }}</div>
+      <div class="field" style="margin-top:10px"><label>收款方式</label><BottomSelect v-model="channel" :options="channels" /></div>
+      <div class="field"><label>收款账号</label><input v-model.trim="account" placeholder="微信号 / 支付宝账号 / 银行卡号" /></div>
+      <div class="field"><label>真实姓名</label><input v-model.trim="realName" placeholder="与收款账户一致" /></div>
+      <div class="field"><label>提现金额（元）</label><input v-model.trim="amountYuan" type="number" min="0" step="0.01" placeholder="输入提现金额" /></div>
+      <button class="btn btn-sm" :disabled="busy" @click="applyWithdraw">{{ busy ? '提交中…' : '申请提现' }}</button>
+      <div v-if="!wd.items || !wd.items.length" class="muted" style="margin-top:12px">暂无提现记录</div>
+      <div v-for="w in wd.items || []" :key="w.id" class="row-between" style="padding:8px 0;border-top:1px solid var(--t-line)">
+        <div><span class="tag">{{ w.status_label }}</span> <span class="muted">{{ w.channel_label }} {{ w.account }}</span></div>
+        <strong>¥{{ (w.amount_cents / 100).toFixed(2) }}</strong>
+      </div>
+    </div>
+
     <div class="card">
       <h3 class="title" style="font-size:16px">发放 CDK（分销招募红娘）</h3>
       <div class="row">
@@ -35,9 +52,32 @@
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { api } from '../api'
+import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
-const d = ref({}), busy = ref(false), count = ref(1), batch = ref(''), newCodes = ref([])
-async function load() { try { d.value = await api.get('/auth/distribution') } catch (e) { toast(e.message) } }
+const d = ref({}), wd = ref({}), busy = ref(false), count = ref(1), batch = ref(''), newCodes = ref([])
+const channels = [{ value: 'wechat', label: '微信' }, { value: 'alipay', label: '支付宝' }, { value: 'bank', label: '银行卡' }]
+const channel = ref('wechat'), account = ref(''), realName = ref(''), amountYuan = ref('')
+async function load() {
+  try {
+    d.value = await api.get('/auth/distribution')
+    wd.value = await api.get('/match/workbench/withdrawals')
+  } catch (e) { toast(e.message) }
+}
+async function applyWithdraw() {
+  if (busy.value) return
+  const cents = Math.round(Number(amountYuan.value) * 100)
+  if (!Number.isInteger(cents) || cents <= 0) return toast('请输入正确的提现金额')
+  busy.value = true
+  try {
+    await api.post('/match/workbench/withdrawals', {
+      amount_cents: cents, channel: channel.value, account: account.value, real_name: realName.value
+    })
+    toast('提现申请已提交，等待审核')
+    amountYuan.value = ''; account.value = ''; realName.value = ''
+    await load()
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
 async function issue() {
   if (busy.value) return
   busy.value = true

@@ -16,7 +16,7 @@
 | GET | /matchmakers | 可选归属红娘列表（注册页下拉） |
 | POST | /become-matchmaker/cdk | CDK 兑换成为红娘 |
 | POST | /become-matchmaker/pay | 创建红娘付费入驻订单（`order_type='matchmaker'`） |
-| GET | /distribution | 红娘分销数据（邀请码、名下相亲者、下级红娘、佣金明细） |
+| GET | /distribution | 红娘分销数据（邀请码、名下相亲者、下级红娘、佣金明细、可提现余额） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
 
@@ -63,6 +63,8 @@
 | POST | /workbench/arrangements/:id/finish | 红娘/管理员 | 记录面约反馈闭环 |
 | GET/POST | /workbench/cdks | 红娘/管理员 | CDK 列表 / 发放 |
 | GET | /workbench/distribution | 红娘/管理员 | 分销数据 |
+| GET/POST | /workbench/invitees | 红娘/管理员 | 邀请相亲者名单与注册进度（GET 支持 `stage`/`keyword` 筛选，返回各阶段统计与徽章步骤） |
+| GET/POST | /workbench/withdrawals | 红娘/管理员 | 提现余额与记录 / 申请提现（事务内预占余额，账号脱敏展示） |
 | POST | /virtual-phone | 登录用户 | 线下见面虚拟号码保护（功能入口） |
 | GET/POST | /activities | 公开/红娘 | 线下活动列表/创建 |
 | POST | /activities/:id/signup | 登录用户 | 报名活动 |
@@ -90,4 +92,4 @@
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/stats`、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`

@@ -38,6 +38,7 @@
 |---|---|
 | `cdks` | code, batch, role_target, status(unused/used), max_uses, used_count, expires_at, issuer_id, used_by, used_at |
 | `commissions` | agent_id, from_user_id, order_id, amount_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`), status, 按 `(order_id,agent_id,kind)` 幂等 |
+| `withdrawals` | agent_id, amount_cents, channel(wechat/alipay/bank), account, real_name, status(pending/approved/rejected/paid), trade_no, review_note, reviewer_id, paid_at；pending/approved 预占可提现余额，驳回自动释放 |
 | `orders` | user_id, amount_cents, plan_code, status(pending/paid), `order_type`(`membership`/`view_unlock`/`matchmaker`), `target_id`, `agent_id`, trade_no |
 
 ## 社区与运营

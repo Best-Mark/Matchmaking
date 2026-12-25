@@ -89,6 +89,25 @@
         <div v-for="l in audits" :key="l.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ l.target_type }} · {{ l.decision }} · {{ (l.reasons || []).join('；') }} · {{ l.created_at.slice(0, 19).replace('T', ' ') }}</div>
       </div>
     </template>
+
+    <template v-else-if="tab === 'withdrawals'">
+      <div class="card">
+        <h3 class="title" style="font-size:16px">红娘提现审核</h3>
+        <div v-if="!withdrawals.length" class="muted">暂无提现申请</div>
+        <div v-for="w in withdrawals" :key="w.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
+          <div class="row-between"><strong>{{ w.agent_nickname }} · ¥{{ (w.amount_cents / 100).toFixed(2) }}</strong><span class="tag">{{ w.status_label }}</span></div>
+          <div class="muted" style="margin:4px 0">{{ w.real_name }} · {{ w.channel_label }} {{ w.account }} · 申请于 {{ (w.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
+          <div v-if="w.review_note" class="muted">审核备注：{{ w.review_note }}</div>
+          <div v-if="w.status === 'pending'" class="row" style="margin-top:8px">
+            <button class="btn btn-sm" :disabled="busy" @click="reviewWd(w.id, 'approved')">审核通过</button>
+            <button class="btn btn-sm btn-ghost" :disabled="busy" @click="reviewWd(w.id, 'rejected')">驳回</button>
+          </div>
+          <div v-else-if="w.status === 'approved'" class="row" style="margin-top:8px">
+            <button class="btn btn-sm" :disabled="busy" @click="payWd(w.id)">标记已打款</button>
+          </div>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
@@ -97,11 +116,12 @@ import { api } from '../api'
 const toast = inject('toast')
 const tabs = [
   { k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' },
-  { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' }, { k: 'audit', label: '本地审核日志' }
+  { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' },
+  { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' }
 ]
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false)
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
-const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([])
+const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([])
 async function load() {
   try {
     if (tab.value === 'stats') {
@@ -116,8 +136,24 @@ async function load() {
       cdks.value = (await api.get('/admin/cdks')).items || []
     } else if (tab.value === 'audit') {
       audits.value = (await api.get('/admin/audit-logs')).items || []
+    } else if (tab.value === 'withdrawals') {
+      withdrawals.value = (await api.get('/admin/withdrawals')).items || []
     }
   } catch (e) { toast(e.message) }
+}
+async function reviewWd(id, decision) {
+  if (busy.value) return
+  busy.value = true
+  try { await api.post('/admin/withdrawals/' + id + '/review', { decision }); toast(decision === 'approved' ? '审核通过，待打款' : '已驳回'); await load() }
+  catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
+async function payWd(id) {
+  if (busy.value) return
+  busy.value = true
+  try { await api.post('/admin/withdrawals/' + id + '/pay', {}); toast('已标记打款'); await load() }
+  catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function saveField(f) {
   if (busy.value) return

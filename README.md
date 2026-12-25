@@ -35,7 +35,7 @@ npm run dev:client
 - `server/src/` — 自愈 db.js、动态域名 utils/origin.js、services/、routes/、app.js
 - `client/src/` — H5 + PC 桌面壳、BottomSelect 底部弹窗、api 封装、页面
 - `docs/` — roadmap.md（里程碑）、schema.md（表结构）、api.md（接口清单）、mvp-pages.md（页面清单）
-- `server/test/smoke.js` — 隔离实例全链路冒烟（临时 `DATA_DIR`，覆盖 14 项核心闭环）
+- `server/test/smoke.js` — 隔离实例全链路冒烟（临时 `DATA_DIR`，覆盖 16 项核心闭环）
 
 ## 工程约定
 
@@ -49,7 +49,7 @@ npm run dev:client
 
 ## 配置中心与第三方服务
 
-管理后台「配置中心」按服务端 `services/settings.js` 的 GROUPS schema 自动渲染，管理全部运营参数（套餐与单次解锁定价、红娘入驻费、相亲者/下级红娘分佣比例、CDK 前缀、本地审核规则与敏感词表、积分规则、LBS 半径与虚拟定位阈值、相遇轨迹天数、内容数量限制等），保存即刻生效，服务端 `config` 表为唯一真相源。
+管理后台「配置中心」按服务端 `services/settings.js` 的 GROUPS schema 自动渲染，管理全部运营参数（套餐与单次解锁定价、红娘入驻费、相亲者/下级红娘分佣比例、最低提现额、CDK 前缀、本地审核规则与敏感词表、积分规则、LBS 半径与虚拟定位阈值、相遇轨迹天数、内容数量限制等），保存即刻生效，服务端 `config` 表为唯一真相源。
 
 审核以 `services/local-audit.js` 为主：身份证 GB11643 校验位、出生日期/年龄/性别一致性、资料完整性、联系方式外泄、敏感词均可本地自动判定，全量写 `local_audit_logs`；明文身份证不落库（仅存掩码）。
 

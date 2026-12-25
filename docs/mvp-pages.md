@@ -16,9 +16,9 @@
 | `/me/account` | AccountProfile.vue | 我的 | 账户昵称/头像（users 层） |
 | `/me/membership` | Membership.vue | 我的 | 会员分层、套餐下单、支付、积分兑换、解锁定价 |
 | `/me/become-matchmaker` | BecomeMatchmaker.vue | 我的 | CDK 兑换 / 付费入驻成为红娘 |
-| `/distribution` | Distribution.vue | 红娘 | 邀请码、名下相亲者、下级红娘、佣金明细、CDK 生成、推广链接 |
-| `/workbench` | Workbench.vue | 红娘 | 中意单、面约见（确认/排期/反馈）、人工复核、CRM、候选、CDK、本地审核日志、活动 |
-| `/admin` | Admin.vue | 管理员 | 配置中心、第三方服务状态、CDK 管理、本地审核日志、统计、角色管理 |
+| `/distribution` | Distribution.vue | 红娘 | 邀请码、名下相亲者、下级红娘、佣金明细、佣金提现（余额/收款方式/申请/记录）、CDK 生成、推广链接 |
+| `/workbench` | Workbench.vue | 红娘 | 中意单、面约见（确认/排期/反馈）、邀请名单（注册/资料/实名/付费/中意/约见进度跟踪与筛选）、人工复核、CRM、候选、CDK、本地审核日志、活动 |
+| `/admin` | Admin.vue | 管理员 | 配置中心、第三方服务状态、CDK 管理、提现审核（通过/驳回/打款）、本地审核日志、统计、角色管理 |
 
 ## 全局约定
 

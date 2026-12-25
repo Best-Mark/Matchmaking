@@ -6,6 +6,7 @@ const access = require('../services/access')
 const commissions = require('../services/commissions')
 const localAudit = require('../services/local-audit')
 const profile = require('../services/profile')
+const withdrawals = require('../services/withdrawals')
 const { authRequired, roleRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 
@@ -41,6 +42,12 @@ router.post('/workbench/arrangements/:id/finish', ...MM, asyncHandler((req, res)
 // 红娘分销与 CDK 发放
 router.get('/workbench/distribution', ...MM, (req, res) =>
   res.json(commissions.myDistribution(req.user.id)))
+router.get('/workbench/withdrawals', ...MM, (req, res) =>
+  res.json(withdrawals.myList(req.user.id)))
+router.post('/workbench/withdrawals', ...MM, asyncHandler((req, res) =>
+  res.status(201).json(withdrawals.apply(req.user.id, req.body || {}))))
+router.get('/workbench/invitees', ...MM, (req, res) =>
+  res.json(commissions.inviteesOf(req.user.id, req.query)))
 router.get('/workbench/cdks', ...MM, (req, res) =>
   res.json({ items: commissions.listCdks({ issuer_id: req.user.id }) }))
 router.post('/workbench/cdks', ...MM, asyncHandler((req, res) =>

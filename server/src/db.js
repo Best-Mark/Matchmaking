@@ -326,6 +326,22 @@ function migrate() {
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_audit_user ON local_audit_logs(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS withdrawals (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    amount_cents INTEGER NOT NULL DEFAULT 0,
+    channel TEXT NOT NULL DEFAULT 'wechat',
+    account TEXT NOT NULL DEFAULT '',
+    real_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    trade_no TEXT NOT NULL DEFAULT '',
+    review_note TEXT NOT NULL DEFAULT '',
+    reviewer_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    paid_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_withdrawals_agent ON withdrawals(agent_id, created_at DESC);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -396,6 +412,7 @@ function migrate() {
     ['cdk_prefix', 'MM'],
     ['matchmaker_min_age', '22'],
     ['matchmaker_max_age', '55'],
+    ['withdraw_min_cents', '10000'],
     // 本地审核规则
     ['local_audit_idcard', '1'],
     ['local_audit_profile_consistency', '1'],

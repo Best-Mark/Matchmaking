@@ -1,7 +1,8 @@
 'use strict'
 // 红娘分销体系：归属红娘绑定（归因零丢失）、CDK 兑换、付费入驻、订单分佣
 const { get, all, run, tx } = require('../db')
-const { now, uid, clamp } = require('../utils/helpers')
+const { now, uid, clamp, jsonParse } = require('../utils/helpers')
+const withdrawals = require('./withdrawals')
 const settings = require('./settings')
 
 function genInviteCode() {
@@ -144,13 +145,85 @@ function myDistribution(agentId) {
   const subagents = get("SELECT COUNT(*) AS n FROM users WHERE invited_by=? AND role='matchmaker'", [agentId]).n
   const totalCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM commissions WHERE agent_id=? AND status='settled'", [agentId]).n
   const orders = all('SELECT * FROM commissions WHERE agent_id=? ORDER BY created_at DESC LIMIT 50', [agentId])
-  return {
+  return Object.assign({
     invite_code: u ? u.invite_code : '',
     parent_id: u ? u.invited_by : null,
     seekers, subagents, total_cents: totalCents,
     items: orders.map(c => Object.assign({}, c, {
       from_user: (get('SELECT nickname FROM users WHERE id=?', [c.from_user_id]) || {}).nickname || c.from_user_id
     }))
+  }, withdrawals.balanceOf(agentId))
+}
+
+// 邀请相亲者名单 + 注册/资料/认证/付费/中意/约见进度跟踪（按归属红娘）
+const PROGRESS_STAGES = ['registered', 'profile', 'verified', 'paid', 'interested', 'arranged', 'met']
+const PROGRESS_LABELS = {
+  registered: '已注册', profile: '已填资料', verified: '已实名', paid: '已付费',
+  interested: '已表达中意', arranged: '已安排约见', met: '已面约'
+}
+
+function progressOf(r, threshold) {
+  if (r.met_cnt > 0) return 'met'
+  if (r.arr_cnt > 0) return 'arranged'
+  if (r.interest_cnt > 0) return 'interested'
+  if (r.paid_cnt > 0) return 'paid'
+  if (r.verified_cnt > 0) return 'verified'
+  if ((r.completeness || 0) > 0) return 'profile'
+  return 'registered'
+}
+
+function inviteesOf(agentId, { stage, keyword, page = 1, size = 30 } = {}) {
+  const threshold = settings.num('point_complete_threshold', 80)
+  let sql = `SELECT u.id AS user_id, u.nickname, u.phone, u.status, u.created_at AS reg_at, u.vip_level,
+       p.completeness, p.city, p.gender, p.birth_year,
+       c.stage AS crm_stage, c.internal_tags,
+       (SELECT COUNT(*) FROM verifications v WHERE v.user_id=u.id AND v.status='approved') AS verified_cnt,
+       (SELECT COUNT(*) FROM verifications v WHERE v.user_id=u.id AND v.status='pending') AS pending_verify_cnt,
+       (SELECT COUNT(*) FROM orders o WHERE o.user_id=u.id AND o.status='paid') AS paid_cnt,
+       (SELECT COALESCE(SUM(o.amount_cents),0) FROM orders o WHERE o.user_id=u.id AND o.status='paid') AS paid_cents,
+       (SELECT COUNT(*) FROM interests i WHERE i.from_user=u.id OR i.to_user=u.id) AS interest_cnt,
+       (SELECT COUNT(*) FROM date_arrangements da WHERE da.user_a=u.id OR da.user_b=u.id) AS arr_cnt,
+       (SELECT COUNT(*) FROM date_arrangements da WHERE (da.user_a=u.id OR da.user_b=u.id) AND da.status='met') AS met_cnt,
+       (SELECT da.status FROM date_arrangements da WHERE da.user_a=u.id OR da.user_b=u.id ORDER BY da.created_at DESC LIMIT 1) AS arr_status
+       FROM users u
+       LEFT JOIN profiles p ON p.user_id=u.id
+       LEFT JOIN crm_profiles c ON c.user_id=u.id
+       WHERE u.agent_matchmaker_id=? AND u.role='seeker'`
+  const params = [agentId]
+  if (keyword) {
+    sql += ' AND (u.nickname LIKE ? OR u.phone LIKE ?)'
+    const k = '%' + String(keyword).trim() + '%'
+    params.push(k, k)
+  }
+  sql += ' ORDER BY u.created_at DESC'
+  const rows = all(sql, params).map(r => {
+    const progress = progressOf(r, threshold)
+    return Object.assign({}, r, {
+      age: r.birth_year ? new Date().getFullYear() - r.birth_year : null,
+      internal_tags: jsonParse(r.internal_tags, []),
+      progress,
+      progress_label: PROGRESS_LABELS[progress],
+      profile_complete: (r.completeness || 0) >= threshold,
+      steps: {
+        registered: true,
+        profile: (r.completeness || 0) > 0,
+        verified: r.verified_cnt > 0,
+        paid: r.paid_cnt > 0,
+        interested: r.interest_cnt > 0,
+        arranged: r.arr_cnt > 0,
+        met: r.met_cnt > 0
+      }
+    })
+  })
+  const stats = {}
+  for (const s of PROGRESS_STAGES) stats[s] = rows.filter(r => r.progress === s).length
+  const filtered = stage && PROGRESS_STAGES.includes(stage) ? rows.filter(r => r.progress === stage) : rows
+  const n = Math.max(1, Number(page) || 1), sz = clamp(Number(size) || 30, 1, 100, 30)
+  return {
+    items: filtered.slice((n - 1) * sz, n * sz),
+    total: filtered.length,
+    stats: Object.assign({ total: rows.length }, stats),
+    stages: PROGRESS_STAGES.map(s => ({ value: s, label: PROGRESS_LABELS[s] }))
   }
 }
 
@@ -171,5 +244,5 @@ function listCdks({ issuer_id } = {}) {
 
 module.exports = {
   genInviteCode, bindAgentByCode, activateMatchmaker, issueCdk, redeemCdk,
-  settleForOrder, myDistribution, myAgent, listCdks
+  settleForOrder, myDistribution, myAgent, listCdks, inviteesOf, PROGRESS_STAGES, PROGRESS_LABELS
 }

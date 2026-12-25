@@ -65,7 +65,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
     })
     const ta = A.data.token, tb = B.data.token, tc = C.data.token
     const tm1 = M1.data.token, tm2 = M2.data.token, tad = AD.data.token
-    const ua = A.data.user.id, ub = B.data.user.id
+    const ua = A.data.user.id, ub = B.data.user.id, uc = C.data.user.id
     await test('资料编辑 + 本地审核拦截联系方式外泄 + 本地审核日志', async () => {
       const leak = await call('PUT', '/profile/mine', { about: '联系我 13800001111' }, ta)
       assert.strictEqual(leak.status, 400)
@@ -158,6 +158,55 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const ar = await call('POST', '/match/workbench/arrangements', { interest_id: it.data.id }, tm1)
       assert.strictEqual(ar.data.status, 'confirmed')
       assert.strictEqual(ar.data.two_matchmakers, false)
+    })
+    await test('邀请相亲者名单 + 注册/资料/实名/付费/中意/面约进度跟踪', async () => {
+      const r = await call('GET', '/match/workbench/invitees', undefined, tm1)
+      assert.strictEqual(r.status, 200)
+      assert(r.data.stats.total >= 2)
+      const a = r.data.items.find(x => x.user_id === ua)
+      const c = r.data.items.find(x => x.user_id === uc)
+      assert(a && c)
+      assert.strictEqual(a.progress, 'met')
+      assert.strictEqual(a.steps.verified, true)
+      assert.strictEqual(a.steps.paid, true)
+      assert.strictEqual(c.progress, 'arranged')
+      assert(!r.data.items.some(x => x.user_id === ub))
+      const onlyMet = await call('GET', '/match/workbench/invitees?stage=met', undefined, tm1)
+      assert.strictEqual(onlyMet.data.total, 1)
+      assert.strictEqual(onlyMet.data.items[0].user_id, ua)
+      const onlyPaid = await call('GET', '/match/workbench/invitees?stage=paid', undefined, tm1)
+      assert.strictEqual(onlyPaid.data.total, 0)
+      const kw = await call('GET', '/match/workbench/invitees?keyword=' + encodeURIComponent('小张'), undefined, tm1)
+      assert.strictEqual(kw.data.items.length, 1)
+      assert.strictEqual(kw.data.items[0].user_id, uc)
+    })
+    await test('红娘佣金提现：余额预占 + 最低额 + 后台审核打款幂等 + 账号脱敏', async () => {
+      assert.strictEqual((await call('PUT', '/admin/config/withdraw_min_cents', { value: '500' }, tad)).status, 200)
+      const before = await call('GET', '/match/workbench/withdrawals', undefined, tm1)
+      assert(before.data.available_cents >= 500, JSON.stringify(before.data))
+      const low = await call('POST', '/match/workbench/withdrawals',
+        { amount_cents: 200, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
+      assert.strictEqual(low.status, 400)
+      const amt = before.data.available_cents
+      const w = await call('POST', '/match/workbench/withdrawals',
+        { amount_cents: amt, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
+      assert.strictEqual(w.status, 201)
+      assert.strictEqual(w.data.status, 'pending')
+      assert(!w.data.account.includes('wx_m1_8888') && w.data.account.includes('****'))
+      const dup = await call('POST', '/match/workbench/withdrawals',
+        { amount_cents: amt, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
+      assert.strictEqual(dup.status, 400)
+      const adminList = await call('GET', '/admin/withdrawals', undefined, tad)
+      const aw = adminList.data.items.find(x => x.id === w.data.id)
+      assert(aw && aw.account === 'wx_m1_8888')
+      const ap = await call('POST', '/admin/withdrawals/' + w.data.id + '/review', { decision: 'approved' }, tad)
+      assert.strictEqual(ap.data.status, 'approved')
+      const paid = await call('POST', '/admin/withdrawals/' + w.data.id + '/pay', { trade_no: 'WD1' }, tad)
+      assert.strictEqual(paid.data.status, 'paid')
+      assert.strictEqual((await call('POST', '/admin/withdrawals/' + w.data.id + '/pay', { trade_no: 'WD1' }, tad)).data.status, 'paid')
+      const after = await call('GET', '/match/workbench/withdrawals', undefined, tm1)
+      assert.strictEqual(after.data.available_cents, 0)
+      assert.strictEqual(after.data.paid_cents, amt)
     })
     await test('红娘注册：CDK 兑换 + 付费入驻 + 分销上下级归因', async () => {
       const cdk = await call('POST', '/admin/cdks', { count: 2, batch: '冒烟批次' }, tad)

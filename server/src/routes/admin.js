@@ -8,6 +8,7 @@ const { requestOrigin } = require('../utils/origin')
 const settings = require('../services/settings')
 const commissions = require('../services/commissions')
 const localAudit = require('../services/local-audit')
+const withdrawals = require('../services/withdrawals')
 
 router.use(authRequired, roleRequired('admin'))
 
@@ -19,6 +20,11 @@ router.get('/providers', (req, res) => res.json({ items: settings.providerStatus
 router.get('/cdks', (req, res) => res.json({ items: commissions.listCdks() }))
 router.post('/cdks', asyncHandler((req, res) => res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
 router.get('/audit-logs', (req, res) => res.json({ items: localAudit.allAuditLogs(100) }))
+router.get('/withdrawals', (req, res) => res.json(withdrawals.allList()))
+router.post('/withdrawals/:id/review', asyncHandler((req, res) =>
+  res.json(withdrawals.review(req.params.id, req.body || {}, req.user.id))))
+router.post('/withdrawals/:id/pay', asyncHandler((req, res) =>
+  res.json(withdrawals.pay(req.params.id, req.body || {}, req.user.id))))
 
 router.get('/risk-logs', (req, res) => res.json({ items: all('SELECT * FROM risk_logs ORDER BY created_at DESC LIMIT 100') }))
 router.get('/stats', (req, res) => {

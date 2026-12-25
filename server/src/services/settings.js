@@ -22,7 +22,8 @@ const GROUPS = [
       { key: 'commission_rate_subagent', label: '上级红娘分销佣金比例（0~1，按下级红娘入驻/订单）', type: 'number' },
       { key: 'cdk_prefix', label: 'CDK 前缀', type: 'text' },
       { key: 'matchmaker_min_age', label: '红娘最低年龄', type: 'number' },
-      { key: 'matchmaker_max_age', label: '红娘最高年龄', type: 'number' }
+      { key: 'matchmaker_max_age', label: '红娘最高年龄', type: 'number' },
+      { key: 'withdraw_min_cents', label: '红娘佣金最低提现额（分）', type: 'number' }
     ]
   },
   {
