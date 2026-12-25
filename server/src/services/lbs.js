@@ -52,7 +52,25 @@ function updateLocation(userId, lat, lng) {
   return { ok: true, geohash: gh }
 }
 
+// 游客概览：不依赖游客定位，按资料质量与认证排序，只输出脱敏摘要（零原图、零联系方式、无融合度）
+function guestNearby({ city, gender, limit = 30 } = {}) {
+  let sql = `SELECT p.user_id FROM profiles p JOIN users u ON u.id=p.user_id
+             WHERE u.role='seeker' AND u.status='active' AND p.invisible=0`
+  const params = []
+  if (city) { sql += ' AND p.city=?'; params.push(city) }
+  if (gender) { sql += ' AND p.gender=?'; params.push(Number(gender)) }
+  sql += ' ORDER BY (u.vip_level * 10 + p.completeness + (SELECT COUNT(*) FROM badges b WHERE b.user_id=p.user_id) * 5) DESC, p.updated_at DESC LIMIT ?'
+  params.push(Math.min(50, Math.max(1, Number(limit) || 30)))
+  const items = all(sql, params).map(r => Object.assign(access.briefProfile(r.user_id, null) || {}, { guest: true, fusion: null }))
+    .filter(x => x.user_id)
+  return {
+    items, total: items.length, guest: true,
+    tip: '游客可浏览脱敏概览；登录后按距离与契合度筛选，并查看清晰照片与完整资料'
+  }
+}
+
 function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, education, page = 1, size = 20 } = {}) {
+  if (!userId) return guestNearby({ gender, limit: size })
   const me = get('SELECT * FROM profiles WHERE user_id=?', [userId])
   if (!me) return { items: [], total: 0 }
   lat = lat != null ? Number(lat) : me.lat
@@ -107,6 +125,7 @@ function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, educati
 
 // 相遇轨迹：近 7 天生活轨迹有交集（同日同 GeoHash 网格）
 function encounters(userId, days) {
+  if (!userId) return { items: [], guest: true, tip: '登录后记录轨迹即可查看相遇的人' }
   days = days || settings.num('encounter_days', 7)
   const mine = all('SELECT day, geohash FROM tracks WHERE user_id=? AND created_at >= ?', [userId, new Date(Date.now() - days * 86400000).toISOString()])
   if (!mine.length) return { items: [], tip: '开启定位并记录几天生活轨迹后，可看到相遇的人' }
@@ -127,4 +146,4 @@ function encounters(userId, days) {
   return { items }
 }
 
-module.exports = { geohash, checkVirtualLocation, updateLocation, nearby, encounters }
+module.exports = { geohash, checkVirtualLocation, updateLocation, nearby, encounters, guestNearby }

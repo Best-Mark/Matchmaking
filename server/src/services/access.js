@@ -41,6 +41,14 @@ function briefProfile(targetId, viewerId) {
 function viewProfile(viewer, targetId) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [targetId])
   if (!target || target.status !== 'active') throw Object.assign(new Error('用户不存在'), { status: 404 })
+  // 游客统一走脱敏摘要：不计算融合度、不下发原图与联系方式，登录引导由前端弹层承接
+  if (!viewer || !viewer.id) {
+    return {
+      locked: true, guest: true, brief: briefProfile(targetId, null), gift_tiers: getGiftTiers(targetId),
+      fusion: null, vip_active: false, view_cost: credits.viewCost(), credit_balance: 0,
+      tip: '登录后开通会员并消耗权益值可查看清晰照片与完整资料（不含联系方式）'
+    }
+  }
   if (!canViewFullInfo(viewer, targetId)) {
     const vipActive = isVipActive(viewer)
     return {
@@ -244,7 +252,7 @@ function myArrangements(userId) {
 }
 
 module.exports = {
-  canViewFullInfo, viewProfile, unlockWithCredits, myUnlocks, expressInterest, myInterests, matchmakerInterests,
+  canViewFullInfo, briefProfile, viewProfile, unlockWithCredits, myUnlocks, expressInterest, myInterests, matchmakerInterests,
   createArrangement, confirmArrangement, scheduleArrangement, finishArrangement,
   matchmakerArrangements, myArrangements
 }

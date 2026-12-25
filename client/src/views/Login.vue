@@ -21,6 +21,7 @@
       </div>
       <button class="btn" style="width:100%" :disabled="busy" @click="submit">{{ busy ? '请稍候…' : (mode === 'login' ? '登录' : '注册并进入') }}</button>
       <div class="muted" style="margin-top:12px;font-size:12px">演示账号：平台管理员 13800000000 / admin123456，红娘 13900000000 / matchmaker123</div>
+      <div v-if="guestEnabled" style="text-align:center;margin-top:10px"><router-link to="/discover" class="muted" style="text-decoration:none">先逛逛 »</router-link></div>
     </div>
   </div>
 </template>
@@ -32,7 +33,7 @@ import { setToken, saveUser } from '../utils/auth'
 import BottomSelect from '../components/BottomSelect.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
 const mode = ref('login'), phone = ref(''), password = ref(''), agent_code = ref(''), inviter_code = ref(''), busy = ref(false)
-const seekerDistOpen = ref(false), matchmakers = ref([])
+const seekerDistOpen = ref(false), guestEnabled = ref(false), matchmakers = ref([])
 const matchmakerOptions = computed(() => matchmakers.value.map(m => ({ value: m.invite_code, label: m.nickname + '（' + m.invite_code + '）' })))
 
 async function submit() {
@@ -56,6 +57,7 @@ onMounted(async () => {
     const [m, meta] = await Promise.all([api.get('/auth/matchmakers'), api.get('/meta')])
     matchmakers.value = m.items || []
     seekerDistOpen.value = !!meta.seeker_distribution_enabled
+    guestEnabled.value = meta.guest_mode_enabled !== false
   } catch (e) { /* 读操作失败沿用空列表 */ }
   if (route.query.invite) { mode.value = 'register'; agent_code.value = String(route.query.invite) }
   if (route.query.inviter) { mode.value = 'register'; inviter_code.value = String(route.query.inviter) }

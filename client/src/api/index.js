@@ -1,4 +1,13 @@
+import { reactive } from 'vue'
 import { getToken, clearToken, saveUser } from '../utils/auth'
+
+// 按需登录引导：游客触发写操作时弹底部弹层，不强制踢去登录页
+export const loginPrompt = reactive({ open: false, message: '' })
+export function requireLogin(message = '登录后即可解锁清晰照片、表达中意与参与约见') {
+  if (getToken()) return
+  loginPrompt.message = message
+  loginPrompt.open = true
+}
 
 // 域名零写死：同源 /api 走当前动态域名（生产由服务端反代同一域名）
 export async function request(method, path, body, opts = {}) {
@@ -21,11 +30,10 @@ export async function request(method, path, body, opts = {}) {
   try { data = await res.json() } catch (e) { data = {} }
   if (!res.ok) {
     if (res.status === 401 && !opts.silentAuth && !opts.noRedirect) {
-      clearToken()
-      saveUser(null)
-      if (location.pathname !== '/login') {
-        location.href = '/login?redirect=' + encodeURIComponent(location.pathname + location.search)
-      }
+      const hadToken = !!token
+      if (hadToken) { clearToken(); saveUser(null) }
+      loginPrompt.message = hadToken ? '登录已过期，请重新登录' : (data.error || '请先登录后继续')
+      loginPrompt.open = true
     }
     const err = new Error(data.error || '请求失败（' + res.status + '）')
     err.status = res.status

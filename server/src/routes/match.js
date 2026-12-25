@@ -7,7 +7,7 @@ const commissions = require('../services/commissions')
 const localAudit = require('../services/local-audit')
 const profile = require('../services/profile')
 const withdrawals = require('../services/withdrawals')
-const { authRequired, roleRequired } = require('../utils/auth')
+const { authRequired, guestReadable, roleRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 const settings = require('../services/settings')
 
@@ -66,7 +66,7 @@ router.post('/virtual-phone', authRequired, asyncHandler(async (req, res) =>
   res.json(await require('../services/providers').requestVirtualPhone(req.user.id, req.body || {}))))
 
 // 线下活动
-router.get('/activities', authRequired, (req, res) => res.json({ items: match.listActivities() }))
+router.get('/activities', guestReadable, (req, res) => res.json({ items: match.listActivities() }))
 router.post('/activities', ...MM, asyncHandler((req, res) =>
   res.status(201).json(match.createActivity(req.body || {}))))
 router.post('/activities/:id/signup', authRequired, asyncHandler((req, res) =>

@@ -56,6 +56,15 @@
 | `services/fusion.js` | 融合度 0~100：价值观 0.35 + 生活方式 0.20 + 择偶期待 0.15 + 基础条件 0.20 + 资料与认证 0.10；缺数据给中性 50 不臆断；`brief()` 仅两位 `seeker` 之间返回等级与共同标签（C 端零分数），`full()` 提供精确分与逐项明细（红娘工作台） |
 | `services/photo-check.js` | 用户自标 `closeup`/`half`/`full`/`scene`；`sharp` 校验 JPG/PNG/WebP、最短边 ≥ 后台阈值（默认 300px）、拉普拉斯方差 ≥ 清晰度阈值（默认 12）；外部图片不可达或校验关闭只记 `checked:false` 不阻断资料保存；第三方视觉识别 `provider_photo_ai_*` 可插拔，结果仅作未标注项的 AI 建议 |
 
+## 游客模式
+
+| 项 | 说明 |
+|---|---|
+| `guest_mode_enabled` | 配置中心「游客与访问」开关，种子默认开启；`settings.guestMode()` 缺键兜底 true，`GET /api/meta` 下发 |
+| `utils/auth.guestReadable` | 游客可读中间件：关闭时匿名返回 401 `LOGIN_REQUIRED`；开启时匿名放行且 `req.user` 为空 |
+| 匿名只读范围 | `/discover/nearby`（`guestNearby()` 脱敏概览，不依赖定位）、`/discover/encounters`（空列表+提示）、`/profile/:id`（统一 `briefProfile` + `guest:true` + `fusion:null`）、`/match/activities`、`/feed` 列表、`/auth/matchmakers`、`/profile/options`、`/membership/plans`；原图地址与联系方式零下发 |
+| 按需登录 | 需身份接口 401 统一 `code: LOGIN_REQUIRED`；前端 `api.loginPrompt` + `LoginPrompt.vue` 弹底部引导，登录成功按 `redirect` 回跳原页面 |
+
 ## 未解锁摘要与服务端模糊
 
 | 项 | 说明 |

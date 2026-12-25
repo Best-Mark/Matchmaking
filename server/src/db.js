@@ -520,6 +520,8 @@ function migrate() {
     ['fusion_weight', '0.25'],
     ['fusion_level_high', '80'],
     ['fusion_level_mid', '60'],
+    // 游客模式
+    ['guest_mode_enabled', '1'],
     // 红娘入驻 / 分销 / CDK
     ['matchmaker_fee_cents', '19900'],
     ['view_unlock_cents', '1990'],

@@ -36,11 +36,15 @@ function seedAccounts() {
 seedAccounts()
 
 app.get('/api/health', (req, res) => res.json({ ok: true, ts: now(), origin: requestOrigin(req) }))
-app.get('/api/meta', (req, res) => res.json({
-  origin: requestOrigin(req), name: '同城缘 · 严肃婚恋相亲',
-  seeker_distribution_enabled: require('./services/settings').flag('seeker_distribution_enabled'),
-  profile_options: require('./services/profile').profileOptions()
-}))
+app.get('/api/meta', (req, res) => {
+  const settings = require('./services/settings')
+  res.json({
+    origin: requestOrigin(req), name: '同城缘 · 严肃婚恋相亲',
+    seeker_distribution_enabled: settings.flag('seeker_distribution_enabled'),
+    guest_mode_enabled: settings.guestMode(),
+    profile_options: require('./services/profile').profileOptions()
+  })
+})
 
 app.use('/api/auth', require('./routes/auth'))
 app.use('/api/profile', require('./routes/profile'))

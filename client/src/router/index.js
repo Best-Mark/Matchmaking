@@ -4,12 +4,12 @@ import { getToken, currentUser } from '../utils/auth'
 const routes = [
   { path: '/', redirect: '/discover' },
   { path: '/login', component: () => import('../views/Login.vue'), meta: { public: true, standalone: true } },
-  { path: '/discover', component: () => import('../views/Discover.vue') },
-  { path: '/profile/:id', component: () => import('../views/ProfileView.vue') },
-  { path: '/feed', component: () => import('../views/Feed.vue') },
+  { path: '/discover', component: () => import('../views/Discover.vue'), meta: { guest: true } },
+  { path: '/profile/:id', component: () => import('../views/ProfileView.vue'), meta: { guest: true } },
+  { path: '/feed', component: () => import('../views/Feed.vue'), meta: { guest: true } },
   { path: '/arrangements', component: () => import('../views/Arrangements.vue') },
   { path: '/notifications', component: () => import('../views/Notifications.vue') },
-  { path: '/me', component: () => import('../views/Me.vue') },
+  { path: '/me', component: () => import('../views/Me.vue'), meta: { guest: true } },
   { path: '/me/account', component: () => import('../views/AccountProfile.vue') },
   { path: '/me/profile', component: () => import('../views/ProfileEdit.vue') },
   { path: '/me/membership', component: () => import('../views/Membership.vue') },
@@ -23,7 +23,7 @@ const routes = [
 const router = createRouter({ history: createWebHistory(), routes })
 
 router.beforeEach((to, from, next) => {
-  if (to.meta.public) return next()
+  if (to.meta.public || to.meta.guest) return next()
   if (!getToken()) return next('/login?redirect=' + encodeURIComponent(to.fullPath))
   const u = currentUser()
   if (to.meta.roles && (!u || !to.meta.roles.includes(u.role))) return next('/me')

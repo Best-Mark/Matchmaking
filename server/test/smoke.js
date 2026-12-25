@@ -856,6 +856,48 @@ const server = app.listen(0, '127.0.0.1', async () => {
         await new Promise(r => imgServer.close(r))
       }
     })
+    await test('游客模式：匿名只读脱敏概览 + 写操作引导登录 + 后台开关可关闭', async () => {
+      const meta = await call('GET', '/meta')
+      assert.strictEqual(meta.data.guest_mode_enabled, true)
+      const near = await call('GET', '/discover/nearby')
+      assert.strictEqual(near.status, 200, 'guest nearby: ' + JSON.stringify(near.data))
+      assert.strictEqual(near.data.guest, true)
+      assert(near.data.items.length >= 1)
+      const first = near.data.items[0]
+      assert.strictEqual(first.locked, true)
+      assert.strictEqual(first.fusion, null)
+      assert.strictEqual(first.about, undefined)
+      assert.strictEqual(first.tags, undefined)
+      assertNoContact(near.data, '游客附近概览')
+      const enc = await call('GET', '/discover/encounters')
+      assert.strictEqual(enc.status, 200); assert.strictEqual(enc.data.guest, true)
+      const pv = await call('GET', '/profile/' + ua)
+      assert.strictEqual(pv.status, 200, 'guest profile: ' + JSON.stringify(pv.data))
+      assert.strictEqual(pv.data.locked, true); assert.strictEqual(pv.data.guest, true)
+      assert.strictEqual(pv.data.fusion, null)
+      assert(pv.data.brief.badges)
+      assert(!JSON.stringify(pv.data).includes('https://x/a.jpg'))
+      assertNoContact(pv.data, '游客他人资料')
+      assert.strictEqual((await call('GET', '/match/activities')).status, 200)
+      for (const [m, p, b] of [
+        ['POST', '/access/unlock', { target_id: ua }],
+        ['POST', '/access/interests', { to_user: ua }],
+        ['POST', '/feed', { content: '游客发帖' }]
+      ]) {
+        const r = await call(m, p, b)
+        assert.strictEqual(r.status, 401, m + ' ' + p + ' 应要求登录')
+        assert.strictEqual(r.data.code, 'LOGIN_REQUIRED')
+      }
+      // 后台关闭游客模式：匿名只读回退强制登录，登录用户不受影响
+      assert.strictEqual((await call('PUT', '/admin/config/guest_mode_enabled', { value: '0' }, tad)).status, 200)
+      for (const p of ['/discover/nearby', '/discover/encounters', '/profile/' + ua, '/match/activities']) {
+        const r = await call('GET', p)
+        assert.strictEqual(r.status, 401, '关闭后 ' + p + ' 须 401')
+        assert.strictEqual(r.data.code, 'LOGIN_REQUIRED')
+      }
+      assert.strictEqual((await call('GET', '/discover/nearby', undefined, ta)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/guest_mode_enabled', { value: '1' }, tad)).status, 200)
+    })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {
     server.close()

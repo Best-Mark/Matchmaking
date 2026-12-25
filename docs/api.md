@@ -1,6 +1,6 @@
 # 接口清单（`/api`）
 
-鉴权：`Authorization: Bearer <token>`；`optionalAuth` 接口匿名放行不踢人；`GET /api/auth/invite-code` 匿名 200 空码，绝不能 401（分享兜底链路会触发）。
+鉴权：`Authorization: Bearer <token>`；`optionalAuth` 接口匿名放行不踢人；`GET /api/auth/invite-code` 匿名 200 空码，绝不能 401（分享兜底链路会触发）。`guestReadable` 接口在后台 `guest_mode_enabled=1`（默认）时匿名可读、关闭时返回 401 `LOGIN_REQUIRED`；其余需身份接口 401 均带 `code: LOGIN_REQUIRED`，前端弹底部登录引导而非强制跳转。`GET /api/meta` 返回 `guest_mode_enabled`。
 
 业务角色仅 `seeker` / `matchmaker`；`is_admin` 为运维权限标志。除特别注明外，C 端资料接口均不含 `phone`、`wx_openid`、`id_no` 等联系/敏感字段。`GET /api/meta` 返回 `profile_options`（价值观/生活方式/择偶期待标准选项、照片类型、趣味问答字数上限），匿名可读。
 
@@ -27,7 +27,7 @@
 | GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；新增结构化选项 `values_tags`/`lifestyle_tags`/`partner_expect`（后台字典白名单）、趣味问答 `most_highlight`/`most_embarrassing`（≤300 字，走本地审核）、照片类型 `photo_types`（与 `photos` 下标对齐，近身/半身/全身/场景）；新增或变更照片走 `sharp` 分辨率/格式/清晰度校验（取图失败只记原因不阻断） |
 | GET/PUT | /gift-tiers | 我的约见赠礼门槛（最多三档 `{name,credits}`，名称走本地内容审核） |
 | GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），只输出服务端真模糊图，原图地址零下发 |
-| GET | /:id | 他人资料：**未解锁仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；解锁后白名单完整资料（含结构化标签、趣味问答与照片类型），附 C 端 `fusion`（仅契合等级与共同标签，无分数/明细），永不含联系信息 |
+| GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单完整资料（含结构化标签、趣味问答与照片类型），附 C 端 `fusion`（仅契合等级与共同标签，无分数/明细），永不含联系信息 |
 | POST | /location | 上报经纬度（虚拟定位风控） |
 | POST | /verifications | 提交认证材料（本地审核优先，通过即授勋章） |
 | GET | /verifications/mine | 我的认证记录 |
@@ -39,8 +39,8 @@
 ## 发现 `/api/discover`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | /nearby | 附近的人（仅 `seeker`；未解锁仅摘要；分级模糊距离+按后台 `fusion_weight` 加权的融合度排序；条目携带 C 端 `fusion` 等级） |
-| GET | /encounters | 近 7 天相遇轨迹交集（未解锁仅摘要，附 C 端 `fusion` 等级） |
+| GET | /nearby | 附近的人（登录 `seeker`：分级模糊距离+按后台 `fusion_weight` 加权的融合度排序，未解锁仅摘要并附 C 端 `fusion` 等级；游客：按资料质量与认证排序的脱敏概览，`guest:true`、`fusion:null`、无定位与距离） |
+| GET | /encounters | 近 7 天相遇轨迹交集（未解锁仅摘要，附 C 端 `fusion` 等级；游客返回空列表与登录提示） |
 
 ## 付费解锁、中意与约见 `/api/access`
 | 方法 | 路径 | 说明 |
@@ -77,7 +77,7 @@
 | GET/POST | /workbench/invitees | 红娘/管理员 | 邀请相亲者名单与注册进度（GET 支持 `stage`/`keyword` 筛选，返回各阶段统计与徽章步骤） |
 | GET/POST | /workbench/withdrawals | 红娘/管理员 | 提现余额与记录 / 申请提现（事务内预占余额，账号脱敏展示） |
 | POST | /virtual-phone | 登录用户 | 线下见面虚拟号码保护（功能入口） |
-| GET/POST | /activities | 公开/红娘 | 线下活动列表/创建 |
+| GET/POST | /activities | 游客可读 / 红娘 | 线下活动列表（游客可读）/创建 |
 | POST | /activities/:id/signup | 登录用户 | 报名活动 |
 
 ## 会员与订单 `/api/membership`

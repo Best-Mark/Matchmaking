@@ -12,8 +12,10 @@ export const NAV = [
 ]
 
 export function navForRole(user, tabOnly = false) {
+  const guest = !user
   const role = user?.role || 'seeker'
   const isAdmin = !!user?.is_admin
   return NAV.filter(n => (!tabOnly || n.tab) && n.roles.includes(role) && (!n.adminOnly || isAdmin)
-    && (n.path !== '/distribution' || user?.can_distribute))
+    && (n.path !== '/distribution' || user?.can_distribute)
+    && (!guest || n.path !== '/arrangements'))
 }

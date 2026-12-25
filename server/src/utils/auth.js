@@ -55,13 +55,24 @@ function optionalAuth(req, res, next) {
 function authRequired(req, res, next) {
   if (req.headers['x-silent-auth']) {
     const u = userFromReq(req)
-    if (!u) return res.status(401).json({ error: '请先登录', silent: true })
+    if (!u) return res.status(401).json({ error: '请先登录', code: 'LOGIN_REQUIRED', silent: true })
     req.user = u
     return next()
   }
   const u = userFromReq(req)
-  if (!u) return res.status(401).json({ error: '请先登录' })
+  if (!u) return res.status(401).json({ error: '请先登录', code: 'LOGIN_REQUIRED' })
   req.user = u
+  next()
+}
+
+// 游客可读：后台开启游客模式时匿名放行（req.user 为 undefined），关闭时回退强制登录
+function guestReadable(req, res, next) {
+  const u = userFromReq(req)
+  if (u) { req.user = u; return next() }
+  if (!require('../services/settings').guestMode()) {
+    return res.status(401).json({ error: '请先登录', code: 'LOGIN_REQUIRED' })
+  }
+  delete req.user
   next()
 }
 
@@ -75,4 +86,4 @@ function roleRequired(...roles) {
   }
 }
 
-module.exports = { hashPassword, verifyPassword, signToken, parseToken, userFromReq, optionalAuth, authRequired, roleRequired }
+module.exports = { hashPassword, verifyPassword, signToken, parseToken, userFromReq, optionalAuth, authRequired, guestReadable, roleRequired }

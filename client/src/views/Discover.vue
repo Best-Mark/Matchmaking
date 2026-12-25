@@ -5,7 +5,11 @@
       <button class="tab" :class="{ active: tab === 'nearby' }" @click="tab = 'nearby'; load()">附近的人</button>
       <button class="tab" :class="{ active: tab === 'encounters' }" @click="tab = 'encounters'; load()">相遇轨迹</button>
     </div>
-    <div v-if="tab === 'nearby'" class="card">
+    <div v-if="guest" class="card row-between" style="flex-wrap:wrap">
+      <div class="muted" style="flex:1;min-width:180px">游客可浏览脱敏概览；登录后按距离与契合度筛选并查看清晰照片</div>
+      <router-link to="/login?redirect=/discover" class="btn btn-sm">登录 / 注册</router-link>
+    </div>
+    <div v-if="tab === 'nearby' && !guest" class="card">
       <div class="row" style="flex-wrap:wrap">
         <BottomSelect v-model="gender" :options="[{ value: '', label: '不限性别' }, { value: 1, label: '男' }, { value: 2, label: '女' }]" placeholder="性别" style="width:130px" />
         <BottomSelect v-model="radius_km" :options="[{ value: 3, label: '3 公里' }, { value: 5, label: '5 公里' }, { value: 10, label: '10 公里' }, { value: 50, label: '全城' }]" placeholder="范围" style="width:130px" />
@@ -33,17 +37,19 @@
           <span v-for="b in (p.badges || []).slice(0, 3)" :key="b.type" class="tag">{{ b.label }}</span>
         </div>
         <div v-if="p.occupation" class="muted" style="margin-top:8px">{{ p.occupation }}{{ p.locked ? '' : ' · ' + (p.income || '收入未填') }}</div>
-        <div v-else-if="p.locked" class="muted" style="margin-top:8px">开通会员后可用权益值查看完整资料</div>
+        <div v-else-if="p.locked" class="muted" style="margin-top:8px">{{ guest ? '登录后开通会员可用权益值查看完整资料' : '开通会员后可用权益值查看完整资料' }}</div>
       </div>
     </div>
   </div>
 </template>
 <script setup>
-import { ref, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
+import { getToken } from '../utils/auth'
 import BottomSelect from '../components/BottomSelect.vue'
 const router = useRouter(), toast = inject('toast')
+const guest = computed(() => !getToken())
 const tab = ref('nearby'), gender = ref(''), radius_km = ref(5)
 const items = ref([]), loading = ref(false), busy = ref(false), tip = ref('')
 function ageOf(y) { return y ? new Date().getFullYear() - y : '? ' }

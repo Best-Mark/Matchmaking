@@ -1,5 +1,14 @@
 <template>
-  <div class="page">
+  <div v-if="!token" class="page">
+    <div class="card" style="text-align:center;padding:28px 16px">
+      <h2 style="color:var(--t-accent);margin:0 0 6px">同城缘</h2>
+      <div class="muted">真实 · 严肃 · 以婚姻为导向</div>
+      <p class="muted" style="margin:18px 0">游客可先浏览发现与圈层广场；登录后即可完善资料、解锁清晰照片、表达中意并参与红娘面约见。</p>
+      <router-link to="/login" class="btn" style="width:100%">登录 / 注册</router-link>
+      <router-link to="/discover" class="btn btn-ghost" style="width:100%;margin-top:8px">继续逛逛</router-link>
+    </div>
+  </div>
+  <div v-else class="page">
     <div class="card row">
       <img v-if="acc.avatar" class="avatar" :src="acc.avatar" style="width:60px;height:60px" />
       <div v-else class="avatar" style="width:60px;height:60px">{{ (acc.nickname || '会').slice(0, 1) }}</div>
@@ -30,10 +39,10 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
-import { clearToken, saveUser } from '../utils/auth'
+import { clearToken, saveUser, getToken } from '../utils/auth'
 import { unread } from '../utils/notifications'
 const router = useRouter(), toast = inject('toast')
-const acc = ref({}), signing = ref(false)
+const acc = ref({}), signing = ref(false), token = ref(getToken())
 const roleLine = computed(() => {
   const vip = acc.value.vip_level >= 2 ? 'SVIP 会员' : (acc.value.vip_level === 1 ? 'VIP 会员' : '免费会员')
   return (acc.value.is_admin ? '平台运营 · ' : '') + vip
@@ -46,6 +55,6 @@ async function signin() {
   catch (e) { toast(e.message) }
   finally { signing.value = false }
 }
-function logout() { clearToken(); saveUser(null); router.push('/login') }
-onMounted(load)
+function logout() { clearToken(); saveUser(null); token.value = false; router.push('/discover') }
+onMounted(() => { if (token.value) load() })
 </script>

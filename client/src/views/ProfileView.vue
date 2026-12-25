@@ -118,16 +118,18 @@
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { api } from '../api'
+import { api, requireLogin } from '../api'
+import { getToken } from '../utils/auth'
 import BottomSelect from '../components/BottomSelect.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
+const guest = computed(() => !getToken())
 const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0)
 const guideOpen = ref(false), giftOpen = ref(false), tierIndex = ref(0), giftNote = ref('')
 const p = computed(() => data.value && !data.value.locked ? data.value.profile : null)
 const giftTiers = computed(() => (data.value && data.value.gift_tiers) || [])
 const giftOptions = computed(() => giftTiers.value.map((t, i) => ({ value: i, label: t.name + ' · ' + t.credits + ' 权益值' })))
 const vipActive = computed(() => !!(data.value && data.value.vip_active))
-const lockedActionLabel = computed(() => !vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '权益值不足 · 去充值' : '消耗 ' + viewCost.value + ' 权益值查看'))
+const lockedActionLabel = computed(() => guest.value ? '登录后解锁查看' : (!vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '权益值不足 · 去充值' : '消耗 ' + viewCost.value + ' 权益值查看')))
 function genderLabel(g) { return g === 1 ? '男' : (g === 2 ? '女' : '性别未填') }
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
 function isShared(t) { return !!(p.value && p.value.fusion && (p.value.fusion.shared || []).includes(t)) }
@@ -135,6 +137,7 @@ function photoTypeLabel(t) { return { closeup: '近身照', half: '半身照', f
 function goCredits() { router.push('/me/credits') }
 function goMembership() { router.push('/me/membership') }
 function lockedAction() {
+  if (guest.value) return requireLogin('登录后可开通会员并消耗权益值查看清晰照片与完整资料')
   if (!vipActive.value) return goMembership()
   if (creditBalance.value < viewCost.value) return goCredits()
   return unlock()
@@ -143,9 +146,11 @@ async function load() {
   loading.value = true
   try {
     data.value = await api.get('/profile/' + route.params.id)
-    const m = await api.get('/membership/mine')
-    viewCost.value = m.credit_view_cost || data.value.view_cost || 20
-    creditBalance.value = m.credit_balance || 0
+    if (!guest.value) {
+      const m = await api.get('/membership/mine', { silentAuth: true })
+      viewCost.value = m.credit_view_cost || data.value.view_cost || 20
+      creditBalance.value = m.credit_balance || 0
+    }
   } catch (e) { toast(e.message) }
   finally { loading.value = false }
 }
@@ -163,6 +168,7 @@ async function unlock() {
   } finally { busy.value = false }
 }
 async function interest() {
+  if (guest.value) return requireLogin('登录并解锁对方资料后即可表达中意')
   if (busy.value) return
   busy.value = true
   try {
@@ -172,6 +178,7 @@ async function interest() {
   finally { busy.value = false }
 }
 async function sendGiftDate() {
+  if (guest.value) { giftOpen.value = false; return requireLogin('登录后可发起赠礼约见') }
   if (busy.value) return
   busy.value = true
   try {

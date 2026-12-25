@@ -92,6 +92,13 @@ const GROUPS = [
     ]
   },
   {
+    key: 'access', label: '游客与访问',
+    hint: '游客模式开启时，未登录用户可直接浏览发现、广场、活动与脱敏资料摘要（仅基础条件、认证勋章与服务端模糊照片，零原图、零联系方式、无融合度）；解锁、中意、约见、发布与个人中心等需要身份的操作会引导登录。关闭后回到进入即登录。',
+    fields: [
+      { key: 'guest_mode_enabled', label: '允许游客浏览（关闭则必须登录）', type: 'switch' }
+    ]
+  },
+  {
     key: 'matching', label: '匹配融合度',
     hint: '融合度由价值观、生活方式、择偶期待、基础条件、资料与认证五个维度加权计算（0~100）。C 端只展示契合等级与共同标签，红娘工作台展示精确分数与逐项明细；后台权重仅影响此后推荐排序，不硬性过滤候选。',
     fields: [
@@ -163,6 +170,12 @@ function flag(key, envName) {
 // 后台配置优先，环境变量兜底（便于部署脚本注入）
 function providerUrl(key, envName) {
   return cfg(key, '') || (envName ? process.env[envName] || '' : '')
+}
+
+// 游客模式：未配置时默认开启（自愈兜底，老库缺键不影响体验）
+function guestMode() {
+  const v = cfg('guest_mode_enabled', '')
+  return v === '' ? true : v === '1'
 }
 
 // 第三方服务接入状态（后台展示）
@@ -250,4 +263,4 @@ function bulkSave(items) {
   return list()
 }
 
-module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, providerUrl, list, set, bulkSave, providerStatus }
+module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, guestMode, providerUrl, list, set, bulkSave, providerStatus }

@@ -6,7 +6,7 @@ const lbs = require('../services/lbs')
 const access = require('../services/access')
 const localAudit = require('../services/local-audit')
 const blur = require('../services/blur')
-const { authRequired } = require('../utils/auth')
+const { authRequired, guestReadable } = require('../utils/auth')
 const { asyncHandler, vipLevel } = require('../utils/helpers')
 
 // 静态路由必须排在 /:id 之前，否则被动态参数抢占
@@ -41,10 +41,10 @@ router.get('/unlocks', authRequired, (req, res) => res.json({ items: access.myUn
 router.post('/block/:id', authRequired, (req, res) => res.json(profile.blockUser(req.user.id, req.params.id)))
 router.delete('/block/:id', authRequired, (req, res) => res.json(profile.unblockUser(req.user.id, req.params.id)))
 router.get('/blocks', authRequired, (req, res) => res.json({ items: profile.myBlocks(req.user.id) }))
-// 他人资料：付费解锁闸门 + 白名单脱敏（不含联系信息）
-router.get('/:id', authRequired, asyncHandler((req, res) => {
+// 他人资料：游客/未解锁脱敏摘要 + 付费解锁闸门 + 白名单脱敏（不含联系信息）
+router.get('/:id', guestReadable, asyncHandler((req, res) => {
   const result = access.viewProfile(req.user, req.params.id)
-  if (req.params.id !== req.user.id) profile.recordVisit(req.user.id, req.params.id)
+  if (req.user && req.params.id !== req.user.id) profile.recordVisit(req.user.id, req.params.id)
   res.json(result)
 }))
 

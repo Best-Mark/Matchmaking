@@ -1,7 +1,11 @@
 <template>
   <div class="page">
     <h2 class="title">圈层广场</h2>
-    <div class="card">
+    <div v-if="guest" class="card row-between" style="flex-wrap:wrap">
+      <div class="muted" style="flex:1;min-width:180px">游客可浏览广场动态，登录后即可发布与点赞</div>
+      <router-link to="/login?redirect=/feed" class="btn btn-sm">登录 / 注册</router-link>
+    </div>
+    <div v-else class="card">
       <textarea v-model.trim="content" class="input" style="min-height:70px" placeholder="分享真实生活、兴趣与日常…"></textarea>
       <button class="btn btn-sm" style="margin-top:8px" :disabled="posting" @click="publish">{{ posting ? '发布中…' : '发布动态' }}</button>
     </div>
@@ -14,9 +18,11 @@
   </div>
 </template>
 <script setup>
-import { ref, onMounted, inject } from 'vue'
-import { api } from '../api'
+import { ref, computed, onMounted, inject } from 'vue'
+import { api, requireLogin } from '../api'
+import { getToken } from '../utils/auth'
 const toast = inject('toast')
+const guest = computed(() => !getToken())
 const items = ref([]), content = ref(''), posting = ref(false), busyId = ref('')
 async function load() { try { items.value = (await api.get('/feed')).items || [] } catch (e) { toast(e.message) } }
 async function publish() {
@@ -27,6 +33,7 @@ async function publish() {
   finally { posting.value = false }
 }
 async function like(m) {
+  if (guest.value) return requireLogin('登录后可点赞动态')
   if (busyId.value) return
   busyId.value = m.id
   try { const r = await api.post('/feed/' + m.id + '/like'); m.liked = r.liked; m.like_count = r.like_count }

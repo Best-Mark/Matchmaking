@@ -15,12 +15,14 @@
       </div>
     </nav>
   </template>
+  <LoginPrompt />
   <div v-if="toast" class="toast">{{ toast }}</div>
 </template>
 <script setup>
 import { computed, ref, provide, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import DesktopShell from './layouts/DesktopShell.vue'
+import LoginPrompt from './components/LoginPrompt.vue'
 import { isPC } from './utils/device'
 import { navForRole } from './config/nav'
 import { currentUser, getToken } from './utils/auth'
