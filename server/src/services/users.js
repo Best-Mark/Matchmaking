@@ -16,7 +16,9 @@ function publicUser(u) {
     agent_matchmaker_id: u.agent_matchmaker_id || null,
     vip_level: vipLevel(u), vip_expires_at: u.vip_expires_at,
     points: u.points, credit_balance: Number(u.credit_balance) || 0,
-    invite_code: u.invite_code, created_at: u.created_at
+    invite_code: u.invite_code,
+    can_distribute: u.role === 'matchmaker' || !!settings.flag('seeker_distribution_enabled'),
+    created_at: u.created_at
   }
 }
 
@@ -29,22 +31,23 @@ function ensureProfile(userId) {
   run('INSERT OR IGNORE INTO profiles(user_id,updated_at) VALUES(?,?)', [userId, now()])
 }
 
-function register({ phone, password, nickname, wx_openid, wx_nickname, wx_avatar, agent_code }) {
+function register({ phone, password, nickname, wx_openid, wx_nickname, wx_avatar, agent_code, inviter_code }) {
   if (!phone || !PHONE_RE.test(String(phone))) throw Object.assign(new Error('请输入正确手机号'), { status: 400 })
   if (password !== undefined && String(password).length < 6) throw Object.assign(new Error('密码至少 6 位'), { status: 400 })
   if (!agent_code) throw Object.assign(new Error('注册需填写邀请你的红娘码'), { status: 400 })
   const agent = get("SELECT id FROM users WHERE invite_code=? AND role='matchmaker' AND status='active'", [String(agent_code).trim()])
   if (!agent) throw Object.assign(new Error('红娘邀请码无效'), { status: 400 })
   if (get('SELECT id FROM users WHERE phone=?', [phone])) throw Object.assign(new Error('该手机号已注册'), { status: 409 })
+  const distributorId = commissions.resolveDistributor('', inviter_code)
   const ts = now()
   const id = uid('u_')
   tx(() => {
-    run(`INSERT INTO users(id,phone,password_hash,wx_openid,wx_nickname,wx_avatar,role,status,nickname,avatar,invite_code,invited_by,agent_matchmaker_id,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+    run(`INSERT INTO users(id,phone,password_hash,wx_openid,wx_nickname,wx_avatar,role,status,nickname,avatar,invite_code,invited_by,agent_matchmaker_id,distributor_id,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
       id, String(phone), password ? hashPassword(password) : null,
       wx_openid || null, wx_nickname || '', wx_avatar || '',
       'seeker', 'active', String(nickname || '').slice(0, 30) || String(wx_nickname || '').slice(0, 30) || '新会员',
-      wx_avatar || '', commissions.genInviteCode(), agent.id, agent.id, ts, ts
+      wx_avatar || '', commissions.genInviteCode(), agent.id, agent.id, distributorId, ts, ts
     ])
     ensureProfile(id)
     ensureCrm(id)

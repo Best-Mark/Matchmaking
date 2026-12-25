@@ -9,8 +9,14 @@ const profile = require('../services/profile')
 const withdrawals = require('../services/withdrawals')
 const { authRequired, roleRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
+const settings = require('../services/settings')
 
 const MM = [authRequired, roleRequired('matchmaker', 'admin')]
+// 提现复用同一服务：红娘始终可用；相亲者仅在分销开关开启时开放（用于领取分销员提成）
+const withdrawAccess = [authRequired, (req, res, next) => {
+  if (req.user.role === 'matchmaker' || (settings.flag('seeker_distribution_enabled') && req.user.role === 'seeker')) return next()
+  return res.status(403).json({ error: '分销提现已关闭' })
+}]
 
 // 红娘工作台
 router.get('/workbench/crm', ...MM, (req, res) => res.json({ items: match.crmList(req.query) }))
@@ -42,9 +48,9 @@ router.post('/workbench/arrangements/:id/finish', ...MM, asyncHandler((req, res)
 // 红娘分销与 CDK 发放
 router.get('/workbench/distribution', ...MM, (req, res) =>
   res.json(commissions.myDistribution(req.user.id)))
-router.get('/workbench/withdrawals', ...MM, (req, res) =>
+router.get('/workbench/withdrawals', ...withdrawAccess, (req, res) =>
   res.json(withdrawals.myList(req.user.id)))
-router.post('/workbench/withdrawals', ...MM, asyncHandler((req, res) =>
+router.post('/workbench/withdrawals', ...withdrawAccess, asyncHandler((req, res) =>
   res.status(201).json(withdrawals.apply(req.user.id, req.body || {}))))
 router.get('/workbench/invitees', ...MM, (req, res) =>
   res.json(commissions.inviteesOf(req.user.id, req.query)))

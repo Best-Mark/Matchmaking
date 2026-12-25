@@ -568,6 +568,95 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert((await call('GET', '/admin/risk-logs', undefined, tad)).data.items.some(r => r.kind === 'commission_settle_fee' || r.kind === 'withdraw_fee'))
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
     })
+    await test('三级分销：邀请链逐级计提 + 每级开关比例 + 相亲者分销开关不影响层级', async () => {
+      const setCfg = (k, v) => call('PUT', '/admin/config/' + k, { value: String(v) }, tad)
+      for (const [k, v] of [
+        ['distribution_enabled', '1'],
+        ['distribution_level1_enabled', '1'], ['distribution_level1_rate', '0.20'],
+        ['distribution_level2_enabled', '1'], ['distribution_level2_rate', '0.10'],
+        ['distribution_level3_enabled', '1'], ['distribution_level3_rate', '0.05'],
+        ['commission_settle_fee_rate', '0'], ['seeker_distribution_enabled', '0'], ['seeker_distribution_rate', '0.05']
+      ]) assert.strictEqual((await setCfg(k, v)).status, 200)
+      const cfg = await call('GET', '/admin/config', undefined, tad)
+      const distFields = cfg.data.groups.find(g => g.key === 'distribution').fields
+      assert.strictEqual(distFields.length, 9)
+      assert.strictEqual(distFields.find(f => f.key === 'distribution_level3_rate').value, '0.05')
+      const reg = async (phone, agentCode, inviterCode) => {
+        const r = await call('POST', '/auth/register', {
+          phone, password: 'pass123456', nickname: '链' + phone.slice(-4), agent_code: agentCode, inviter_code: inviterCode
+        })
+        assert.strictEqual(r.status, 200, 'register ' + phone + ': ' + JSON.stringify(r.data))
+        return r.data
+      }
+      const become = async (auth, issuerAuth) => {
+        const cdk = await call('POST', '/match/workbench/cdks', { count: 1, batch: '三级链' }, issuerAuth)
+        assert.strictEqual(cdk.status, 201, 'issue cdk: ' + JSON.stringify(cdk.data))
+        const r = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, auth)
+        assert.strictEqual(r.status, 200, 'redeem cdk: ' + JSON.stringify(r.data))
+      }
+      const pay = async (auth, plan = 'trial7') => {
+        const o = await call('POST', '/membership/orders', { plan_code: plan }, auth)
+        assert.strictEqual(o.status, 201)
+        assert.strictEqual((await call('POST', '/membership/orders/' + o.data.id + '/pay', {}, auth)).data.status, 'paid')
+        return o.data.id
+      }
+      // 构造 M1 -> V1 -> V2 -> V3 三级红娘邀请链，S 归属 V3
+      const v1 = await reg('13700001001', 'MM-AGENT-001'); await become(v1.token, tm1)
+      const v2 = await reg('13700001002', v1.user.invite_code); await become(v2.token, v1.token)
+      const v3 = await reg('13700001003', v2.user.invite_code); await become(v3.token, v2.token)
+      const s = await reg('13700001004', v3.user.invite_code)
+      assert.strictEqual((await call('GET', '/auth/me', undefined, v1.token)).data.user.invited_by, (await call('GET', '/auth/me', undefined, tm1)).data.user.id)
+      assert.strictEqual((await call('GET', '/auth/me', undefined, v2.token)).data.user.invited_by, v1.user.id)
+      assert.strictEqual((await call('GET', '/auth/me', undefined, v3.token)).data.user.invited_by, v2.user.id)
+      // 1990 分订单：L1=398 / L2=199 / L3=100（Math.round(1990*0.05)=100）
+      const oid1 = await pay(s.token)
+      for (const [auth, level, amount] of [[v3.token, 1, 398], [v2.token, 2, 199], [v1.token, 3, 100]]) {
+        const d = await call('GET', '/auth/distribution', undefined, auth)
+        const hit = d.data.items.find(x => x.order_id === oid1 && x.level === level)
+        assert(hit, '缺少 ' + level + ' 级佣金')
+        assert.strictEqual(hit.amount_cents, amount)
+        assert.strictEqual(hit.net_cents, amount)
+      }
+      // 关闭三级：仅三级不结算，一/二级按设定照常，层级关系不变
+      assert.strictEqual((await setCfg('distribution_level3_enabled', '0')).status, 200)
+      const oid2 = await pay(s.token, 'trial3') // 990 分：L1=198 / L2=99
+      const dV1Off = await call('GET', '/auth/distribution', undefined, v1.token)
+      assert(!dV1Off.data.items.some(x => x.order_id === oid2))
+      const dV3Off = await call('GET', '/auth/distribution', undefined, v3.token)
+      assert.strictEqual(dV3Off.data.items.find(x => x.order_id === oid2 && x.level === 1).amount_cents, 198)
+      assert.strictEqual((await call('GET', '/auth/me', undefined, v3.token)).data.user.invited_by, v2.user.id)
+      // 开启相亲者分销：独立 distributor_id 归因，红娘三级层级照常结算
+      assert.strictEqual((await setCfg('distribution_level3_enabled', '1')).status, 200)
+      assert.strictEqual((await setCfg('seeker_distribution_enabled', '1')).status, 200)
+      assert.strictEqual((await call('GET', '/meta')).data.seeker_distribution_enabled, true)
+      const d1 = await reg('13700001005', 'MM-AGENT-001')
+      const s2 = await reg('13700001006', v3.user.invite_code, d1.user.invite_code)
+      const oid3 = await pay(s2.token, 'trial7')
+      const dSeeker = await call('GET', '/auth/distribution', undefined, d1.token)
+      assert.strictEqual(dSeeker.status, 200)
+      const seekerHit = dSeeker.data.items.find(x => x.order_id === oid3 && x.kind === 'seeker_distribution')
+      assert(seekerHit); assert.strictEqual(seekerHit.level, 0); assert.strictEqual(seekerHit.amount_cents, 100)
+      assert.strictEqual((await call('GET', '/match/workbench/withdrawals', undefined, d1.token)).status, 200)
+      for (const [auth, level, amount] of [[v3.token, 1, 398], [v2.token, 2, 199], [v1.token, 3, 100]]) {
+        const hit = (await call('GET', '/auth/distribution', undefined, auth)).data.items.find(x => x.order_id === oid3 && x.level === level)
+        assert(hit, '相亲者分销开启后缺少 ' + level + ' 级佣金')
+        assert.strictEqual(hit.amount_cents, amount)
+      }
+      // 关闭相亲者分销：不再给相亲者结算，但三级红娘层级与提成照常
+      assert.strictEqual((await setCfg('seeker_distribution_enabled', '0')).status, 200)
+      assert.strictEqual((await call('GET', '/meta')).data.seeker_distribution_enabled, false)
+      assert.strictEqual((await call('GET', '/auth/distribution', undefined, d1.token)).status, 403)
+      assert.strictEqual((await call('GET', '/match/workbench/withdrawals', undefined, d1.token)).status, 403)
+      const s3 = await reg('13700001007', v3.user.invite_code, d1.user.invite_code)
+      const oid4 = await pay(s3.token, 'trial7')
+      assert.strictEqual(require('../src/db').all('SELECT id FROM commissions WHERE order_id=? AND agent_id=?', [oid4, d1.user.id]).length, 0)
+      for (const [auth, level, amount] of [[v3.token, 1, 398], [v2.token, 2, 199], [v1.token, 3, 100]]) {
+        const hit = (await call('GET', '/auth/distribution', undefined, auth)).data.items.find(x => x.order_id === oid4 && x.level === level)
+        assert(hit, '相亲者分销关闭后缺少 ' + level + ' 级佣金')
+        assert.strictEqual(hit.amount_cents, amount)
+      }
+      assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+    })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {
     server.close()

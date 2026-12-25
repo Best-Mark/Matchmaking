@@ -275,9 +275,11 @@ function migrate() {
     amount_cents INTEGER NOT NULL DEFAULT 0,
     rate REAL NOT NULL DEFAULT 0,
     kind TEXT NOT NULL DEFAULT 'seeker_pay',
+    level INTEGER NOT NULL DEFAULT 1,
     status TEXT NOT NULL DEFAULT 'settled',
     created_at TEXT NOT NULL
   );
+  CREATE INDEX IF NOT EXISTS idx_commissions_dedup ON commissions(order_id, agent_id, kind, level);
   CREATE INDEX IF NOT EXISTS idx_commissions_agent ON commissions(agent_id, created_at DESC);
   CREATE TABLE IF NOT EXISTS view_unlocks (
     id TEXT PRIMARY KEY,
@@ -439,6 +441,9 @@ function migrate() {
   addColumnIfMissing('direct_dates', 'platform_fee_credits', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('commissions', 'platform_fee_cents', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('commissions', 'net_cents', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('commissions', 'level', "INTEGER NOT NULL DEFAULT 1")
+  addColumnIfMissing('users', 'distributor_id', "TEXT")
+  exec('CREATE INDEX IF NOT EXISTS idx_commissions_dedup ON commissions(order_id, agent_id, kind, level)')
   addColumnIfMissing('withdrawals', 'fee_cents', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('withdrawals', 'actual_cents', "INTEGER NOT NULL DEFAULT 0")
   // 老库自愈：净额与实到金额回填（幂等，仅回填尚未写净额的存量行）
@@ -493,8 +498,18 @@ function migrate() {
     // 红娘入驻 / 分销 / CDK
     ['matchmaker_fee_cents', '19900'],
     ['view_unlock_cents', '1990'],
+    // 历史两级键仅做旧库继承基准，三级分销唯一真相源见下方 distribution_* 键
     ['commission_rate_seeker', '0.20'],
     ['commission_rate_subagent', '0.10'],
+    ['distribution_enabled', '1'],
+    ['distribution_level1_enabled', '1'],
+    ['distribution_level1_rate', cfg('commission_rate_seeker', '0.20')],
+    ['distribution_level2_enabled', '1'],
+    ['distribution_level2_rate', cfg('commission_rate_subagent', '0.10')],
+    ['distribution_level3_enabled', '1'],
+    ['distribution_level3_rate', '0.05'],
+    ['seeker_distribution_enabled', '0'],
+    ['seeker_distribution_rate', '0.05'],
     ['cdk_prefix', 'MM'],
     ['matchmaker_min_age', '22'],
     ['matchmaker_max_age', '55'],

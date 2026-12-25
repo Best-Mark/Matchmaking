@@ -7,6 +7,67 @@ const settings = require('./settings')
 const fees = require('./fees')
 const riskLog = require('./risk-log')
 
+// 三级分销唯一口径：按红娘邀请链逐级计提（L1 归属/直接上级、L2 上上级、L3 上上上级）
+// 每级独立开关+比例；层级按「有效红娘祖先深度」固定，关闭某级不会改变其它级次的层级归属
+const LEVEL_DEFAULTS = [0.2, 0.1, 0.05]
+const KIND_LABELS = {
+  seeker_pay: '一级·相亲者付费',
+  subagent_pay: '下级红娘分销',
+  subagent_join: '红娘入驻',
+  seeker_distribution: '相亲者分销'
+}
+const LEVEL_LABELS = { 0: '相亲者分销', 1: '一级', 2: '二级', 3: '三级' }
+
+function distributionConfig() {
+  return {
+    enabled: settings.flag('distribution_enabled'),
+    seeker_enabled: settings.flag('seeker_distribution_enabled'),
+    seeker_rate: clamp(settings.num('seeker_distribution_rate', 0.05), 0, 1, 0.05),
+    levels: [1, 2, 3].map(level => ({
+      level,
+      label: LEVEL_LABELS[level],
+      enabled: settings.flag('distribution_level' + level + '_enabled'),
+      rate: clamp(settings.num('distribution_level' + level + '_rate', LEVEL_DEFAULTS[level - 1]), 0, 1, LEVEL_DEFAULTS[level - 1])
+    }))
+  }
+}
+
+// 向上追溯最多三级红娘；跳过非红娘/停用账号但不移动级次，环与超长链直接截断
+function chainOf(startId, maxDepth = 3) {
+  if (!settings.flag('distribution_enabled') || !startId) return []
+  const cfg = distributionConfig()
+  const out = []
+  const visited = new Set()
+  let cur = startId, depth = 0, hops = 0
+  while (cur && depth < maxDepth && hops++ < 20) {
+    if (visited.has(cur)) break
+    visited.add(cur)
+    const u = get('SELECT id,role,status,invited_by FROM users WHERE id=?', [cur])
+    if (!u) break
+    if (u.role === 'matchmaker' && u.status === 'active') {
+      depth++
+      const lv = cfg.levels[depth - 1]
+      if (lv && lv.enabled && lv.rate > 0) out.push({ level: depth, id: u.id, rate: lv.rate })
+    }
+    cur = u.invited_by
+  }
+  return out
+}
+
+// 相亲者分销员归因：独立字段 distributor_id，绝不改写 invited_by / 归属红娘（三级层级零影响）
+function resolveDistributor(selfId, inviterCode) {
+  if (!settings.flag('seeker_distribution_enabled') || !inviterCode) return null
+  const d = get("SELECT id FROM users WHERE invite_code=? AND role='seeker' AND status='active'", [String(inviterCode).trim()])
+  if (!d || d.id === selfId) throw Object.assign(new Error('相亲者邀请码无效'), { status: 400 })
+  return d.id
+}
+
+function bindDistributor(userId, inviterCode) {
+  const id = resolveDistributor(userId, inviterCode)
+  if (id) run('UPDATE users SET distributor_id=?, updated_at=? WHERE id=?', [id, now(), userId])
+  return id
+}
+
 function genInviteCode() {
   const prefix = String(settings.cfg('cdk_prefix', 'MM') || 'MM').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'MM'
   for (let i = 0; i < 10; i++) {
@@ -40,7 +101,7 @@ function bindAgentByCode(seekerId, code) {
 }
 
 // 幂等升级为红娘角色（付费或 CDK 兑换的共同落点）
-function activateMatchmaker(userId, inviterId) {
+function activateMatchmaker(userId, inviterId, inviterCode) {
   const u = get('SELECT * FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') return { user_id: userId, invite_code: u.invite_code, already: true }
@@ -50,12 +111,11 @@ function activateMatchmaker(userId, inviterId) {
     const parent = u.invited_by || inviterId || null
     run("UPDATE users SET role='matchmaker', invite_code=?, invited_by=?, updated_at=? WHERE id=?", [code, parent, now(), userId])
     run('UPDATE crm_profiles SET matchmaker_id=?, updated_at=? WHERE user_id=?', [userId, now(), userId])
-    if (parent && parent !== userId) {
-      const p = get('SELECT role FROM users WHERE id=?', [parent])
-      if (p && p.role === 'matchmaker') {
-        run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
-          [uid('cm_'), parent, userId, '', 0, settings.num('commission_rate_subagent', 0.1), 'subagent_join', now()])
-      }
+    if (inviterCode) bindDistributor(userId, inviterCode)
+    // 记录红娘入驻带来的三级层级关系（0 元留痕，用于分销明细展示，不产生提现余额）
+    for (const node of chainOf(parent)) {
+      run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,level,created_at) VALUES(?,?,?,?,?,?,?,?,?)',
+        [uid('cm_'), node.id, userId, '', 0, node.rate, 'subagent_join', node.level, now()])
     }
   })
   return { user_id: userId, invite_code: get('SELECT invite_code FROM users WHERE id=?', [userId]).invite_code }
@@ -77,7 +137,7 @@ function issueCdk({ issuer_id, count = 1, batch = '', expires_at = '', max_uses 
   return { count: n, codes: created }
 }
 
-function redeemCdk(userId, code) {
+function redeemCdk(userId, code, inviterCode) {
   const u = get('SELECT * FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
@@ -91,69 +151,62 @@ function redeemCdk(userId, code) {
       [used, used >= c.max_uses ? 'used' : 'unused', userId, now(), c.id])
     run('UPDATE cdks SET status=? WHERE id=? AND used_count >= max_uses', ['used', c.id])
     // 签发人是分销上级；若签发人未填则沿用注册归属红娘
-    activateMatchmaker(userId, c.issuer_id || u.agent_matchmaker_id)
+    activateMatchmaker(userId, c.issuer_id || u.agent_matchmaker_id, inviterCode)
   })
   return { ok: true, role: 'matchmaker', invite_code: get('SELECT invite_code FROM users WHERE id=?', [userId]).invite_code }
 }
 
-// 每笔佣金结算按可配比例抽平台佣金，净额计入红娘可提现余额，写台账与风控日志（幂等）
-function insertCommission({ agentId, fromUserId, orderId, amount, rate, kind }) {
+// 每笔佣金结算按可配比例抽平台佣金，净额计入获利方可提现余额，写台账与风控日志（幂等）
+function insertCommission({ agentId, fromUserId, orderId, amount, rate, kind, level = 1 }) {
   if (amount <= 0) return
   const fee = fees.calcCommissionFee(amount)
   const net = amount - fee
   const feeRate = fees.commissionSettleRate()
   tx(() => {
-    run(`INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,platform_fee_cents,net_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
-      [uid('cm_'), agentId, fromUserId, orderId, amount, fee, net, rate, kind, now()])
+    // 同订单同获利人同类型只结算一次（事务内复查，支付回调重入安全）
+    if (orderId && kind !== 'subagent_join' && get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [orderId, agentId, kind])) return
+    run(`INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,platform_fee_cents,net_cents,rate,kind,level,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      [uid('cm_'), agentId, fromUserId, orderId, amount, fee, net, rate, kind, level, now()])
     fees.ledger({ userId: agentId, kind: 'commission_settle', refId: orderId, amount: fee, unit: 'cent', rate: feeRate, note: kind })
   })
   if (fee > 0) riskLog.log(agentId, 'commission_settle_fee', '订单 ' + orderId + ' 佣金 ' + amount + ' 分，抽佣 ' + fee + ' 分，净额 ' + net + ' 分')
 }
 
-// 订单支付成功后结算分销佣金（幂等：同订单同获利人只结算一次）
+// 订单支付成功后结算分销佣金：红娘按邀请链三级逐级计提 + 相亲者分销员独立开关；累计比例封顶 100%
 function settleForOrder(order) {
-  const buyer = get('SELECT id, role, agent_matchmaker_id, invited_by FROM users WHERE id=?', [order.user_id])
+  const buyer = get('SELECT id, role, agent_matchmaker_id, invited_by, distributor_id FROM users WHERE id=?', [order.user_id])
   if (!buyer || !order.amount_cents) return
-  if (order.order_type === 'matchmaker') {
-    // 新红娘入驻付费 -> 邀请其入驻的上级红娘拿分销佣金
-    const parent = buyer.invited_by
-    if (!parent) return
-    const p = get('SELECT id, role FROM users WHERE id=?', [parent])
-    if (!p || p.role !== 'matchmaker') return
-    const rate = clamp(settings.num('commission_rate_subagent', 0.1), 0, 1, 0.1)
-    const amount = Math.round(order.amount_cents * rate)
-    if (amount <= 0) return
-    const dup = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, parent, 'subagent_pay'])
-    if (dup) return
-    insertCommission({ agentId: parent, fromUserId: order.user_id, orderId: order.id, amount, rate, kind: 'subagent_pay' })
-    return
+  const cfg = distributionConfig()
+  if (!cfg.enabled && !cfg.seeker_enabled) return
+  const isJoin = order.order_type === 'matchmaker'
+  let budget = 1
+  // 红娘三级层级：入驻付费从直接邀请人起算；相亲者订单从归属红娘起算
+  if (cfg.enabled) {
+    const startId = isJoin ? buyer.invited_by : (buyer.agent_matchmaker_id || buyer.invited_by)
+    for (const node of chainOf(startId)) {
+      const rate = Math.min(node.rate, Math.max(0, budget))
+      budget -= rate
+      const amount = Math.round(order.amount_cents * rate)
+      if (amount <= 0) continue
+      const kind = isJoin || node.level > 1 ? 'subagent_pay' : 'seeker_pay'
+      insertCommission({ agentId: node.id, fromUserId: order.user_id, orderId: order.id, amount, rate, kind, level: node.level })
+    }
   }
-  // 相亲者的会员/单次查看付费 -> 归属红娘拿佣金，归属红娘的上级再拿二级分销佣金
-  const agentId = buyer.agent_matchmaker_id
-  if (!agentId) return
-  const agent = get('SELECT id, role, invited_by FROM users WHERE id=?', [agentId])
-  if (!agent || agent.role !== 'matchmaker') return
-  const rate1 = clamp(settings.num('commission_rate_seeker', 0.2), 0, 1, 0.2)
-  const amt1 = Math.round(order.amount_cents * rate1)
-  const dup1 = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, agentId, 'seeker_pay'])
-  if (!dup1 && amt1 > 0) {
-    insertCommission({ agentId, fromUserId: order.user_id, orderId: order.id, amount: amt1, rate: rate1, kind: 'seeker_pay' })
-  }
-  if (agent.invited_by && agent.invited_by !== agentId) {
-    const up = get('SELECT id, role FROM users WHERE id=?', [agent.invited_by])
-    if (up && up.role === 'matchmaker') {
-      const rate2 = clamp(settings.num('commission_rate_subagent', 0.1), 0, 1, 0.1)
-      const amt2 = Math.round(order.amount_cents * rate2)
-      const dup2 = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, up.id, 'subagent_pay'])
-      if (!dup2 && amt2 > 0) {
-        insertCommission({ agentId: up.id, fromUserId: order.user_id, orderId: order.id, amount: amt2, rate: rate2, kind: 'subagent_pay' })
+  // 相亲者分销员：开关关闭时仅停用此项，上面的红娘三级层级与提成完全不受影响
+  if (cfg.seeker_enabled && buyer.distributor_id && buyer.distributor_id !== buyer.id) {
+    const dist = get('SELECT id, role, status FROM users WHERE id=?', [buyer.distributor_id])
+    if (dist && dist.status === 'active' && dist.role === 'seeker') {
+      const rate = Math.min(cfg.seeker_rate, Math.max(0, budget))
+      const amount = Math.round(order.amount_cents * rate)
+      if (amount > 0) {
+        insertCommission({ agentId: dist.id, fromUserId: order.user_id, orderId: order.id, amount, rate, kind: 'seeker_distribution', level: 0 })
       }
     }
   }
 }
 
 function myDistribution(agentId) {
-  const u = get('SELECT invite_code, invited_by FROM users WHERE id=?', [agentId])
+  const u = get('SELECT invite_code, invited_by, distributor_id FROM users WHERE id=?', [agentId])
   const seekers = get("SELECT COUNT(*) AS n FROM users WHERE agent_matchmaker_id=? AND role='seeker'", [agentId]).n
   const subagents = get("SELECT COUNT(*) AS n FROM users WHERE invited_by=? AND role='matchmaker'", [agentId]).n
   const totalCents = get("SELECT COALESCE(SUM(net_cents),0) AS n FROM commissions WHERE agent_id=? AND status='settled'", [agentId]).n
@@ -161,8 +214,12 @@ function myDistribution(agentId) {
   return Object.assign({
     invite_code: u ? u.invite_code : '',
     parent_id: u ? u.invited_by : null,
+    distributor_id: u ? u.distributor_id : null,
+    config: distributionConfig(),
     seekers, subagents, total_cents: totalCents,
     items: orders.map(c => Object.assign({}, c, {
+      kind_label: KIND_LABELS[c.kind] || c.kind,
+      level_label: LEVEL_LABELS[c.level] || '一级',
       from_user: (get('SELECT nickname FROM users WHERE id=?', [c.from_user_id]) || {}).nickname || c.from_user_id
     }))
   }, withdrawals.balanceOf(agentId))
@@ -257,5 +314,6 @@ function listCdks({ issuer_id } = {}) {
 
 module.exports = {
   genInviteCode, bindAgentByCode, activateMatchmaker, issueCdk, redeemCdk,
+  resolveDistributor, bindDistributor, distributionConfig, chainOf,
   settleForOrder, myDistribution, myAgent, listCdks, inviteesOf, PROGRESS_STAGES, PROGRESS_LABELS
 }

@@ -7,12 +7,13 @@ export const NAV = [
   { path: '/me', label: '我的', icon: '◉', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/me/credits', label: '权益值充值', icon: '✧', tab: false, roles: ['seeker'] },
   { path: '/workbench', label: '红娘工作台', icon: '⚙', tab: false, roles: ['matchmaker'] },
-  { path: '/distribution', label: '我的分销', icon: '◈', tab: false, roles: ['matchmaker'] },
+  { path: '/distribution', label: '我的分销', icon: '◈', tab: false, roles: ['seeker', 'matchmaker'] },
   { path: '/admin', label: '管理后台', icon: '▤', tab: false, roles: ['matchmaker'], adminOnly: true }
 ]
 
 export function navForRole(user, tabOnly = false) {
   const role = user?.role || 'seeker'
   const isAdmin = !!user?.is_admin
-  return NAV.filter(n => (!tabOnly || n.tab) && n.roles.includes(role) && (!n.adminOnly || isAdmin))
+  return NAV.filter(n => (!tabOnly || n.tab) && n.roles.includes(role) && (!n.adminOnly || isAdmin)
+    && (n.path !== '/distribution' || user?.can_distribute))
 }

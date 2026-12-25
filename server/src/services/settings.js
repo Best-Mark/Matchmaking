@@ -18,12 +18,25 @@ const GROUPS = [
     fields: [
       { key: 'matchmaker_fee_cents', label: '红娘入驻费（分，0=免付费仅 CDK）', type: 'number' },
       { key: 'view_unlock_cents', label: '相亲者单次解锁查看资料价格（分）', type: 'number' },
-      { key: 'commission_rate_seeker', label: '归属红娘分佣比例（0~1，按下属相亲者付费订单）', type: 'number' },
-      { key: 'commission_rate_subagent', label: '上级红娘分销佣金比例（0~1，按下级红娘入驻/订单）', type: 'number' },
       { key: 'cdk_prefix', label: 'CDK 前缀', type: 'text' },
       { key: 'matchmaker_min_age', label: '红娘最低年龄', type: 'number' },
       { key: 'matchmaker_max_age', label: '红娘最高年龄', type: 'number' },
       { key: 'withdraw_min_cents', label: '红娘佣金最低提现额（分）', type: 'number' }
+    ]
+  },
+  {
+    key: 'distribution', label: '三级分销层级',
+    hint: '按红娘邀请链逐级计提（一级→二级→三级），每级可独立开关与设置比例（0~1），基数均为订单实付金额；配置即时生效，仅影响此后新订单。相亲者分销开关只控制相亲者自身能否作为分销员拿佣，不影响红娘三级层级成立与提成结算。',
+    fields: [
+      { key: 'distribution_enabled', label: '红娘三级分销总开关', type: 'switch' },
+      { key: 'distribution_level1_enabled', label: '一级分销启用（归属/直接上级红娘）', type: 'switch' },
+      { key: 'distribution_level1_rate', label: '一级分佣比例（0~1）', type: 'number' },
+      { key: 'distribution_level2_enabled', label: '二级分销启用（上上级红娘）', type: 'switch' },
+      { key: 'distribution_level2_rate', label: '二级分佣比例（0~1）', type: 'number' },
+      { key: 'distribution_level3_enabled', label: '三级分销启用（上上上级红娘）', type: 'switch' },
+      { key: 'distribution_level3_rate', label: '三级分佣比例（0~1）', type: 'number' },
+      { key: 'seeker_distribution_enabled', label: '相亲者分销员开关（关闭不影响红娘三级层级）', type: 'switch' },
+      { key: 'seeker_distribution_rate', label: '相亲者分销员拿佣比例（0~1，开启后生效）', type: 'number' }
     ]
   },
   {

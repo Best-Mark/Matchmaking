@@ -8,6 +8,7 @@ const membership = require('../services/membership')
 const { authRequired, optionalAuth } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 const { requestOrigin } = require('../utils/origin')
+const settings = require('../services/settings')
 
 router.post('/sms-code', asyncHandler(async (req, res) =>
   res.json(await require('../services/providers').requestSmsCode(req.body.phone))))
@@ -25,11 +26,13 @@ router.get('/point-logs', authRequired, (req, res) => res.json({ items: users.po
 
 // 成为红娘：CDK 兑换或付费入驻（二选一）
 router.post('/become-matchmaker/cdk', authRequired, asyncHandler((req, res) =>
-  res.json(commissions.redeemCdk(req.user.id, req.body.code))))
+  res.json(commissions.redeemCdk(req.user.id, req.body.code, (req.body || {}).inviter_code))))
 router.post('/become-matchmaker/pay', authRequired, asyncHandler((req, res) =>
   res.status(201).json(membership.createMatchmakerOrder(req.user.id, req.body || {}))))
 router.get('/distribution', authRequired, (req, res) => {
-  if (req.user.role !== 'matchmaker') return res.status(403).json({ error: '仅红娘可查看分销数据' })
+  if (req.user.role !== 'matchmaker' && !settings.flag('seeker_distribution_enabled')) {
+    return res.status(403).json({ error: '分销未开放' })
+  }
   res.json(commissions.myDistribution(req.user.id))
 })
 

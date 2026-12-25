@@ -8,15 +8,15 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | /sms-code | 短信验证码（功能入口，未配置时 `available:false`） |
-| POST | /register | 手机号注册，**必填 `agent_code`**（归属红娘邀请码），角色固定 `seeker` |
+| POST | /register | 手机号注册，**必填 `agent_code`**（归属红娘邀请码），选填 `inviter_code`（相亲者分销开启时的邀请人码，写入独立 `distributor_id`），角色固定 `seeker` |
 | POST | /login | 手机号密码 / 微信登录 |
 | GET | /me | 账户资料（含 `role`、`is_admin`、`agent`、`agent_matchmaker_id`） |
 | PUT | /profile | 账户昵称/头像（users 层，与婚恋资料分离） |
 | GET | /invite-code | 邀请码（匿名放行） |
 | GET | /matchmakers | 可选归属红娘列表（注册页下拉） |
-| POST | /become-matchmaker/cdk | CDK 兑换成为红娘 |
+| POST | /become-matchmaker/cdk | CDK 兑换成为红娘（可选 `inviter_code` 用于相亲者分销归因） |
 | POST | /become-matchmaker/pay | 创建红娘付费入驻订单（`order_type='matchmaker'`） |
-| GET | /distribution | 红娘分销数据（邀请码、名下相亲者、下级红娘、佣金明细、可提现余额） |
+| GET | /distribution | 分销数据（邀请码、三级层级配置、名下相亲者、下级红娘、佣金明细、可提现余额；相亲者在分销开关开启时可查看自身分销） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
 

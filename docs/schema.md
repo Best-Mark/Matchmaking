@@ -6,7 +6,7 @@
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
-| `users` | id, phone, password_hash, wx_openid, wx_unionid, wx_nickname, wx_avatar, role, is_admin, agent_matchmaker_id, status, nickname, avatar, vip_level, vip_expires_at, points, credit_balance, invite_code, invited_by, created_at | 业务角色 `seeker`/`matchmaker`；`is_admin` 为运维权限；`agent_matchmaker_id` 为相亲者归属红娘（首次绑定不可覆盖）；`invited_by` 为邀请/分销上级；`credit_balance` 为权益值余额 |
+| `users` | id, phone, password_hash, wx_openid, wx_unionid, wx_nickname, wx_avatar, role, is_admin, agent_matchmaker_id, status, nickname, avatar, vip_level, vip_expires_at, points, credit_balance, invite_code, invited_by, distributor_id, created_at | 业务角色 `seeker`/`matchmaker`；`is_admin` 为运维权限；`agent_matchmaker_id` 为相亲者归属红娘（首次绑定不可覆盖）；`invited_by` 为红娘三级分销层级链（首次绑定不可覆盖）；`distributor_id` 为相亲者分销员（独立字段，开关关闭只停用该归因，不影响 `invited_by` 层级）；`credit_balance` 为权益值余额 |
 | `profiles` | user_id, gender, birth_year, height, weight, city, district, lat, lng, education, occupation, occupation_type, income, marital, house, car, about, marriage_view, family_bg, future_plan, badges, tags, photos, visible_nearby, privacy_zones, invisible, completeness, gift_tiers | 婚恋资料与 LBS 隐私设置，与账户资料互不混用；公开读走白名单；`gift_tiers` 为自定约见赠礼门槛（最多三档） |
 
 ## 认证与本地审核
@@ -39,7 +39,9 @@
 | 表 | 说明 |
 |---|---|
 | `cdks` | code, batch, role_target, status(unused/used), max_uses, used_count, expires_at, issuer_id, used_by, used_at |
-| `commissions` | agent_id, from_user_id, order_id, amount_cents, platform_fee_cents, net_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`), status, 按 `(order_id,agent_id,kind)` 幂等；净额 `net_cents = amount_cents - platform_fee_cents` 计入红娘可提现余额 |
+| `commissions` | agent_id, from_user_id, order_id, amount_cents, platform_fee_cents, net_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`/`seeker_distribution`), `level`(0=相亲者分销,1/2/3=红娘三级), status, 按 `(order_id,agent_id,kind)` 幂等；净额 `net_cents = amount_cents - platform_fee_cents` 计入可提现余额 |
+
+**三级分销口径**：按红娘 `invited_by` 邀请链向上追溯 L1（归属/直接上级）→ L2（上上级）→ L3（上上上级），层级按有效红娘祖先深度固定，每级可独立开关与设置比例（0~1），关闭某级不改变其它级次；累计计提比例封顶订单金额 100%。相亲者订单从归属红娘起算，红娘入驻付费订单从直接邀请人起算；配置即时生效，仅作用于此后新订单。相亲者分销员开关独立控制 `distributor_id` 归因与相亲者拿佣，关闭后红娘三级层级与提成照常结算。
 | `withdrawals` | agent_id, amount_cents, fee_cents, actual_cents, channel(wechat/alipay/bank), account, real_name, status(pending/approved/rejected/paid), trade_no, review_note, reviewer_id, paid_at；手续费从申请额内扣，实到 `actual_cents = amount_cents - fee_cents`；pending/approved 按申请额预占可提现余额，驳回自动释放 |
 | `platform_fees` | (id, user_id, kind(`gift_settle`/`commission_settle`/`withdraw_fee`), ref_id, amount, unit(`credit`/`cent`), rate, note, created_at) 抽佣与手续费台账；仲裁冲正记负数 |
 | `orders` | user_id, amount_cents, plan_code, status(pending/paid), `order_type`(`membership`/`credit_recharge`/`view_unlock`/`matchmaker`), `target_id`, `agent_id`, `credit_amount`, trade_no |
