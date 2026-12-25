@@ -15,7 +15,8 @@ function publicUser(u) {
     is_admin: !!u.is_admin,
     agent_matchmaker_id: u.agent_matchmaker_id || null,
     vip_level: vipLevel(u), vip_expires_at: u.vip_expires_at,
-    points: u.points, invite_code: u.invite_code, created_at: u.created_at
+    points: u.points, credit_balance: Number(u.credit_balance) || 0,
+    invite_code: u.invite_code, created_at: u.created_at
   }
 }
 

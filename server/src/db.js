@@ -342,6 +342,16 @@ function migrate() {
     paid_at TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_withdrawals_agent ON withdrawals(agent_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS credit_logs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    delta INTEGER NOT NULL DEFAULT 0,
+    balance_after INTEGER NOT NULL DEFAULT 0,
+    reason TEXT NOT NULL DEFAULT '',
+    ref_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_credit_logs_user ON credit_logs(user_id, created_at DESC);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -350,9 +360,11 @@ function migrate() {
   addColumnIfMissing('users', 'points', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('users', 'is_admin', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('users', 'agent_matchmaker_id', "TEXT")
+  addColumnIfMissing('users', 'credit_balance', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('orders', 'order_type', "TEXT NOT NULL DEFAULT 'membership'")
   addColumnIfMissing('orders', 'target_id', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('orders', 'agent_id', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('orders', 'credit_amount', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('profiles', 'invisible', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('profiles', 'privacy_zones', "TEXT NOT NULL DEFAULT '[]'")
   addColumnIfMissing('profiles', 'completeness', "INTEGER NOT NULL DEFAULT 0")
@@ -413,6 +425,15 @@ function migrate() {
     ['matchmaker_min_age', '22'],
     ['matchmaker_max_age', '55'],
     ['withdraw_min_cents', '10000'],
+    // 权益值与充值
+    ['credit_view_cost', '20'],
+    ['credit_vip_grant', '100'],
+    ['credit_svip_grant', '300'],
+    ['credit_recharge_packs', JSON.stringify([
+      { code: 'c100', name: '100 权益值', credits: 100, amount_cents: 990 },
+      { code: 'c500', name: '500 权益值', credits: 500, amount_cents: 3990 },
+      { code: 'c1200', name: '1200 权益值', credits: 1200, amount_cents: 8900 }
+    ])],
     // 本地审核规则
     ['local_audit_idcard', '1'],
     ['local_audit_profile_consistency', '1'],

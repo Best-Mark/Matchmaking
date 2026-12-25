@@ -32,7 +32,7 @@
           <span v-for="b in (p.badges || []).slice(0, 3)" :key="b.type" class="tag">{{ b.label }}</span>
         </div>
         <div v-if="p.occupation" class="muted" style="margin-top:8px">{{ p.occupation }} · {{ p.income || '收入未填' }}</div>
-        <div v-else-if="p.locked" class="muted" style="margin-top:8px">付费解锁后可查看完整资料</div>
+        <div v-else-if="p.locked" class="muted" style="margin-top:8px">消耗权益值后可查看完整资料</div>
       </div>
     </div>
   </div>

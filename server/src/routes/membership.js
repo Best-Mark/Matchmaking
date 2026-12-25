@@ -7,6 +7,9 @@ const { asyncHandler } = require('../utils/helpers')
 
 router.get('/plans', (req, res) => res.json({ items: mem.plans() }))
 router.get('/mine', authRequired, (req, res) => res.json(mem.myMembership(req.user.id)))
+router.get('/credits', authRequired, (req, res) => res.json(mem.creditsOf(req.user.id)))
+router.post('/orders/credits', authRequired, asyncHandler((req, res) =>
+  res.status(201).json(mem.createCreditOrder(req.user.id, req.body || {}))))
 router.get('/orders', authRequired, (req, res) => res.json({ items: mem.myOrders(req.user.id) }))
 router.post('/orders', authRequired, asyncHandler((req, res) => res.status(201).json(mem.createOrder(req.user.id, req.body || {}))))
 router.post('/orders/view-unlock', authRequired, asyncHandler((req, res) =>

@@ -106,21 +106,29 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const ok = await call('POST', '/feed', { content: '周末爬山，记录生活' }, ta)
       assert.strictEqual(ok.status, 201)
     })
-    await test('相亲者付费查看闸门：未付费仅摘要、无联系信息、中意被拦', async () => {
+    await test('查看资料权益值闸门：未充值仅摘要、无联系信息、中意被拦', async () => {
       const v = await call('GET', '/profile/' + ub, undefined, ta)
       assert.strictEqual(v.status, 200); assert.strictEqual(v.data.locked, true)
       assert(v.data.brief); assert.strictEqual(v.data.profile, undefined)
       assertNoContact(v.data, '未解锁资料')
+      const noCredit = await call('POST', '/access/unlock', { target_id: ub }, ta)
+      assert.strictEqual(noCredit.status, 400); assert.strictEqual(noCredit.data.code, 'CREDIT_NOT_ENOUGH')
       const it = await call('POST', '/access/interests', { to_user: ub }, ta)
       assert.strictEqual(it.status, 403); assert.strictEqual(it.data.code, 'VIEW_LOCKED')
     })
-    let unlockOrder
-    await test('单次付费解锁查看 + 归属红娘分佣 + 仍不含联系信息', async () => {
-      const o = await call('POST', '/access/unlock', { target_id: ub }, ta)
-      assert.strictEqual(o.status, 201); unlockOrder = o.data
-      assert.strictEqual(unlockOrder.order_type, 'view_unlock')
-      const p = await call('POST', '/membership/orders/' + unlockOrder.id + '/pay', {}, ta)
-      assert.strictEqual(p.data.status, 'paid')
+    let rechargeOrder
+    await test('充值获得权益值 + 消耗权益值查看 + 幂等 + 归属红娘分佣 + 无联系信息', async () => {
+      const o = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, ta)
+      assert.strictEqual(o.status, 201); assert.strictEqual(o.data.order_type, 'credit_recharge')
+      assert.strictEqual(o.data.credits, 100); rechargeOrder = o.data
+      assert.strictEqual((await call('POST', '/membership/orders/' + o.data.id + '/pay', {}, ta)).data.status, 'paid')
+      const cr = await call('GET', '/membership/credits', undefined, ta)
+      assert.strictEqual(cr.data.balance, 100)
+      assert(cr.data.items.some(l => l.delta === 100 && l.reason.includes('充值')))
+      const u = await call('POST', '/access/unlock', { target_id: ub }, ta)
+      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.cost, 20); assert.strictEqual(u.data.balance, 80)
+      const again = await call('POST', '/access/unlock', { target_id: ub }, ta)
+      assert.strictEqual(again.data.already, true); assert.strictEqual(again.data.balance, 80)
       const v = await call('GET', '/profile/' + ub, undefined, ta)
       assert.strictEqual(v.data.locked, false)
       assert.strictEqual(v.data.profile.occupation, '软件工程师')
@@ -150,8 +158,10 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert(crm.data.items.some(x => x.user_id === ua && x.stage === 'met'))
     })
     await test('同一红娘下双相亲者约见（单红娘一次确认即生效）', async () => {
-      const o = await call('POST', '/access/unlock', { target_id: ua }, tc)
-      await call('POST', '/membership/orders/' + o.data.id + '/pay', {}, tc)
+      const co = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, tc)
+      await call('POST', '/membership/orders/' + co.data.id + '/pay', {}, tc)
+      const u = await call('POST', '/access/unlock', { target_id: ua }, tc)
+      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.balance, 80)
       const it = await call('POST', '/access/interests', { to_user: ua }, tc)
       assert.strictEqual(it.data.matchmaker_a, M1.data.user.id)
       assert.strictEqual(it.data.matchmaker_b, M1.data.user.id)
@@ -181,11 +191,11 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(kw.data.items[0].user_id, uc)
     })
     await test('红娘佣金提现：余额预占 + 最低额 + 后台审核打款幂等 + 账号脱敏', async () => {
-      assert.strictEqual((await call('PUT', '/admin/config/withdraw_min_cents', { value: '500' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/withdraw_min_cents', { value: '300' }, tad)).status, 200)
       const before = await call('GET', '/match/workbench/withdrawals', undefined, tm1)
-      assert(before.data.available_cents >= 500, JSON.stringify(before.data))
+      assert(before.data.available_cents >= 300, JSON.stringify(before.data))
       const low = await call('POST', '/match/workbench/withdrawals',
-        { amount_cents: 200, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
+        { amount_cents: 100, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
       assert.strictEqual(low.status, 400)
       const amt = before.data.available_cents
       const w = await call('POST', '/match/workbench/withdrawals',
@@ -233,16 +243,24 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(p.data.status, 'paid')
       const m = await call('GET', '/membership/mine', undefined, tc)
       assert.strictEqual(m.data.vip_level, 1)
+      assert.strictEqual(m.data.credit_balance, 180) // 充值 100 - 查看 20 + VIP 订阅赠送 100
+      const cr = await call('GET', '/membership/credits', undefined, tc)
+      assert(cr.data.items.some(l => l.delta === 100 && l.reason.includes('订阅')))
+      // 订阅后查看另一位相亲者仍需消耗权益值
+      const d = await call('POST', '/auth/register', { phone: '13800004444', password: 'pass123456', nickname: '小陈', agent_code: 'MM-AGENT-001' })
+      assert.strictEqual(d.status, 200)
+      const u = await call('POST', '/access/unlock', { target_id: d.data.user.id }, tc)
+      assert.strictEqual(u.status, 200); assert.strictEqual(u.data.cost, 20); assert.strictEqual(u.data.balance, 160)
       const dist = await call('GET', '/auth/distribution', undefined, tm1)
       assert(dist.data.items.some(x => x.kind === 'seeker_pay'))
     })
     await test('后台配置中心 GROUPS/即时生效/密钥掩码 + 本地审核日志 + 统计', async () => {
       const c = await call('GET', '/admin/config', undefined, tad)
-      assert(c.data.groups.length >= 7)
+      assert(c.data.groups.length >= 8)
       assert(c.data.providers.length >= 8)
       assert(c.data.origin)
-      assert.strictEqual((await call('PUT', '/admin/config/view_unlock_cents', { value: '2500' }, tad)).status, 200)
-      assert.strictEqual((await call('PUT', '/admin/config/view_unlock_cents', { value: '-1' }, tad)).status, 400)
+      assert.strictEqual((await call('PUT', '/admin/config/credit_view_cost', { value: '30' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/credit_view_cost', { value: '-1' }, tad)).status, 400)
       await call('PUT', '/admin/config/provider_pay_key', { value: 'sec123' }, tad)
       const c2 = await call('GET', '/admin/config', undefined, tad)
       const keyField = c2.data.groups.flatMap(g => g.fields).find(f => f.key === 'provider_pay_key')
@@ -250,7 +268,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const logs = await call('GET', '/admin/audit-logs', undefined, tad)
       assert(logs.data.items.length >= 3)
       const s = await call('GET', '/admin/stats', undefined, tad)
-      assert.strictEqual(s.data.users, 6)
+      assert.strictEqual(s.data.users, 7)
       assert(s.data.arrangements >= 2)
     })
     await test('第三方服务桩不阻塞 + 支付回调幂等', async () => {
@@ -258,7 +276,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(sms.data.available, false)
       const vp = await call('POST', '/match/virtual-phone', { peer_id: ub }, tc)
       assert.strictEqual(vp.data.available, false)
-      const notify = await call('POST', '/membership/notify', { order_id: unlockOrder.id, trade_no: 'GW1' })
+      const notify = await call('POST', '/membership/notify', { order_id: rechargeOrder.id, trade_no: 'GW1' })
       assert.strictEqual(notify.data.status, 'paid')
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)

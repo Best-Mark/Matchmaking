@@ -15,6 +15,7 @@
       <router-link class="row-between" to="/me/account" style="padding:10px 0;color:inherit"><span>账户资料（昵称/头像）</span><span class="muted">›</span></router-link>
       <router-link class="row-between" to="/arrangements" style="padding:10px 0;color:inherit"><span>中意与面约见</span><span class="muted">›</span></router-link>
       <router-link class="row-between" to="/me/membership" style="padding:10px 0;color:inherit"><span>会员与订单</span><span class="muted">›</span></router-link>
+      <router-link v-if="acc.role === 'seeker'" class="row-between" to="/me/credits" style="padding:10px 0;color:inherit"><span>权益值与充值</span><span class="muted">{{ acc.credit_balance || 0 }} ›</span></router-link>
       <div class="row-between" style="padding:10px 0;cursor:pointer" @click="signin"><span>每日签到</span><span class="muted">+5 积分 ›</span></div>
       <router-link v-if="acc.role === 'seeker'" class="row-between" to="/me/become-matchmaker" style="padding:10px 0;color:inherit"><span>成为红娘（付费 / CDK 兑换）</span><span class="muted">›</span></router-link>
       <router-link v-if="acc.role === 'matchmaker'" class="row-between" to="/workbench" style="padding:10px 0;color:inherit"><span>红娘工作台</span><span class="muted">›</span></router-link>

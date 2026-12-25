@@ -55,8 +55,8 @@
       <!-- 操作层统一收进 dock -->
       <div v-if="!p || !p.isOwner" class="dock">
         <div class="dock-inner">
-          <button v-if="data.locked" class="btn" :disabled="busy" @click="unlock">
-            {{ busy ? '处理中…' : '付费解锁查看 ¥' + ((unlockPrice / 100).toFixed(2)) }}
+          <button v-if="data.locked" class="btn" :disabled="busy" @click="creditBalance < viewCost ? goCredits() : unlock()">
+            {{ busy ? '处理中…' : (creditBalance < viewCost ? '权益值不足 · 去充值' : '消耗 ' + viewCost + ' 权益值查看') }}
           </button>
           <template v-else>
             <button class="btn" :disabled="busy" @click="interest">表达中意</button>
@@ -68,10 +68,10 @@
 </template>
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
-const route = useRoute(), toast = inject('toast')
-const data = ref(null), loading = ref(true), busy = ref(false), unlockPrice = ref(1990)
+const route = useRoute(), router = useRouter(), toast = inject('toast')
+const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0)
 const p = computed(() => data.value && !data.value.locked ? data.value.profile : null)
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
 async function load() {
@@ -79,20 +79,23 @@ async function load() {
   try {
     data.value = await api.get('/profile/' + route.params.id)
     const m = await api.get('/membership/mine')
-    unlockPrice.value = m.view_unlock_cents || 1990
+    viewCost.value = m.credit_view_cost || data.value.view_cost || 20
+    creditBalance.value = m.credit_balance || 0
   } catch (e) { toast(e.message) }
   finally { loading.value = false }
 }
+function goCredits() { router.push('/me/credits') }
 async function unlock() {
   if (busy.value) return
   busy.value = true
   try {
-    const o = await api.post('/access/unlock', { target_id: route.params.id })
-    await api.post('/membership/orders/' + o.id + '/pay', {})
-    toast('已解锁，可查看完整资料（不含联系方式）')
+    const r = await api.post('/access/unlock', { target_id: route.params.id })
+    toast('已解锁，可查看完整资料（不含联系方式）· 剩余 ' + r.balance + ' 权益值')
     await load()
-  } catch (e) { toast(e.message) }
-  finally { busy.value = false }
+  } catch (e) {
+    toast(e.message)
+    if (e.code === 'CREDIT_NOT_ENOUGH') goCredits()
+  } finally { busy.value = false }
 }
 async function interest() {
   if (busy.value) return

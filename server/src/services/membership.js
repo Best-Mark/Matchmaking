@@ -4,6 +4,7 @@ const { now, uid, isVipActive, vipLevel } = require('../utils/helpers')
 const { withProvider } = require('../utils/http')
 const settings = require('./settings')
 const commissions = require('./commissions')
+const credits = require('./credits')
 
 function plans() {
   const p = settings.json('plans', [])
@@ -18,8 +19,23 @@ function myMembership(userId) {
     redeem_cost: settings.num('point_redeem_cost', 500),
     redeem_days: settings.num('point_redeem_days', 1),
     view_unlock_cents: settings.num('view_unlock_cents', 1990),
-    matchmaker_fee_cents: settings.num('matchmaker_fee_cents', 19900)
+    matchmaker_fee_cents: settings.num('matchmaker_fee_cents', 19900),
+    credit_balance: credits.balanceOf(userId),
+    credit_view_cost: credits.viewCost(),
+    credit_packs: credits.packs(),
+    credit_vip_grant: settings.num('credit_vip_grant', 100),
+    credit_svip_grant: settings.num('credit_svip_grant', 300)
   }
+}
+
+// 充值获得权益值：下单金额与权益值数量均来自后台配置档位
+function createCreditOrder(userId, { pack_code } = {}) {
+  const pack = credits.packs().find(p => p.code === pack_code)
+  if (!pack) throw Object.assign(new Error('充值档位不存在'), { status: 400 })
+  const id = uid('o_')
+  run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,credit_amount,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, pack.code, pack.name, 0, Number(pack.amount_cents), 'pending', 'mock', 'credit_recharge', Number(pack.credits), now()])
+  return { id, order_type: 'credit_recharge', pack_code: pack.code, credits: Number(pack.credits), amount_cents: Number(pack.amount_cents), status: 'pending' }
 }
 
 function createOrder(userId, { plan_code, pay_channel = 'mock' }) {
@@ -67,7 +83,10 @@ function activateOrder(orderId, trade_no = '') {
     if (updated.changes === 0) return
     if (o.order_type === 'matchmaker') {
       commissions.activateMatchmaker(o.user_id, null)
+    } else if (o.order_type === 'credit_recharge') {
+      credits.change(o.user_id, Number(o.credit_amount) || 0, '充值获得权益值', o.id)
     } else if (o.order_type === 'view_unlock') {
+      // 兼容历史现金单次解锁订单；当前查看资料由权益值扣费
       run('INSERT OR IGNORE INTO view_unlocks(id,viewer_id,target_id,order_id,created_at) VALUES(?,?,?,?,?)',
         [uid('vu_'), o.user_id, o.target_id, o.id, now()])
     } else {
@@ -79,6 +98,8 @@ function activateOrder(orderId, trade_no = '') {
       run('UPDATE users SET vip_level=?, vip_expires_at=?, updated_at=? WHERE id=?',
         [Math.max(level, Number(u.vip_level) || 0), expires, now(), o.user_id])
       if (level >= 2) run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [o.user_id, 'svip', now()])
+      const grant = level >= 2 ? settings.num('credit_svip_grant', 300) : settings.num('credit_vip_grant', 100)
+      if (grant > 0) credits.change(o.user_id, grant, '会员订阅赠送权益值', o.id)
     }
     run("UPDATE crm_profiles SET stage='paid', updated_at=? WHERE user_id=?", [now(), o.user_id])
   })
@@ -126,4 +147,4 @@ function myOrders(userId) {
   return all('SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 30', [userId])
 }
 
-module.exports = { plans, myMembership, createOrder, createViewUnlockOrder, createMatchmakerOrder, activateOrder, payOrder, redeemPoints, myOrders }
+module.exports = { plans, myMembership, createOrder, createCreditOrder, createViewUnlockOrder, createMatchmakerOrder, activateOrder, payOrder, redeemPoints, myOrders, creditsOf: credits.myCredits }

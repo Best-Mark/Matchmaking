@@ -6,7 +6,7 @@
 
 | 表 | 关键字段 | 说明 |
 |---|---|---|
-| `users` | id, phone, password_hash, wx_openid, wx_unionid, wx_nickname, wx_avatar, role, is_admin, agent_matchmaker_id, status, nickname, avatar, vip_level, vip_expires_at, points, invite_code, invited_by, created_at | 业务角色 `seeker`/`matchmaker`；`is_admin` 为运维权限；`agent_matchmaker_id` 为相亲者归属红娘（首次绑定不可覆盖）；`invited_by` 为邀请/分销上级 |
+| `users` | id, phone, password_hash, wx_openid, wx_unionid, wx_nickname, wx_avatar, role, is_admin, agent_matchmaker_id, status, nickname, avatar, vip_level, vip_expires_at, points, credit_balance, invite_code, invited_by, created_at | 业务角色 `seeker`/`matchmaker`；`is_admin` 为运维权限；`agent_matchmaker_id` 为相亲者归属红娘（首次绑定不可覆盖）；`invited_by` 为邀请/分销上级；`credit_balance` 为权益值余额 |
 | `profiles` | user_id, gender, birth_year, height, weight, city, district, lat, lng, education, occupation, occupation_type, income, marital, house, car, about, marriage_view, family_bg, future_plan, badges, tags, photos, visible_nearby, privacy_zones, invisible, completeness | 婚恋资料与 LBS 隐私设置，与账户资料互不混用；公开读走上白名单 |
 
 ## 认证与本地审核
@@ -39,7 +39,8 @@
 | `cdks` | code, batch, role_target, status(unused/used), max_uses, used_count, expires_at, issuer_id, used_by, used_at |
 | `commissions` | agent_id, from_user_id, order_id, amount_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`), status, 按 `(order_id,agent_id,kind)` 幂等 |
 | `withdrawals` | agent_id, amount_cents, channel(wechat/alipay/bank), account, real_name, status(pending/approved/rejected/paid), trade_no, review_note, reviewer_id, paid_at；pending/approved 预占可提现余额，驳回自动释放 |
-| `orders` | user_id, amount_cents, plan_code, status(pending/paid), `order_type`(`membership`/`view_unlock`/`matchmaker`), `target_id`, `agent_id`, trade_no |
+| `orders` | user_id, amount_cents, plan_code, status(pending/paid), `order_type`(`membership`/`credit_recharge`/`view_unlock`/`matchmaker`), `target_id`, `agent_id`, `credit_amount`, trade_no |
+| `credit_logs` | (user_id, delta, balance_after, reason, ref_id, created_at) 权益值充入、订阅赠送、查看扣减全量流水 |
 
 ## 社区与运营
 

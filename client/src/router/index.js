@@ -12,6 +12,7 @@ const routes = [
   { path: '/me/account', component: () => import('../views/AccountProfile.vue') },
   { path: '/me/profile', component: () => import('../views/ProfileEdit.vue') },
   { path: '/me/membership', component: () => import('../views/Membership.vue') },
+  { path: '/me/credits', component: () => import('../views/Credits.vue') },
   { path: '/me/become-matchmaker', component: () => import('../views/BecomeMatchmaker.vue') },
   { path: '/distribution', component: () => import('../views/Distribution.vue'), meta: { roles: ['matchmaker'] } },
   { path: '/workbench', component: () => import('../views/Workbench.vue'), meta: { roles: ['matchmaker'] } },

@@ -5,6 +5,7 @@ export const NAV = [
   { path: '/feed', label: '广场', icon: '◍', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/arrangements', label: '约见', icon: '✦', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/me', label: '我的', icon: '◉', tab: true, roles: ['seeker', 'matchmaker'] },
+  { path: '/me/credits', label: '权益值充值', icon: '✧', tab: false, roles: ['seeker'] },
   { path: '/workbench', label: '红娘工作台', icon: '⚙', tab: false, roles: ['matchmaker'] },
   { path: '/distribution', label: '我的分销', icon: '◈', tab: false, roles: ['matchmaker'] },
   { path: '/admin', label: '管理后台', icon: '▤', tab: false, roles: ['matchmaker'], adminOnly: true }

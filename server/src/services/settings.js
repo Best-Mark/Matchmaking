@@ -27,6 +27,16 @@ const GROUPS = [
     ]
   },
   {
+    key: 'credits', label: '权益值与充值',
+    hint: '相亲者充值获得权益值，订阅赠送权益值；查看对方相亲者资料按次消耗权益值（不含联系信息）。',
+    fields: [
+      { key: 'credit_view_cost', label: '查看一位相亲者资料消耗权益值', type: 'number' },
+      { key: 'credit_vip_grant', label: '订阅 VIP 赠送权益值', type: 'number' },
+      { key: 'credit_svip_grant', label: '订阅 SVIP 赠送权益值', type: 'number' },
+      { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(权益值)/amount_cents(分)' }
+    ]
+  },
+  {
     key: 'local_audit', label: '本地审核规则',
     hint: '审核优先本地自动完成；需证件 OCR/公安比对等本地无法判定的材料转红娘人工复核。',
     fields: [

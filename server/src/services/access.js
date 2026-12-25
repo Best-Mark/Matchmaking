@@ -1,14 +1,15 @@
 'use strict'
 // 付费查看资料（永不含联系信息）+ 中意 + 单/双红娘组织面约见
 const { get, all, run, tx } = require('../db')
-const { now, uid, isVipActive } = require('../utils/helpers')
+const { now, uid } = require('../utils/helpers')
 const { publicProfile } = require('./profile')
+const credits = require('./credits')
 
 function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
   if (viewer.id === targetId) return true
   if (viewer.role === 'matchmaker' || viewer.is_admin) return true
-  if (isVipActive(viewer)) return true
+  // 订阅用户同样按次消耗权益值查看资料，订阅赠送权益值但不免除查看消耗
   return !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [viewer.id, targetId])
 }
 
@@ -29,11 +30,30 @@ function viewProfile(viewer, targetId) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [targetId])
   if (!target || target.status !== 'active') throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (!canViewFullInfo(viewer, targetId)) {
-    return { locked: true, brief: briefProfile(targetId, viewer.id), tip: '开通会员或付费解锁后可查看完整资料（不含联系方式）' }
+    return { locked: true, brief: briefProfile(targetId, viewer.id), view_cost: credits.viewCost(), tip: '消耗权益值后可查看完整资料（不含联系方式）' }
   }
   const full = publicProfile(targetId, viewer.id)
   if (full) full.locked = false
   return { locked: false, profile: full, brief: briefProfile(targetId, viewer.id) }
+}
+
+// 消耗权益值解锁查看一位相亲者资料（不含联系信息）；已解锁幂等不重复扣
+function unlockWithCredits(viewer, targetId) {
+  if (!targetId || targetId === viewer.id) throw Object.assign(new Error('解锁对象无效'), { status: 400 })
+  const target = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [targetId])
+  if (!target) throw Object.assign(new Error('用户不存在'), { status: 404 })
+  const cost = credits.viewCost()
+  if (canViewFullInfo(viewer, targetId)) {
+    return { unlocked: true, already: true, cost: 0, balance: credits.balanceOf(viewer.id) }
+  }
+  let balance = 0
+  tx(() => {
+    if (get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [viewer.id, targetId])) return
+    balance = credits.change(viewer.id, -cost, '查看相亲者资料', targetId)
+    run('INSERT OR IGNORE INTO view_unlocks(id,viewer_id,target_id,order_id,created_at) VALUES(?,?,?,?,?)',
+      [uid('vu_'), viewer.id, targetId, '', now()])
+  })
+  return { unlocked: true, already: false, cost, balance: balance || credits.balanceOf(viewer.id) }
 }
 
 function myUnlocks(userId) {
@@ -58,7 +78,7 @@ function expressInterest(fromUser, { to_user, note }) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [to_user])
   if (!target || target.status !== 'active' || target.role !== 'seeker') throw Object.assign(new Error('只能中意已注册的相亲者'), { status: 400 })
   if (!canViewFullInfo(fromUser, to_user)) {
-    throw Object.assign(new Error('请先开通会员或付费解锁查看对方资料'), { status: 403, code: 'VIEW_LOCKED' })
+    throw Object.assign(new Error('请先消耗权益值查看对方资料'), { status: 403, code: 'VIEW_LOCKED' })
   }
   const dup = get('SELECT * FROM interests WHERE from_user=? AND to_user=?', [fromUser.id, to_user])
   if (dup && dup.status !== 'declined') throw Object.assign(new Error('已表达中意，等待红娘安排'), { status: 409 })
@@ -184,7 +204,7 @@ function myArrangements(userId) {
 }
 
 module.exports = {
-  canViewFullInfo, viewProfile, myUnlocks, expressInterest, myInterests, matchmakerInterests,
+  canViewFullInfo, viewProfile, unlockWithCredits, myUnlocks, expressInterest, myInterests, matchmakerInterests,
   createArrangement, confirmArrangement, scheduleArrangement, finishArrangement,
   matchmakerArrangements, myArrangements
 }

@@ -8,13 +8,14 @@
 |---|---|---|---|
 | `/login` | Login.vue | 独立 | 手机号注册/登录；注册时 `BottomSelect` 选择归属红娘 |
 | `/discover` | Discover.vue | 主 | 附近的人（未解锁仅摘要）、相遇轨迹 tab |
-| `/profile/:id` | ProfileView.vue | 主 | 未解锁显示摘要 + dock「付费解锁查看」；解锁后显示白名单完整资料 + dock「表达中意」；绝不展示联系信息 |
+| `/profile/:id` | ProfileView.vue | 主 | 未解锁显示摘要 + dock「消耗 X 权益值查看」（不足引导充值）；解锁后显示白名单完整资料 + dock「表达中意」；绝不展示联系信息 |
 | `/me/profile` | ProfileEdit.vue | 我的 | 结构化资料编辑、认证材料提交、勋章、本地审核日志、位置隐私 |
 | `/arrangements` | Arrangements.vue | 主 | 我的中意、面约见、已解锁资料 |
 | `/feed` | Feed.vue | 主 | 圈层广场（本地审核拦截联系方式与敏感词） |
 | `/me` | Me.vue | 我的 | 个人中心（账户资料与婚恋资料分开、角色与归属红娘、红娘/分销/后台入口） |
 | `/me/account` | AccountProfile.vue | 我的 | 账户昵称/头像（users 层） |
-| `/me/membership` | Membership.vue | 我的 | 会员分层、套餐下单、支付、积分兑换、解锁定价 |
+| `/me/membership` | Membership.vue | 我的 | 会员分层、套餐下单、订阅赠送权益值、支付、积分兑换 |
+| `/me/credits` | Credits.vue | 我的 | 权益值余额、充值档位下单、权益值明细、查看消耗说明 |
 | `/me/become-matchmaker` | BecomeMatchmaker.vue | 我的 | CDK 兑换 / 付费入驻成为红娘 |
 | `/distribution` | Distribution.vue | 红娘 | 邀请码、名下相亲者、下级红娘、佣金明细、佣金提现（余额/收款方式/申请/记录）、CDK 生成、推广链接 |
 | `/workbench` | Workbench.vue | 红娘 | 中意单、面约见（确认/排期/反馈）、邀请名单（注册/资料/实名/付费/中意/约见进度跟踪与筛选）、人工复核、CRM、候选、CDK、本地审核日志、活动 |

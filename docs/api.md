@@ -42,7 +42,7 @@
 ## 付费解锁、中意与约见 `/api/access`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | /unlock | 创建单次付费查看订单（`order_type='view_unlock'`） |
+| POST | /unlock | 消耗权益值解锁查看一位相亲者资料（已解锁幂等不重复扣；不足返回 `CREDIT_NOT_ENOUGH`） |
 | POST | /interests | 表达中意（须先解锁或会员；记录双方红娘） |
 | GET | /interests | 我的中意单 |
 | POST | /interests/:id/decline | 婉拒中意 |
@@ -76,7 +76,9 @@
 | GET | /mine | 我的会员状态与解锁/入驻定价 |
 | GET | /orders | 我的订单 |
 | POST | /orders | 创建会员订阅订单 |
-| POST | /orders/view-unlock | 单次付费解锁订单 |
+| GET | /credits | 权益值余额、流水、充值档位与查看消耗 |
+| POST | /orders/credits | 创建充值权益值订单（`pack_code`，`order_type='credit_recharge'`） |
+| POST | /orders/view-unlock | 历史单次现金解锁订单（兼容保留，当前查看走权益值扣费） |
 | POST | /orders/matchmaker | 红娘入驻订单 |
 | POST | /orders/:id/pay | 支付确认（幂等激活并结算分佣） |
 | POST | /redeem-points | 积分兑换时长 |

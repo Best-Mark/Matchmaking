@@ -2,13 +2,12 @@
 const express = require('express')
 const router = express.Router()
 const access = require('../services/access')
-const membership = require('../services/membership')
 const { authRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 
-// 付费单次解锁查看（不含联系信息）
+// 消耗权益值解锁查看（不含联系信息）
 router.post('/unlock', authRequired, asyncHandler((req, res) =>
-  res.status(201).json(membership.createViewUnlockOrder(req.user.id, req.body.target_id, req.body || {}))))
+  res.json(access.unlockWithCredits(req.user, req.body.target_id))))
 // 中意
 router.post('/interests', authRequired, asyncHandler((req, res) =>
   res.status(201).json(access.expressInterest(req.user, req.body || {}))))
