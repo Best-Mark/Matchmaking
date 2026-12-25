@@ -40,6 +40,16 @@ const GROUPS = [
     ]
   },
   {
+    key: 'fees', label: '抽佣与手续费',
+    hint: '抽佣比例 0~0.5（0=关闭，向下取整）；提现手续费从申请金额内扣，实际到账 = 申请额 − 手续费。',
+    fields: [
+      { key: 'gift_settle_commission_rate', label: '赠礼约见结算平台抽佣比例（0~0.5）', type: 'number' },
+      { key: 'commission_settle_fee_rate', label: '红娘佣金结算平台抽佣比例（0~0.5）', type: 'number' },
+      { key: 'withdraw_fee_rate', label: '红娘提现手续费比例（0~1）', type: 'number' },
+      { key: 'withdraw_fee_fixed_cents', label: '红娘提现手续费固定额（分）', type: 'number' }
+    ]
+  },
+  {
     key: 'local_audit', label: '本地审核规则',
     hint: '审核优先本地自动完成；需证件 OCR/公安比对等本地无法判定的材料转红娘人工复核。',
     fields: [

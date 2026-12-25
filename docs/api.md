@@ -112,4 +112,4 @@
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`

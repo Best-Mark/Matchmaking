@@ -30,10 +30,26 @@ function selfCheck() {
     issues.push({ kind: 'direct_date_refund_mismatch', ref_id: d.id, user_id: d.from_user })
     log(d.from_user, 'self_check_refund_mismatch', '赠礼约见退款标记不一致 ' + d.id)
   }
-  const badSettles = all("SELECT id,from_user,gift_credits,settled_credits,refunded_credits FROM direct_dates WHERE status IN ('completed','arbitrated') AND settled_credits + refunded_credits <> gift_credits")
+  const badSettles = all("SELECT id,from_user,gift_credits,settled_credits,refunded_credits,platform_fee_credits FROM direct_dates WHERE status IN ('completed','arbitrated') AND settled_credits + refunded_credits + platform_fee_credits <> gift_credits")
   for (const d of badSettles) {
     issues.push({ kind: 'direct_date_settle_mismatch', ref_id: d.id, user_id: d.from_user })
     log(d.from_user, 'self_check_settle_mismatch', '赠礼约见结算总额不一致 ' + d.id)
+  }
+  const badCommissions = all('SELECT id,agent_id,amount_cents,platform_fee_cents,net_cents FROM commissions WHERE amount_cents <> platform_fee_cents + net_cents')
+  for (const c of badCommissions) {
+    issues.push({ kind: 'commission_settle_mismatch', ref_id: c.id, user_id: c.agent_id })
+    log(c.agent_id, 'self_check_commission_mismatch', '佣金结算净额与抽佣之和不一致 ' + c.id)
+  }
+  const badWithdrawals = all('SELECT id,agent_id,amount_cents,fee_cents,actual_cents FROM withdrawals WHERE amount_cents <> fee_cents + actual_cents')
+  for (const w of badWithdrawals) {
+    issues.push({ kind: 'withdraw_fee_mismatch', ref_id: w.id, user_id: w.agent_id })
+    log(w.agent_id, 'self_check_withdraw_fee_mismatch', '提现金额与手续费/实到之和不一致 ' + w.id)
+  }
+  const feeLedger = get("SELECT COALESCE(SUM(amount),0) AS n FROM platform_fees WHERE unit='credit' AND kind='gift_settle'").n
+  const feeOnDates = get('SELECT COALESCE(SUM(platform_fee_credits),0) AS n FROM direct_dates').n
+  if (feeLedger !== feeOnDates) {
+    issues.push({ kind: 'platform_fee_ledger_mismatch', ledger: feeLedger, rows: feeOnDates })
+    log(null, 'self_check_platform_fee_mismatch', '赠礼抽佣台账=' + feeLedger + ' 约见表=' + feeOnDates)
   }
   const openDp = all("SELECT id,direct_date_id FROM direct_date_disputes WHERE status='open'")
   for (const dp of openDp) {

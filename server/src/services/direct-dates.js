@@ -7,6 +7,7 @@ const profile = require('./profile')
 const settings = require('./settings')
 const notifications = require('./notifications')
 const riskLog = require('./risk-log')
+const fees = require('./fees')
 
 const STATUS_LABELS = {
   pending: '待对方回应', locked: '锁约中·待确认完成', completed: '已完成·赠礼已结算',
@@ -104,10 +105,13 @@ function completeOne(id, source = 'manual') {
     const ts = now()
     const days = disputeWindowDays()
     const until = days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null
-    const r = run(`UPDATE direct_dates SET status='completed', completed_at=?, complete_source=?, dispute_until=?, settled_credits=?, updated_at=? WHERE id=? AND status='locked'`,
-      [ts, source, until, d.gift_credits, ts, d.id])
+    const fee = fees.calcGiftFee(d.gift_credits)
+    const net = d.gift_credits - fee
+    const r = run(`UPDATE direct_dates SET status='completed', completed_at=?, complete_source=?, dispute_until=?, settled_credits=?, platform_fee_credits=?, updated_at=? WHERE id=? AND status='locked'`,
+      [ts, source, until, net, fee, ts, d.id])
     if (r.changes === 0) return
-    credits.change(d.to_user, d.gift_credits, '赠礼约见完成·赠礼结算', d.id)
+    if (net > 0) credits.change(d.to_user, net, '赠礼约见完成·赠礼结算', d.id)
+    fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: fee, unit: 'credit', rate: fees.giftSettleRate(), note: '赠礼约见结算抽佣' })
     changed = true
   })
   return changed
@@ -120,10 +124,11 @@ function expireLocked() {
     if (!isCompleteOverdue(d)) continue
     if (completeOne(d.id, 'timeout')) {
       count++
-      riskLog.log(d.from_user, 'direct_date_complete_timeout', '约见 ' + d.id + ' 超过确认时限视为完成，赠礼 ' + d.gift_credits + ' 权益值结算给 ' + d.to_user)
+      const net = d.gift_credits - fees.calcGiftFee(d.gift_credits)
+      riskLog.log(d.from_user, 'direct_date_complete_timeout', '约见 ' + d.id + ' 超过确认时限视为完成，结算 ' + net + ' 权益值给 ' + d.to_user)
       notifications.pushMany([d.from_user, d.to_user], {
         type: 'direct_date_completed', title: '约见已完成·赠礼已结算',
-        body: '超过默认确认时限未提出异议，视为约见完成，赠礼 ' + d.gift_credits + ' 权益值已结算给对方',
+        body: '超过默认确认时限未提出异议，视为约见完成，' + net + ' 权益值已结算给对方',
         link: '/arrangements', ref_id: d.id
       })
     }
@@ -233,10 +238,11 @@ function complete(userId, id) {
   if (!d || d.from_user !== userId) throw Object.assign(new Error('约见请求不存在'), { status: 404 })
   if (d.status !== 'locked') throw Object.assign(new Error('仅锁约中的约见可确认完成'), { status: 409 })
   if (!completeOne(id, 'manual')) throw Object.assign(new Error('该约见已处理'), { status: 409 })
-  riskLog.log(userId, 'direct_date_complete', '约见 ' + id + ' 由约方确认完成，结算 ' + d.gift_credits + ' 权益值给 ' + d.to_user)
+  const net = d.gift_credits - fees.calcGiftFee(d.gift_credits)
+  riskLog.log(userId, 'direct_date_complete', '约见 ' + id + ' 由约方确认完成，结算 ' + net + ' 权益值给 ' + d.to_user)
   notifications.pushMany([d.from_user, d.to_user], {
     type: 'direct_date_completed', title: '约见已完成·赠礼已结算',
-    body: '约方已确认约见完成，赠礼 ' + d.gift_credits + ' 权益值已结算给被约方',
+    body: '约方已确认约见完成，' + net + ' 权益值已结算给被约方',
     link: '/arrangements', ref_id: id
   })
   return decorate(get('SELECT * FROM direct_dates WHERE id=?', [id]), userId)
@@ -330,24 +336,30 @@ function resolveDispute(disputeId, { decision, refund_credits, note } = {}, revi
       [decision, refund, reviewerId, String(note || '').slice(0, 300), ts, disputeId])
     if (changed.changes === 0) return
     const pre = d.pre_dispute_status || 'locked'
-    let settled = 0
+    let settled = 0, feeFinal = 0
     if (pre === 'completed') {
-      // 已结算给被约方：按裁决金额从被约方追回（仲裁专用允许扣至负值，保证账目守恒）并退还约方
-      if (refund > 0) {
-        credits.change(d.to_user, -refund, '赠礼约见仲裁·追回', d.id, { allowNegative: true })
-        credits.change(d.from_user, refund, '赠礼约见仲裁·退还', d.id)
-      }
-      settled = d.gift_credits - refund
-    } else {
-      // 锁约中尚未结算：按裁决分别结算给被约方与退还约方
-      const toPeer = d.gift_credits - refund
-      if (toPeer > 0) credits.change(d.to_user, toPeer, '赠礼约见仲裁·结算', d.id)
+      // 已结算：按退款比例同步冲正平台抽佣，其余从被约方追回（仲裁专用允许扣至负值，保证账目守恒）
+      const fee0 = d.platform_fee_credits || 0
+      const feeReturn = fee0 > 0 ? Math.min(fee0, Math.floor(fee0 * refund / d.gift_credits)) : 0
+      const peerClawback = refund - feeReturn
+      if (peerClawback > 0) credits.change(d.to_user, -peerClawback, '赠礼约见仲裁·追回', d.id, { allowNegative: true })
       if (refund > 0) credits.change(d.from_user, refund, '赠礼约见仲裁·退还', d.id)
-      settled = toPeer
+      feeFinal = fee0 - feeReturn
+      if (feeReturn > 0) fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: -feeReturn, unit: 'credit', rate: fees.giftSettleRate(), note: '仲裁按比例冲正抽佣' })
+      settled = d.gift_credits - refund - feeFinal
+    } else {
+      // 锁约中尚未结算：剩余部分先按可配比例抽佣，余下结算给被约方
+      const gross = d.gift_credits - refund
+      feeFinal = fees.calcGiftFee(gross)
+      const net = gross - feeFinal
+      if (net > 0) credits.change(d.to_user, net, '赠礼约见仲裁·结算', d.id)
+      if (refund > 0) credits.change(d.from_user, refund, '赠礼约见仲裁·退还', d.id)
+      fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: feeFinal, unit: 'credit', rate: fees.giftSettleRate(), note: '仲裁结算抽佣' })
+      settled = net
     }
     const finalStatus = refund === 0 ? 'completed' : 'arbitrated'
-    run(`UPDATE direct_dates SET status=?, settled_credits=?, refunded_credits=?, refunded=?, completed_at=COALESCE(completed_at,?), dispute_until=NULL, updated_at=? WHERE id=?`,
-      [finalStatus, settled, refund, refund > 0 ? 1 : 0, ts, ts, d.id])
+    run(`UPDATE direct_dates SET status=?, settled_credits=?, refunded_credits=?, platform_fee_credits=?, refunded=?, completed_at=COALESCE(completed_at,?), dispute_until=NULL, updated_at=? WHERE id=?`,
+      [finalStatus, settled, refund, feeFinal, refund > 0 ? 1 : 0, ts, ts, d.id])
   })
   riskLog.log(reviewerId, 'direct_date_dispute_resolve', '纠纷 ' + disputeId + '（约见 ' + d.id + '）裁决 ' + DECISION_LABELS[decision] + '，退还 ' + refund + ' 权益值')
   notifications.pushMany([d.from_user, d.to_user], {

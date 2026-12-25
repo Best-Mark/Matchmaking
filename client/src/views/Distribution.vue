@@ -16,6 +16,7 @@
       <h3 class="title" style="font-size:16px">佣金提现</h3>
       <div class="row-between" style="margin:8px 0"><span class="muted">可提现余额</span><strong style="font-size:20px;color:var(--t-accent)">¥{{ ((d.available_cents || 0) / 100).toFixed(2) }}</strong></div>
       <div class="muted">已到账 ¥{{ ((d.paid_cents || 0) / 100).toFixed(2) }} · 审核/打款中 ¥{{ ((d.pending_cents || 0) / 100).toFixed(2) }} · 最低提现 ¥{{ ((d.min_cents || 10000) / 100).toFixed(2) }}</div>
+      <div class="muted" style="margin-top:4px">提现手续费 {{ ((d.fee_rate || 0) * 100).toFixed(1) }}% + ¥{{ ((d.fee_fixed_cents || 0) / 100).toFixed(2) }}，从申请金额内扣除</div>
       <div class="field" style="margin-top:10px"><label>收款方式</label><BottomSelect v-model="channel" :options="channels" /></div>
       <div class="field"><label>收款账号</label><input v-model.trim="account" placeholder="微信号 / 支付宝账号 / 银行卡号" /></div>
       <div class="field"><label>真实姓名</label><input v-model.trim="realName" placeholder="与收款账户一致" /></div>
@@ -23,7 +24,7 @@
       <button class="btn btn-sm" :disabled="busy" @click="applyWithdraw">{{ busy ? '提交中…' : '申请提现' }}</button>
       <div v-if="!wd.items || !wd.items.length" class="muted" style="margin-top:12px">暂无提现记录</div>
       <div v-for="w in wd.items || []" :key="w.id" class="row-between" style="padding:8px 0;border-top:1px solid var(--t-line)">
-        <div><span class="tag">{{ w.status_label }}</span> <span class="muted">{{ w.channel_label }} {{ w.account }}</span></div>
+        <div><span class="tag">{{ w.status_label }}</span> <span class="muted">{{ w.channel_label }} {{ w.account }}</span><div class="muted">手续费 ¥{{ ((w.fee_cents || 0) / 100).toFixed(2) }} · 实到 ¥{{ ((w.actual_cents || w.amount_cents) / 100).toFixed(2) }}</div></div>
         <strong>¥{{ (w.amount_cents / 100).toFixed(2) }}</strong>
       </div>
     </div>

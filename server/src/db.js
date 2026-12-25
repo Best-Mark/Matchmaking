@@ -397,6 +397,18 @@ function migrate() {
     resolved_at TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_dd_disputes ON direct_date_disputes(direct_date_id, status);
+  CREATE TABLE IF NOT EXISTS platform_fees (
+    id TEXT PRIMARY KEY,
+    user_id TEXT,
+    kind TEXT NOT NULL,
+    ref_id TEXT NOT NULL DEFAULT '',
+    amount INTEGER NOT NULL DEFAULT 0,
+    unit TEXT NOT NULL DEFAULT 'cent',
+    rate REAL NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_platform_fees ON platform_fees(kind, ref_id, created_at DESC);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -424,6 +436,14 @@ function migrate() {
   addColumnIfMissing('direct_dates', 'settled_credits', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('direct_dates', 'refunded_credits', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('direct_dates', 'pre_dispute_status', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('direct_dates', 'platform_fee_credits', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('commissions', 'platform_fee_cents', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('commissions', 'net_cents', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('withdrawals', 'fee_cents', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('withdrawals', 'actual_cents', "INTEGER NOT NULL DEFAULT 0")
+  // 老库自愈：净额与实到金额回填（幂等，仅回填尚未写净额的存量行）
+  exec("UPDATE commissions SET net_cents=amount_cents - COALESCE(platform_fee_cents,0) WHERE net_cents=0 AND amount_cents>0")
+  exec("UPDATE withdrawals SET actual_cents=amount_cents - COALESCE(fee_cents,0) WHERE actual_cents=0 AND amount_cents>0")
   // 老库角色自愈：user->seeker，admin->matchmaker+is_admin=1
   exec("UPDATE users SET role='seeker' WHERE role='user'")
   exec("UPDATE users SET role='matchmaker', is_admin=1 WHERE role='admin'")
@@ -482,6 +502,10 @@ function migrate() {
     ['direct_date_timeout_hours', '48'],
     ['direct_date_complete_timeout_hours', '72'],
     ['direct_date_dispute_window_days', '7'],
+    ['gift_settle_commission_rate', '0'],
+    ['commission_settle_fee_rate', '0'],
+    ['withdraw_fee_rate', '0.01'],
+    ['withdraw_fee_fixed_cents', '0'],
     // 权益值与充值
     ['credit_view_cost', '20'],
     ['credit_vip_grant', '100'],

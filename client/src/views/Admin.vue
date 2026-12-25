@@ -103,7 +103,7 @@
         <div v-if="!withdrawals.length" class="muted">暂无提现申请</div>
         <div v-for="w in withdrawals" :key="w.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ w.agent_nickname }} · ¥{{ (w.amount_cents / 100).toFixed(2) }}</strong><span class="tag">{{ w.status_label }}</span></div>
-          <div class="muted" style="margin:4px 0">{{ w.real_name }} · {{ w.channel_label }} {{ w.account }} · 申请于 {{ (w.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
+          <div class="muted" style="margin:4px 0">{{ w.real_name }} · {{ w.channel_label }} {{ w.account }} · 手续费 ¥{{ ((w.fee_cents || 0) / 100).toFixed(2) }} · 实到 ¥{{ ((w.actual_cents || w.amount_cents) / 100).toFixed(2) }} · 申请于 {{ (w.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
           <div v-if="w.review_note" class="muted">审核备注：{{ w.review_note }}</div>
           <div v-if="w.status === 'pending'" class="row" style="margin-top:8px">
             <button class="btn btn-sm" :disabled="busy" @click="reviewWd(w.id, 'approved')">审核通过</button>
@@ -137,6 +137,17 @@
         </div>
       </div>
     </template>
+
+    <template v-else-if="tab === 'fees'">
+      <div class="card">
+        <h3 class="title" style="font-size:16px">抽佣与手续费台账</h3>
+        <div class="muted" style="margin-bottom:10px">费率在「配置中心 → 抽佣与手续费」管理；每笔结算抽佣与提现手续费按台账留痕，负数表示仲裁冲正。</div>
+        <div v-if="!platformFees.length" class="muted">暂无抽佣或手续费记录</div>
+        <div v-for="f in platformFees" :key="f.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">
+          {{ feeKindLabel(f.kind) }} · {{ f.fee_label }} · 比例 {{ (f.rate * 100).toFixed(1) }}% · {{ f.note || f.ref_id }} · {{ (f.created_at || '').slice(0, 19).replace('T', ' ') }}
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
@@ -148,11 +159,12 @@ const tabs = [
   { k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' },
   { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' },
   { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' },
-  { k: 'disputes', label: '纠纷仲裁' }
+  { k: 'disputes', label: '纠纷仲裁' }, { k: 'fees', label: '抽佣与手续费台账' }
 ]
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
-const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([]), disputes = ref([])
+const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
+function feeKindLabel(k) { return { gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
 const decisionOptions = [{ value: 'uphold', label: '维持结算（赠礼归被约方）' }, { value: 'refund_full', label: '全额退还约方' }, { value: 'refund_partial', label: '部分退还约方' }]
 const resolveDecision = ref('uphold'), refundCredits = ref(1), resolveNote = ref('')
 async function load() {
@@ -173,6 +185,8 @@ async function load() {
       withdrawals.value = (await api.get('/admin/withdrawals')).items || []
     } else if (tab.value === 'disputes') {
       disputes.value = (await api.get('/admin/disputes')).items || []
+    } else if (tab.value === 'fees') {
+      platformFees.value = (await api.get('/admin/platform-fees')).items || []
     }
   } catch (e) { toast(e.message) }
 }

@@ -262,6 +262,10 @@ const server = app.listen(0, '127.0.0.1', async () => {
         { amount_cents: amt, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
       assert.strictEqual(w.status, 201)
       assert.strictEqual(w.data.status, 'pending')
+      const defaultFee = Math.floor(amt * 0.01)
+      assert.strictEqual(w.data.fee_cents, defaultFee)
+      assert.strictEqual(w.data.actual_cents, amt - defaultFee)
+      assert((await call('GET', '/admin/platform-fees?kind=withdraw_fee', undefined, tad)).data.items.some(x => x.ref_id === w.data.id && x.amount === defaultFee))
       assert(!w.data.account.includes('wx_m1_8888') && w.data.account.includes('****'))
       const dup = await call('POST', '/match/workbench/withdrawals',
         { amount_cents: amt, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
@@ -498,6 +502,67 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('POST', '/access/direct-dates/' + idD + '/dispute', { reason: '过期申诉' }, td)).status, 409)
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
       assert((await call('GET', '/admin/risk-logs', undefined, tad)).data.items.some(r => r.kind === 'direct_date_dispute_resolve'))
+    })
+    await test('抽佣与手续费：默认关闭可启用 + 赠礼/分佣抽佣 + 提现手续费参数化 + 台账守恒', async () => {
+      const cfg = await call('GET', '/admin/config', undefined, tad)
+      const fields = cfg.data.groups.flatMap(g => g.fields)
+      assert.strictEqual(fields.find(f => f.key === 'gift_settle_commission_rate').value, '0')
+      assert.strictEqual(fields.find(f => f.key === 'commission_settle_fee_rate').value, '0')
+      assert.strictEqual(fields.find(f => f.key === 'withdraw_fee_rate').value, '0.01')
+      assert.strictEqual(fields.find(f => f.key === 'withdraw_fee_fixed_cents').value, '0')
+      assert(cfg.data.groups.some(g => g.key === 'fees'))
+      const { run } = require('../src/db')
+      const td = (await call('POST', '/auth/login', { phone: '13800005555', password: 'pass123456' })).data.token
+      const dBal = async () => (await call('GET', '/membership/credits', undefined, td)).data.balance
+      const cBal = async () => (await call('GET', '/membership/credits', undefined, tc)).data.balance
+      // 启用两处抽佣 10% 与 20%
+      assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.1' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/commission_settle_fee_rate', { value: '0.2' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.9' }, tad)).status, 200)
+      assert.strictEqual(require('../src/services/fees').giftSettleRate(), 0.5)
+      assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.1' }, tad)).status, 200)
+      // 赠礼结算抽佣：20 权益值抽 2，被约方实得 18
+      const cBefore = await cBal()
+      const dd = await call('POST', '/access/direct-dates', { to_user: uc, tier_index: 0 }, td)
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + dd.data.id + '/respond',
+        { decision: 'accepted', meeting_at: '2027-01-10 15:00' }, tc)).data.status, 'locked')
+      const done = await call('POST', '/access/direct-dates/' + dd.data.id + '/complete', {}, td)
+      assert.strictEqual(done.data.settled_credits, 18)
+      assert.strictEqual(done.data.platform_fee_credits, 2)
+      assert.strictEqual(await cBal(), cBefore + 18)
+      assert((await call('GET', '/admin/platform-fees?kind=gift_settle', undefined, tad)).data.items.some(x => x.ref_id === dd.data.id && x.amount === 2))
+      assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+      // 完成后全额退还仲裁：按比例冲正平台抽佣 2，被约方实扣 18
+      const dp = await call('POST', '/access/direct-dates/' + dd.data.id + '/dispute', { reason: '抽佣后全额退还测试' }, tc)
+      const res = await call('POST', '/admin/disputes/' + dp.data.dispute.id + '/resolve', { decision: 'refund_full' }, tad)
+      assert.strictEqual(res.data.request.platform_fee_credits, 0)
+      assert.strictEqual(res.data.request.settled_credits, 0)
+      assert.strictEqual(await cBal(), cBefore)
+      assert((await call('GET', '/admin/platform-fees?kind=gift_settle', undefined, tad)).data.items.some(x => x.ref_id === dd.data.id && x.amount === -2))
+      assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+      // 红娘分佣结算抽佣：C 充值 990 分，归属 M1 佣金 198 分，抽 20%=39，净额 159 分
+      const beforeM1 = (await call('GET', '/auth/distribution', undefined, tm1)).data.available_cents
+      const o = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, tc)
+      assert.strictEqual((await call('POST', '/membership/orders/' + o.data.id + '/pay', {}, tc)).data.status, 'paid')
+      const com = await call('GET', '/auth/distribution', undefined, tm1)
+      const hit = com.data.items.find(x => x.order_id === o.data.id && x.kind === 'seeker_pay')
+      assert(hit)
+      assert.strictEqual(hit.amount_cents, 198)
+      assert.strictEqual(hit.platform_fee_cents, 39)
+      assert.strictEqual(hit.net_cents, 159)
+      assert.strictEqual(com.data.available_cents, beforeM1 + 159)
+      assert((await call('GET', '/admin/platform-fees?kind=commission_settle', undefined, tad)).data.items.some(x => x.ref_id === o.data.id && x.amount === 39))
+      // 提现手续费参数化：5% + 固定 100 分，申请 300 分→手续费 115 分、实到 185 分
+      assert.strictEqual((await call('PUT', '/admin/config/withdraw_fee_rate', { value: '0.05' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/withdraw_fee_fixed_cents', { value: '100' }, tad)).status, 200)
+      const wd = await call('POST', '/match/workbench/withdrawals',
+        { amount_cents: 300, channel: 'wechat', account: 'wx_m1_8888', real_name: '林老师' }, tm1)
+      assert.strictEqual(wd.status, 201)
+      assert.strictEqual(wd.data.fee_cents, 115)
+      assert.strictEqual(wd.data.actual_cents, 185)
+      assert((await call('GET', '/admin/platform-fees?kind=withdraw_fee', undefined, tad)).data.items.some(x => x.ref_id === wd.data.id && x.amount === 115))
+      assert((await call('GET', '/admin/risk-logs', undefined, tad)).data.items.some(r => r.kind === 'commission_settle_fee' || r.kind === 'withdraw_fee'))
+      assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {

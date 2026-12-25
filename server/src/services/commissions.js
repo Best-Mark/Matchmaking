@@ -4,6 +4,8 @@ const { get, all, run, tx } = require('../db')
 const { now, uid, clamp, jsonParse } = require('../utils/helpers')
 const withdrawals = require('./withdrawals')
 const settings = require('./settings')
+const fees = require('./fees')
+const riskLog = require('./risk-log')
 
 function genInviteCode() {
   const prefix = String(settings.cfg('cdk_prefix', 'MM') || 'MM').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'MM'
@@ -94,6 +96,20 @@ function redeemCdk(userId, code) {
   return { ok: true, role: 'matchmaker', invite_code: get('SELECT invite_code FROM users WHERE id=?', [userId]).invite_code }
 }
 
+// 每笔佣金结算按可配比例抽平台佣金，净额计入红娘可提现余额，写台账与风控日志（幂等）
+function insertCommission({ agentId, fromUserId, orderId, amount, rate, kind }) {
+  if (amount <= 0) return
+  const fee = fees.calcCommissionFee(amount)
+  const net = amount - fee
+  const feeRate = fees.commissionSettleRate()
+  tx(() => {
+    run(`INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,platform_fee_cents,net_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)`,
+      [uid('cm_'), agentId, fromUserId, orderId, amount, fee, net, rate, kind, now()])
+    fees.ledger({ userId: agentId, kind: 'commission_settle', refId: orderId, amount: fee, unit: 'cent', rate: feeRate, note: kind })
+  })
+  if (fee > 0) riskLog.log(agentId, 'commission_settle_fee', '订单 ' + orderId + ' 佣金 ' + amount + ' 分，抽佣 ' + fee + ' 分，净额 ' + net + ' 分')
+}
+
 // 订单支付成功后结算分销佣金（幂等：同订单同获利人只结算一次）
 function settleForOrder(order) {
   const buyer = get('SELECT id, role, agent_matchmaker_id, invited_by FROM users WHERE id=?', [order.user_id])
@@ -109,8 +125,7 @@ function settleForOrder(order) {
     if (amount <= 0) return
     const dup = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, parent, 'subagent_pay'])
     if (dup) return
-    run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
-      [uid('cm_'), parent, order.user_id, order.id, amount, rate, 'subagent_pay', now()])
+    insertCommission({ agentId: parent, fromUserId: order.user_id, orderId: order.id, amount, rate, kind: 'subagent_pay' })
     return
   }
   // 相亲者的会员/单次查看付费 -> 归属红娘拿佣金，归属红娘的上级再拿二级分销佣金
@@ -122,8 +137,7 @@ function settleForOrder(order) {
   const amt1 = Math.round(order.amount_cents * rate1)
   const dup1 = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, agentId, 'seeker_pay'])
   if (!dup1 && amt1 > 0) {
-    run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
-      [uid('cm_'), agentId, order.user_id, order.id, amt1, rate1, 'seeker_pay', now()])
+    insertCommission({ agentId, fromUserId: order.user_id, orderId: order.id, amount: amt1, rate: rate1, kind: 'seeker_pay' })
   }
   if (agent.invited_by && agent.invited_by !== agentId) {
     const up = get('SELECT id, role FROM users WHERE id=?', [agent.invited_by])
@@ -132,8 +146,7 @@ function settleForOrder(order) {
       const amt2 = Math.round(order.amount_cents * rate2)
       const dup2 = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, up.id, 'subagent_pay'])
       if (!dup2 && amt2 > 0) {
-        run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
-          [uid('cm_'), up.id, order.user_id, order.id, amt2, rate2, 'subagent_pay', now()])
+        insertCommission({ agentId: up.id, fromUserId: order.user_id, orderId: order.id, amount: amt2, rate: rate2, kind: 'subagent_pay' })
       }
     }
   }
@@ -143,7 +156,7 @@ function myDistribution(agentId) {
   const u = get('SELECT invite_code, invited_by FROM users WHERE id=?', [agentId])
   const seekers = get("SELECT COUNT(*) AS n FROM users WHERE agent_matchmaker_id=? AND role='seeker'", [agentId]).n
   const subagents = get("SELECT COUNT(*) AS n FROM users WHERE invited_by=? AND role='matchmaker'", [agentId]).n
-  const totalCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM commissions WHERE agent_id=? AND status='settled'", [agentId]).n
+  const totalCents = get("SELECT COALESCE(SUM(net_cents),0) AS n FROM commissions WHERE agent_id=? AND status='settled'", [agentId]).n
   const orders = all('SELECT * FROM commissions WHERE agent_id=? ORDER BY created_at DESC LIMIT 50', [agentId])
   return Object.assign({
     invite_code: u ? u.invite_code : '',

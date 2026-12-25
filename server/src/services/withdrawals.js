@@ -5,6 +5,7 @@ const { now, uid, clamp } = require('../utils/helpers')
 const settings = require('./settings')
 const notifications = require('./notifications')
 const riskLog = require('./risk-log')
+const fees = require('./fees')
 
 const CHANNELS = ['wechat', 'alipay', 'bank']
 const CHANNEL_LABELS = { wechat: '微信', alipay: '支付宝', bank: '银行卡' }
@@ -17,7 +18,7 @@ function maskAccount(s) {
 }
 
 function balanceOf(agentId) {
-  const earned = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM commissions WHERE agent_id=? AND status='settled'", [agentId]).n
+  const earned = get("SELECT COALESCE(SUM(net_cents),0) AS n FROM commissions WHERE agent_id=? AND status='settled'", [agentId]).n
   const pending = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM withdrawals WHERE agent_id=? AND status IN ('pending','approved')", [agentId]).n
   const paid = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM withdrawals WHERE agent_id=? AND status='paid'", [agentId]).n
   return {
@@ -25,7 +26,9 @@ function balanceOf(agentId) {
     pending_cents: pending,
     paid_cents: paid,
     available_cents: Math.max(0, earned - pending - paid),
-    min_cents: settings.num('withdraw_min_cents', 10000)
+    min_cents: settings.num('withdraw_min_cents', 10000),
+    fee_rate: fees.withdrawFeeRate(),
+    fee_fixed_cents: fees.withdrawFeeFixed()
   }
 }
 
@@ -64,12 +67,16 @@ function apply(agentId, { amount_cents, channel, account, real_name } = {}) {
   const name = String(real_name || '').trim().slice(0, 30)
   if (!acc || !name) throw Object.assign(new Error('请填写收款账号与真实姓名'), { status: 400 })
   const id = uid('wd_'), ts = now()
+  const fee = fees.calcWithdrawFee(amount)
+  const actual = amount - fee
   tx(() => {
     const b = balanceOf(agentId)
     if (amount > b.available_cents) throw Object.assign(new Error('可提现余额不足'), { status: 400 })
-    run(`INSERT INTO withdrawals(id,agent_id,amount_cents,channel,account,real_name,status,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?)`, [id, agentId, amount, ch, acc, name, 'pending', ts, ts])
+    run(`INSERT INTO withdrawals(id,agent_id,amount_cents,fee_cents,actual_cents,channel,account,real_name,status,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [id, agentId, amount, fee, actual, ch, acc, name, 'pending', ts, ts])
+    fees.ledger({ userId: agentId, kind: 'withdraw_fee', refId: id, amount: fee, unit: 'cent', rate: fees.withdrawFeeRate(), note: '提现手续费' })
   })
+  if (fee > 0) riskLog.log(agentId, 'withdraw_fee', '提现 ' + id + ' 申请 ' + amount + ' 分，手续费 ' + fee + ' 分，实到 ' + actual + ' 分')
   return decorate(get('SELECT * FROM withdrawals WHERE id=?', [id]))
 }
 
@@ -105,7 +112,7 @@ function pay(id, { trade_no } = {}, reviewerId) {
     riskLog.log(row.agent_id, 'withdraw_pay', '提现 ' + id + ' 标记已打款 ' + row.amount_cents + ' 分')
     notifications.push(row.agent_id, {
       type: 'withdrawal_paid', title: '提现已打款',
-      body: '提现 ¥' + (row.amount_cents / 100).toFixed(2) + ' 已完成打款',
+      body: '提现 ¥' + (row.amount_cents / 100).toFixed(2) + ' 已完成打款，手续费 ¥' + ((row.fee_cents || 0) / 100).toFixed(2) + '，实到 ¥' + ((row.actual_cents || row.amount_cents) / 100).toFixed(2),
       link: '/distribution', ref_id: id
     })
   }
