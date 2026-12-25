@@ -8,9 +8,9 @@
 |---|---|---|---|
 | `/login` | Login.vue | 独立 | 手机号注册/登录；注册时 `BottomSelect` 选择归属红娘 |
 | `/discover` | Discover.vue | 主 | 附近的人（未解锁仅摘要）、相遇轨迹 tab |
-| `/profile/:id` | ProfileView.vue | 主 | 未解锁显示摘要 + dock「消耗 X 权益值查看」（不足引导充值）；解锁后显示白名单完整资料 + dock「表达中意」；绝不展示联系信息 |
+| `/profile/:id` | ProfileView.vue | 主 | 未解锁显示摘要 + dock「消耗 X 权益值查看」（不足引导充值）；解锁后显示白名单完整资料 + dock「表达中意」；对方设了赠礼门槛时 dock 另有「赠礼约见」底部弹层选档；绝不展示联系信息 |
 | `/me/profile` | ProfileEdit.vue | 我的 | 结构化资料编辑、认证材料提交、勋章、本地审核日志、位置隐私 |
-| `/arrangements` | Arrangements.vue | 主 | 我的中意、面约见、已解锁资料 |
+| `/arrangements` | Arrangements.vue | 主 | 我的中意、面约见、赠礼约见（三档门槛设置、收到的约见同意/拒绝退还、我发出的约见）、已解锁资料 |
 | `/feed` | Feed.vue | 主 | 圈层广场（本地审核拦截联系方式与敏感词） |
 | `/me` | Me.vue | 我的 | 个人中心（账户资料与婚恋资料分开、角色与归属红娘、红娘/分销/后台入口） |
 | `/me/account` | AccountProfile.vue | 我的 | 账户昵称/头像（users 层） |

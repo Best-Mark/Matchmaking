@@ -24,6 +24,7 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；编辑走本地一致性审核 |
+| GET/PUT | /gift-tiers | 我的约见赠礼门槛（最多三档 `{name,credits}`，名称走本地内容审核） |
 | GET | /:id | 他人资料：**未解锁仅摘要 `brief` + `locked:true`**；解锁/会员后白名单完整资料，永不含联系信息 |
 | POST | /location | 上报经纬度（虚拟定位风控） |
 | POST | /verifications | 提交认证材料（本地审核优先，通过即授勋章） |
@@ -47,6 +48,11 @@
 | GET | /interests | 我的中意单 |
 | POST | /interests/:id/decline | 婉拒中意 |
 | GET | /arrangements | 我的面约见 |
+| POST | /direct-dates | 发起直接赠礼约见（`to_user`,`tier_index`,`note`，按被约方档位预扣权益值） |
+| GET | /direct-dates | 我的赠礼约见（`box=incoming/outgoing`，含我的 `tiers`） |
+| POST | /direct-dates/:id/respond | 被约方同意/拒绝（`decision=accepted/declined`，拒绝自动退还赠礼） |
+| POST | /direct-dates/:id/schedule | 已同意约见双方调整时间地点 |
+| GET | /direct-dates/:id/peer-profile | 仅被约方查看约方完整资料（不扣权益值，无联系信息） |
 
 ## 红娘工作台 `/api/match`
 | 方法 | 路径 | 权限 | 说明 |

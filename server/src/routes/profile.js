@@ -22,6 +22,9 @@ router.post('/location', authRequired, asyncHandler(async (req, res) =>
 router.post('/verifications', authRequired, asyncHandler(async (req, res) =>
   res.status(201).json(await profile.submitVerification(req.user.id, req.body || {}))))
 router.get('/verifications/mine', authRequired, (req, res) => res.json({ items: profile.myVerifications(req.user.id) }))
+router.get('/gift-tiers', authRequired, (req, res) => res.json({ items: profile.getGiftTiers(req.user.id) }))
+router.put('/gift-tiers', authRequired, (req, res) =>
+  res.json({ items: profile.setGiftTiers(req.user.id, (req.body || {}).tiers) }))
 router.get('/visits', authRequired, (req, res) => res.json(profile.myVisits(req.user.id, vipLevel(req.user) >= 1)))
 router.get('/unlocks', authRequired, (req, res) => res.json({ items: access.myUnlocks(req.user.id) }))
 router.post('/block/:id', authRequired, (req, res) => res.json(profile.blockUser(req.user.id, req.params.id)))

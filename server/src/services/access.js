@@ -2,13 +2,15 @@
 // 付费查看资料（永不含联系信息）+ 中意 + 单/双红娘组织面约见
 const { get, all, run, tx } = require('../db')
 const { now, uid } = require('../utils/helpers')
-const { publicProfile } = require('./profile')
+const { publicProfile, getGiftTiers } = require('./profile')
 const credits = require('./credits')
 
 function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
   if (viewer.id === targetId) return true
   if (viewer.role === 'matchmaker' || viewer.is_admin) return true
+  // 被约方为决定是否同意赠礼约见，可免费查看约方完整资料
+  if (get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND status IN ('pending','accepted')", [targetId, viewer.id])) return true
   // 订阅用户同样按次消耗权益值查看资料，订阅赠送权益值但不免除查看消耗
   return !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [viewer.id, targetId])
 }
@@ -30,11 +32,11 @@ function viewProfile(viewer, targetId) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [targetId])
   if (!target || target.status !== 'active') throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (!canViewFullInfo(viewer, targetId)) {
-    return { locked: true, brief: briefProfile(targetId, viewer.id), view_cost: credits.viewCost(), tip: '消耗权益值后可查看完整资料（不含联系方式）' }
+    return { locked: true, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId), view_cost: credits.viewCost(), tip: '消耗权益值后可查看完整资料（不含联系方式）' }
   }
   const full = publicProfile(targetId, viewer.id)
   if (full) full.locked = false
-  return { locked: false, profile: full, brief: briefProfile(targetId, viewer.id) }
+  return { locked: false, profile: full, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId) }
 }
 
 // 消耗权益值解锁查看一位相亲者资料（不含联系信息）；已解锁幂等不重复扣

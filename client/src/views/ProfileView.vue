@@ -58,11 +58,20 @@
           <button v-if="data.locked" class="btn" :disabled="busy" @click="creditBalance < viewCost ? goCredits() : unlock()">
             {{ busy ? '处理中…' : (creditBalance < viewCost ? '权益值不足 · 去充值' : '消耗 ' + viewCost + ' 权益值查看') }}
           </button>
-          <template v-else>
-            <button class="btn" :disabled="busy" @click="interest">表达中意</button>
-          </template>
+          <button v-else class="btn" :disabled="busy" @click="interest">表达中意</button>
+          <button v-if="giftTiers.length" class="btn btn-ghost" :disabled="busy" @click="giftOpen = true">赠礼约见</button>
         </div>
       </div>
+      <template v-if="giftOpen">
+        <div class="mask" @click="giftOpen = false"></div>
+        <div class="sheet">
+          <div class="row-between" style="margin-bottom:10px"><strong>赠礼约见</strong><button class="btn btn-ghost btn-sm" @click="giftOpen = false">关闭</button></div>
+          <div class="muted" style="margin-bottom:10px">选择一档赠礼发起约见；对方拒绝将自动退还赠礼。</div>
+          <div class="field"><label>赠礼档位</label><BottomSelect v-model="tierIndex" :options="giftOptions" /></div>
+          <div class="field"><label>约见留言（选填）</label><input v-model.trim="giftNote" placeholder="想对 TA 说的话" /></div>
+          <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="sendGiftDate">{{ busy ? '提交中…' : '赠送并提交约见' }}</button>
+        </div>
+      </template>
     </template>
   </div>
 </template>
@@ -70,9 +79,13 @@
 import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
+import BottomSelect from '../components/BottomSelect.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
 const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0)
+const giftOpen = ref(false), tierIndex = ref(0), giftNote = ref('')
 const p = computed(() => data.value && !data.value.locked ? data.value.profile : null)
+const giftTiers = computed(() => (data.value && data.value.gift_tiers) || [])
+const giftOptions = computed(() => giftTiers.value.map((t, i) => ({ value: i, label: t.name + ' · ' + t.credits + ' 权益值' })))
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
 async function load() {
   loading.value = true
@@ -105,6 +118,19 @@ async function interest() {
     toast('已表达中意，将交由双方红娘组织面约见')
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
+}
+async function sendGiftDate() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await api.post('/access/direct-dates', { to_user: route.params.id, tier_index: tierIndex.value, note: giftNote.value })
+    toast('赠礼约见已发送，等待对方回应（拒绝将自动退还赠礼）')
+    giftOpen.value = false; giftNote.value = ''
+    await load()
+  } catch (e) {
+    toast(e.message)
+    if (e.code === 'CREDIT_NOT_ENOUGH') { giftOpen.value = false; goCredits() }
+  } finally { busy.value = false }
 }
 onMounted(load)
 </script>

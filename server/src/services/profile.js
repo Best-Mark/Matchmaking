@@ -6,6 +6,42 @@ const settings = require('./settings')
 const localAudit = require('./local-audit')
 const { withProvider } = require('../utils/http')
 
+const MAX_GIFT_TIERS = 3
+
+// 被约方自定约见赠礼门槛：最多三档，每档为 {name, credits}
+function sanitizeGiftTiers(raw, userId = '') {
+  if (raw === undefined || raw === null) return []
+  if (!Array.isArray(raw)) throw Object.assign(new Error('赠礼门槛格式无效'), { status: 400 })
+  if (raw.length > MAX_GIFT_TIERS) throw Object.assign(new Error('约见赠礼门槛最多三档'), { status: 400 })
+  return raw.map(t => {
+    const name = String(t && t.name || '').trim().slice(0, 30)
+    const credits = Math.round(Number(t && t.credits))
+    if (!name) throw Object.assign(new Error('请填写每档赠礼名称'), { status: 400 })
+    if (!Number.isInteger(credits) || credits <= 0 || credits > 100000) {
+      throw Object.assign(new Error('赠礼权益值须为正整数'), { status: 400 })
+    }
+    const reasons = localAudit.checkText(name)
+    if (reasons.length) {
+      localAudit.logAudit(userId, 'gift_tier', '', 'rejected', reasons)
+      throw Object.assign(new Error(reasons[0]), { status: 400 })
+    }
+    return { name, credits }
+  })
+}
+
+function getGiftTiers(userId) {
+  const p = getProfile(userId)
+  const tiers = jsonParse(p.gift_tiers, [])
+  return Array.isArray(tiers) ? tiers.slice(0, MAX_GIFT_TIERS) : []
+}
+
+function setGiftTiers(userId, raw) {
+  ensureProfile(userId)
+  const tiers = sanitizeGiftTiers(raw, userId)
+  run('UPDATE profiles SET gift_tiers=?, updated_at=? WHERE user_id=?', [JSON.stringify(tiers), now(), userId])
+  return tiers
+}
+
 const BADGE_LABELS = {
   realname: '实名认证', education: '学历认证', occupation: '职业认证',
   house: '有房认证', car: '有车认证', asset: '资产认证', svip: '红娘会员'
@@ -49,7 +85,7 @@ function publicProfile(userId, viewerId) {
     family_bg: p.family_bg, future_plan: p.future_plan,
     tags: jsonParse(p.tags, []), photos: jsonParse(p.photos, []),
     visible_nearby: p.visible_nearby, invisible: p.invisible,
-    completeness: p.completeness, created_at: u.created_at, isOwner
+    completeness: p.completeness, gift_tiers: getGiftTiers(userId), created_at: u.created_at, isOwner
   }
 }
 
@@ -207,7 +243,8 @@ function inPrivacyZone(profile, lat, lng) {
 }
 
 module.exports = {
-  BADGE_LABELS, VERIFY_TYPES, calcCompleteness, getProfile, publicProfile, matchmakerList, updateProfile,
+  BADGE_LABELS, VERIFY_TYPES, MAX_GIFT_TIERS, sanitizeGiftTiers, getGiftTiers, setGiftTiers,
+  calcCompleteness, getProfile, publicProfile, matchmakerList, updateProfile,
   submitVerification, myVerifications, reviewVerification, recordVisit, myVisits,
   blockUser, unblockUser, myBlocks, isBlockedEither, inPrivacyZone, fuzzyDistance
 }

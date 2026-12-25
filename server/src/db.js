@@ -352,6 +352,24 @@ function migrate() {
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_credit_logs_user ON credit_logs(user_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS direct_dates (
+    id TEXT PRIMARY KEY,
+    from_user TEXT NOT NULL,
+    to_user TEXT NOT NULL,
+    tier_index INTEGER NOT NULL DEFAULT 0,
+    gift_name TEXT NOT NULL DEFAULT '',
+    gift_credits INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    meeting_at TEXT NOT NULL DEFAULT '',
+    meeting_place TEXT NOT NULL DEFAULT '',
+    feedback TEXT NOT NULL DEFAULT '',
+    refunded INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    responded_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_direct_dates_users ON direct_dates(from_user, to_user, status);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -368,6 +386,7 @@ function migrate() {
   addColumnIfMissing('profiles', 'invisible', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('profiles', 'privacy_zones', "TEXT NOT NULL DEFAULT '[]'")
   addColumnIfMissing('profiles', 'completeness', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('profiles', 'gift_tiers', "TEXT NOT NULL DEFAULT '[]'")
   addColumnIfMissing('matchmaker_intros', 'a_yes', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('matchmaker_intros', 'b_yes', "INTEGER NOT NULL DEFAULT 0")
   // 老库角色自愈：user->seeker，admin->matchmaker+is_admin=1

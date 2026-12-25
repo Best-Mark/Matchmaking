@@ -169,6 +169,56 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(ar.data.status, 'confirmed')
       assert.strictEqual(ar.data.two_matchmakers, false)
     })
+    await test('直接赠礼约见：最多三档门槛 + 被约方看约方资料 + 同意/拒绝自动退还', async () => {
+      const tooMany = await call('PUT', '/profile/gift-tiers', { tiers: [
+        { name: 'a', credits: 10 }, { name: 'b', credits: 20 }, { name: 'c', credits: 30 }, { name: 'd', credits: 40 }
+      ] }, tb)
+      assert.strictEqual(tooMany.status, 400)
+      const badTier = await call('PUT', '/profile/gift-tiers', { tiers: [{ name: '加微信 13800002222', credits: 10 }] }, tb)
+      assert.strictEqual(badTier.status, 400)
+      const tiers = [
+        { name: '一杯咖啡', credits: 10 }, { name: '一顿晚餐', credits: 30 }, { name: '专场约见', credits: 60 }
+      ]
+      assert.strictEqual((await call('PUT', '/profile/gift-tiers', { tiers }, tb)).status, 200)
+      const aBefore = (await call('GET', '/membership/credits', undefined, ta)).data.balance
+      const d = await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 1, note: '周末有空吗' }, ta)
+      assert.strictEqual(d.status, 201)
+      assert.strictEqual(d.data.gift_credits, 30)
+      assert.strictEqual(d.data.status, 'pending')
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 30)
+      assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, ta)).status, 409)
+      // 被约方可免费查看约方完整资料（不含联系信息）
+      const pp = await call('GET', '/access/direct-dates/' + d.data.id + '/peer-profile', undefined, tb)
+      assert.strictEqual(pp.status, 200)
+      assert.strictEqual(pp.data.profile.occupation, '教师')
+      assertNoContact(pp.data, '约方资料')
+      const vp = await call('GET', '/profile/' + ua, undefined, tb)
+      assert.strictEqual(vp.data.locked, false)
+      assertNoContact(vp.data, '被约方查看约方资料')
+      const box = await call('GET', '/access/direct-dates?box=incoming', undefined, tb)
+      assert.strictEqual(box.data.items.length, 1)
+      assert.strictEqual(box.data.tiers.length, 3)
+      // 拒绝自动退还约见赠礼，重复回应不重复退
+      const dec = await call('POST', '/access/direct-dates/' + d.data.id + '/respond', { decision: 'declined' }, tb)
+      assert.strictEqual(dec.data.status, 'declined')
+      assert.strictEqual(dec.data.refunded, 1)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore)
+      assert((await call('GET', '/membership/credits', undefined, ta)).data.items.some(l => l.delta === 30 && l.reason.includes('退还')))
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + d.data.id + '/respond', { decision: 'accepted' }, tb)).status, 409)
+      // 再次发起并由被约方同意（赠礼不退还）
+      const d2 = await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, ta)
+      assert.strictEqual(d2.status, 201)
+      const acc = await call('POST', '/access/direct-dates/' + d2.data.id + '/respond',
+        { decision: 'accepted', meeting_at: '2026-12-30 15:00', meeting_place: '成都太古里' }, tb)
+      assert.strictEqual(acc.data.status, 'accepted')
+      assert.strictEqual(acc.data.refunded, 0)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 10)
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/schedule',
+        { meeting_at: '2026-12-31 15:00', meeting_place: '春熙路' }, ta)).data.meeting_place, '春熙路')
+      // 未设置门槛不可被直接约见
+      assert.strictEqual((await call('PUT', '/profile/gift-tiers', { tiers: [] }, tb)).status, 200)
+      assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, tc)).status, 400)
+    })
     await test('邀请相亲者名单 + 注册/资料/实名/付费/中意/面约进度跟踪', async () => {
       const r = await call('GET', '/match/workbench/invitees', undefined, tm1)
       assert.strictEqual(r.status, 200)

@@ -7,7 +7,7 @@
 | 表 | 关键字段 | 说明 |
 |---|---|---|
 | `users` | id, phone, password_hash, wx_openid, wx_unionid, wx_nickname, wx_avatar, role, is_admin, agent_matchmaker_id, status, nickname, avatar, vip_level, vip_expires_at, points, credit_balance, invite_code, invited_by, created_at | 业务角色 `seeker`/`matchmaker`；`is_admin` 为运维权限；`agent_matchmaker_id` 为相亲者归属红娘（首次绑定不可覆盖）；`invited_by` 为邀请/分销上级；`credit_balance` 为权益值余额 |
-| `profiles` | user_id, gender, birth_year, height, weight, city, district, lat, lng, education, occupation, occupation_type, income, marital, house, car, about, marriage_view, family_bg, future_plan, badges, tags, photos, visible_nearby, privacy_zones, invisible, completeness | 婚恋资料与 LBS 隐私设置，与账户资料互不混用；公开读走上白名单 |
+| `profiles` | user_id, gender, birth_year, height, weight, city, district, lat, lng, education, occupation, occupation_type, income, marital, house, car, about, marriage_view, family_bg, future_plan, badges, tags, photos, visible_nearby, privacy_zones, invisible, completeness, gift_tiers | 婚恋资料与 LBS 隐私设置，与账户资料互不混用；公开读走白名单；`gift_tiers` 为自定约见赠礼门槛（最多三档） |
 
 ## 认证与本地审核
 
@@ -31,6 +31,7 @@
 | `view_unlocks` | (id, user_id, target_user_id, order_id, created_at) 单次付费查看授权，幂等唯一 |
 | `interests` | (id, from_user, to_user, note, status, matchmaker_a, matchmaker_b) 中意单，自动记录双方归属红娘 |
 | `date_arrangements` | (id, interest_id, matchmaker_a, matchmaker_b, ma_status, mb_status, status, meeting_at, meeting_place, feedback) 单/双红娘面约见；双红娘时 `ma_status`/`mb_status` 均确认后生效 |
+| `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at) 相亲者直接赠礼约见；拒绝时事务内自动退还权益值并置 `refunded=1` |
 
 ## 红娘分销与 CDK
 

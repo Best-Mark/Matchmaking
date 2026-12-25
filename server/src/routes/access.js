@@ -2,6 +2,7 @@
 const express = require('express')
 const router = express.Router()
 const access = require('../services/access')
+const directDates = require('../services/direct-dates')
 const { authRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 
@@ -21,5 +22,17 @@ router.post('/interests/:id/decline', authRequired, (req, res) => {
 })
 // 我的面约见
 router.get('/arrangements', authRequired, (req, res) => res.json({ items: access.myArrangements(req.user.id) }))
+
+// 相亲者直接赠礼约见（最多三档门槛，拒绝自动退还赠礼）
+router.post('/direct-dates', authRequired, asyncHandler((req, res) =>
+  res.status(201).json(directDates.create(req.user, req.body || {}))))
+router.get('/direct-dates', authRequired, (req, res) =>
+  res.json(directDates.list(req.user.id, req.query)))
+router.post('/direct-dates/:id/respond', authRequired, asyncHandler((req, res) =>
+  res.json(directDates.respond(req.user.id, req.params.id, req.body || {}))))
+router.post('/direct-dates/:id/schedule', authRequired, asyncHandler((req, res) =>
+  res.json(directDates.schedule(req.user.id, req.params.id, req.body || {}))))
+router.get('/direct-dates/:id/peer-profile', authRequired, (req, res) =>
+  res.json(directDates.peerProfile(req.user.id, req.params.id)))
 
 module.exports = router
