@@ -4,6 +4,7 @@ const { get, all, run, tx } = require('../db')
 const { now, uid } = require('../utils/helpers')
 const { publicProfile, getGiftTiers } = require('./profile')
 const credits = require('./credits')
+const notifications = require('./notifications')
 
 function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
@@ -94,9 +95,15 @@ function expressInterest(fromUser, { to_user, note }) {
         [id, fromUser.id, to_user, 'pending', String(note || '').slice(0, 300), ts, ts])
     }
   })
-  return Object.assign(get('SELECT * FROM interests WHERE id=?', [id]), {
+  const result = Object.assign(get('SELECT * FROM interests WHERE id=?', [id]), {
     matchmaker_a: agentOf(fromUser.id), matchmaker_b: agentOf(to_user)
   })
+  notifications.pushMany([to_user, result.matchmaker_a, result.matchmaker_b], {
+    type: 'interest_received', title: '收到中意',
+    body: '有相亲者表达了中意，可由归属红娘组织面约见',
+    link: '/arrangements', ref_id: id
+  })
+  return result
 }
 
 function myInterests(userId) {
@@ -158,6 +165,13 @@ function confirmArrangement(matchmakerId, id, decision = 'confirmed') {
   run('UPDATE date_arrangements SET ma_status=?, mb_status=?, status=?, updated_at=? WHERE id=?',
     [maStatus, mbStatus, status, now(), id])
   if (status === 'cancelled') run("UPDATE interests SET status='declined', updated_at=? WHERE id=?", [now(), a.interest_id])
+  if (status === 'confirmed' && a.status !== 'confirmed') {
+    notifications.pushMany([a.user_a, a.user_b, a.matchmaker_a, a.matchmaker_b], {
+      type: 'arrangement_confirmed', title: '红娘面约见已确认',
+      body: '双方归属红娘已确认，等待排定时间地点',
+      link: '/arrangements', ref_id: id
+    })
+  }
   return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
 }
 
@@ -168,6 +182,11 @@ function scheduleArrangement(matchmakerId, id, { meeting_at, meeting_place }) {
   if (a.status !== 'confirmed' && a.status !== 'scheduled') throw Object.assign(new Error('需双方红娘确认后再排定时间地点'), { status: 409 })
   run("UPDATE date_arrangements SET status='scheduled', meeting_at=?, meeting_place=?, updated_at=? WHERE id=?",
     [String(meeting_at || '').slice(0, 60), String(meeting_place || '').slice(0, 200), now(), id])
+  notifications.pushMany([a.user_a, a.user_b], {
+    type: 'arrangement_scheduled', title: '红娘面约见已排期',
+    body: [meeting_at, meeting_place].filter(Boolean).join(' · ') || '红娘已排定面约见时间地点',
+    link: '/arrangements', ref_id: id
+  })
   return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
 }
 

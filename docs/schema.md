@@ -16,7 +16,7 @@
 | `verifications` | type(realname/education/occupation/asset/house/car)、status(pending/approved/rejected)、`id_no_mask`（明文不落库）、material_url、provider、review_note、reviewer_id |
 | `badges` | 本地审核或人工复核通过后授予的勋章（user_id, type） |
 | `local_audit_logs` | 本地审核全量日志（目标类型/ID、动作、原因列表、详情） |
-| `risk_logs` | 虚拟定位等风控拦截记录 |
+| `risk_logs` | 虚拟定位、赠礼约见预扣/退款、提现审核/打款、账目自检异常等风控与资金留痕（只读，绝不自动改账） |
 
 ## LBS
 
@@ -31,7 +31,7 @@
 | `view_unlocks` | (id, user_id, target_user_id, order_id, created_at) 单次付费查看授权，幂等唯一 |
 | `interests` | (id, from_user, to_user, note, status, matchmaker_a, matchmaker_b) 中意单，自动记录双方归属红娘 |
 | `date_arrangements` | (id, interest_id, matchmaker_a, matchmaker_b, ma_status, mb_status, status, meeting_at, meeting_place, feedback) 单/双红娘面约见；双红娘时 `ma_status`/`mb_status` 均确认后生效 |
-| `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at) 相亲者直接赠礼约见；拒绝时事务内自动退还权益值并置 `refunded=1` |
+| `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at) 相亲者直接赠礼约见；拒绝或超时（`direct_date_timeout_hours`，默认 48h）事务内自动退还权益值并置 `refunded=1` |
 
 ## 红娘分销与 CDK
 
@@ -41,7 +41,8 @@
 | `commissions` | agent_id, from_user_id, order_id, amount_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`), status, 按 `(order_id,agent_id,kind)` 幂等 |
 | `withdrawals` | agent_id, amount_cents, channel(wechat/alipay/bank), account, real_name, status(pending/approved/rejected/paid), trade_no, review_note, reviewer_id, paid_at；pending/approved 预占可提现余额，驳回自动释放 |
 | `orders` | user_id, amount_cents, plan_code, status(pending/paid), `order_type`(`membership`/`credit_recharge`/`view_unlock`/`matchmaker`), `target_id`, `agent_id`, `credit_amount`, trade_no |
-| `credit_logs` | (user_id, delta, balance_after, reason, ref_id, created_at) 权益值充入、订阅赠送、查看扣减全量流水 |
+| `credit_logs` | (user_id, delta, balance_after, reason, ref_id, created_at) 权益值充入、订阅赠送、查看扣减、赠礼预扣与退还全量流水 |
+| `notifications` | (id, user_id, type, title, body, link, ref_id, read_at, created_at) 全局通知中心，按 `(user_id,type,ref_id)` 幂等去重 |
 
 ## 社区与运营
 

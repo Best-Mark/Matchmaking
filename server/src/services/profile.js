@@ -4,6 +4,7 @@ const { now, uid, jsonParse, safeArray, clamp, fuzzyDistance, distanceKm } = req
 const { ensureProfile } = require('./users')
 const settings = require('./settings')
 const localAudit = require('./local-audit')
+const notifications = require('./notifications')
 const { withProvider } = require('../utils/http')
 
 const MAX_GIFT_TIERS = 3
@@ -197,6 +198,11 @@ function reviewVerification(reviewerId, id, { decision, note }) {
       run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [v.user_id, v.type, now()])
       if (v.type === 'occupation') run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [v.user_id, 'name_enterprise', now()])
     }
+  })
+  notifications.push(v.user_id, {
+    type: 'verification_reviewed', title: decision === 'approved' ? '认证已通过' : '认证未通过',
+    body: (VERIFY_TYPES[v.type] || v.type) + (note ? ('；审核备注：' + String(note).slice(0, 100)) : ''),
+    link: '/me/profile', ref_id: id
   })
   return get('SELECT * FROM verifications WHERE id=?', [id])
 }

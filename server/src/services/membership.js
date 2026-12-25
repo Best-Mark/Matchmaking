@@ -105,6 +105,11 @@ function activateOrder(orderId, trade_no = '') {
   })
   // 佣金结算在主事务外，异常不拖垮支付主流程
   try { commissions.settleForOrder(get('SELECT * FROM orders WHERE id=?', [orderId])) } catch (e) { console.error('[commission error]', e.message) }
+  require('./notifications').push(o.user_id, {
+    type: 'order_activated', title: '订单已生效',
+    body: o.plan_name + (o.order_type === 'credit_recharge' ? ('，已到账 ' + o.credit_amount + ' 权益值') : ''),
+    link: o.order_type === 'credit_recharge' ? '/me/credits' : '/me/membership', ref_id: o.id
+  })
   return get('SELECT * FROM orders WHERE id=?', [orderId])
 }
 

@@ -13,6 +13,7 @@
     <div class="card">
       <router-link class="row-between" to="/me/profile" style="padding:10px 0;color:inherit"><span>编辑婚恋资料</span><span class="muted">›</span></router-link>
       <router-link class="row-between" to="/me/account" style="padding:10px 0;color:inherit"><span>账户资料（昵称/头像）</span><span class="muted">›</span></router-link>
+      <router-link class="row-between" to="/notifications" style="padding:10px 0;color:inherit"><span>通知中心</span><span class="muted">{{ unread > 0 ? unread + ' 条未读 ›' : '›' }}</span></router-link>
       <router-link class="row-between" to="/arrangements" style="padding:10px 0;color:inherit"><span>中意与面约见</span><span class="muted">›</span></router-link>
       <router-link class="row-between" to="/me/membership" style="padding:10px 0;color:inherit"><span>会员与订单</span><span class="muted">›</span></router-link>
       <router-link v-if="acc.role === 'seeker'" class="row-between" to="/me/credits" style="padding:10px 0;color:inherit"><span>权益值与充值</span><span class="muted">{{ acc.credit_balance || 0 }} ›</span></router-link>
@@ -30,16 +31,20 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { clearToken, saveUser } from '../utils/auth'
+import { unread } from '../utils/notifications'
 const router = useRouter(), toast = inject('toast')
-const acc = ref({})
+const acc = ref({}), signing = ref(false)
 const roleLine = computed(() => {
   const vip = acc.value.vip_level >= 2 ? 'SVIP 会员' : (acc.value.vip_level === 1 ? 'VIP 会员' : '免费会员')
   return (acc.value.is_admin ? '平台运营 · ' : '') + vip
 })
 async function load() { try { acc.value = (await api.get('/auth/me')).user; saveUser(acc.value) } catch (e) { toast(e.message) } }
 async function signin() {
+  if (signing.value) return
+  signing.value = true
   try { const r = await api.post('/auth/signin'); toast(r.done ? '今日已签到' : ('签到成功 +' + r.added + ' 积分')); load() }
   catch (e) { toast(e.message) }
+  finally { signing.value = false }
 }
 function logout() { clearToken(); saveUser(null); router.push('/login') }
 onMounted(load)

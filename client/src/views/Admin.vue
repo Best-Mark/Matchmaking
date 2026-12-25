@@ -29,6 +29,13 @@
         </div>
       </div>
       <div class="card">
+        <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">账目守恒自检</h3><button class="btn btn-sm" :disabled="busy" @click="runSelfCheck">{{ busy ? '检查中…' : '立即自检' }}</button></div>
+        <div class="muted" style="margin-top:6px">只读校验权益值余额与流水、赠礼退款标记；发现异常只记录告警，绝不自动改账。</div>
+        <div v-if="selfCheck" :style="selfCheck.ok ? 'color:#2e7d32;font-weight:500;margin-top:8px' : 'color:var(--t-accent);font-weight:500;margin-top:8px'">
+          {{ selfCheck.ok ? ('账目一致（已核对 ' + selfCheck.users_checked + ' 位用户）') : ('发现 ' + selfCheck.issues.length + ' 项异常，详见风控日志') }}
+        </div>
+      </div>
+      <div class="card">
         <h3 class="title" style="font-size:16px">风控日志</h3>
         <div v-if="!risks.length" class="muted">暂无风控记录</div>
         <div v-for="r in risks" :key="r.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ r.kind }} · {{ r.user_id || '匿名' }} · {{ r.detail }} · {{ r.created_at.slice(0, 19).replace('T', ' ') }}</div>
@@ -119,7 +126,7 @@ const tabs = [
   { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' },
   { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' }
 ]
-const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false)
+const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
 const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([])
 async function load() {
@@ -163,14 +170,20 @@ async function saveField(f) {
   finally { busy.value = false }
 }
 async function toggleSwitch(f) {
+  if (busy.value) return
+  busy.value = true
   const val = f.value === '1' ? '0' : '1'
-  try { await api.put('/admin/config/' + f.key, { value: val }); toast('已' + (val === '1' ? '启用' : '关闭') + ' ' + f.label); load() }
+  try { await api.put('/admin/config/' + f.key, { value: val }); f.value = val; toast('已' + (val === '1' ? '启用' : '关闭') + ' ' + f.label); load() }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function setRole() {
+  if (busy.value) return
   if (!targetId.value) return toast('请填写用户 ID')
+  busy.value = true
   try { await api.post('/admin/users/' + targetId.value + '/role', { role: role.value, is_admin: isAdmin.value ? 1 : 0 }); toast('角色已更新') }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function issueCdk() {
   if (busy.value) return
@@ -180,9 +193,19 @@ async function issueCdk() {
   finally { busy.value = false }
 }
 async function setStatus(status) {
+  if (busy.value) return
   if (!targetId.value) return toast('请填写用户 ID')
+  busy.value = true
   try { await api.post('/admin/users/' + targetId.value + '/status', { status }); toast('状态已更新') }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
+async function runSelfCheck() {
+  if (busy.value) return
+  busy.value = true
+  try { selfCheck.value = await api.get('/admin/audit/self-check'); if (tab.value === 'stats') risks.value = (await api.get('/admin/risk-logs')).items || [] }
+  catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 onMounted(load)
 </script>

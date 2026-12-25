@@ -3,6 +3,8 @@
 const { get, all, run, tx } = require('../db')
 const { now, uid, clamp } = require('../utils/helpers')
 const settings = require('./settings')
+const notifications = require('./notifications')
+const riskLog = require('./risk-log')
 
 const CHANNELS = ['wechat', 'alipay', 'bank']
 const CHANNEL_LABELS = { wechat: '微信', alipay: '支付宝', bank: '银行卡' }
@@ -77,8 +79,16 @@ function review(id, { decision, note } = {}, reviewerId) {
   const row = get('SELECT * FROM withdrawals WHERE id=?', [id])
   if (!row) throw Object.assign(new Error('提现申请不存在'), { status: 404 })
   if (row.status !== 'pending') throw Object.assign(new Error('该申请已处理'), { status: 409 })
-  run('UPDATE withdrawals SET status=?, review_note=?, reviewer_id=?, updated_at=? WHERE id=? AND status=?',
+  const changed = run('UPDATE withdrawals SET status=?, review_note=?, reviewer_id=?, updated_at=? WHERE id=? AND status=?',
     [decision, String(note || '').slice(0, 300), reviewerId, now(), id, 'pending'])
+  if (changed.changes > 0) {
+    riskLog.log(row.agent_id, 'withdraw_review', '提现 ' + id + ' 审核 ' + decision + ' 金额 ' + row.amount_cents + ' 分')
+    notifications.push(row.agent_id, {
+      type: 'withdrawal_reviewed', title: decision === 'approved' ? '提现审核通过' : '提现申请已驳回',
+      body: '金额 ¥' + (row.amount_cents / 100).toFixed(2) + (note ? ('；备注：' + String(note).slice(0, 100)) : ''),
+      link: '/distribution', ref_id: id
+    })
+  }
   return decorate(get('SELECT * FROM withdrawals WHERE id=?', [id]), { mask: false, agent: true })
 }
 
@@ -89,8 +99,16 @@ function pay(id, { trade_no } = {}, reviewerId) {
   if (row.status === 'paid') return decorate(row, { mask: false, agent: true })
   if (row.status !== 'approved') throw Object.assign(new Error('仅待打款申请可标记已打款'), { status: 409 })
   const ts = now()
-  run('UPDATE withdrawals SET status=?, trade_no=?, reviewer_id=?, paid_at=?, updated_at=? WHERE id=? AND status=?',
+  const changed = run('UPDATE withdrawals SET status=?, trade_no=?, reviewer_id=?, paid_at=?, updated_at=? WHERE id=? AND status=?',
     ['paid', String(trade_no || '').slice(0, 100), reviewerId, ts, ts, id, 'approved'])
+  if (changed.changes > 0) {
+    riskLog.log(row.agent_id, 'withdraw_pay', '提现 ' + id + ' 标记已打款 ' + row.amount_cents + ' 分')
+    notifications.push(row.agent_id, {
+      type: 'withdrawal_paid', title: '提现已打款',
+      body: '提现 ¥' + (row.amount_cents / 100).toFixed(2) + ' 已完成打款',
+      link: '/distribution', ref_id: id
+    })
+  }
   return decorate(get('SELECT * FROM withdrawals WHERE id=?', [id]), { mask: false, agent: true })
 }
 

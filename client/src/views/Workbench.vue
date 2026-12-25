@@ -143,22 +143,31 @@ async function createArr(i) {
   finally { busy.value = false }
 }
 async function confirmArr(a, decision) {
+  if (busy.value) return
+  busy.value = true
   try { await api.post('/match/workbench/arrangements/' + a.id + '/confirm', { decision }); toast(decision === 'confirmed' ? '已确认' : '已婉拒'); load() }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function scheduleArr(a) {
+  if (busy.value) return
   const at = prompt('面约时间', a.meeting_at || '本周末 14:00')
   if (at == null) return
   const place = prompt('面约地点', a.meeting_place || '')
   if (place == null) return
+  busy.value = true
   try { await api.post('/match/workbench/arrangements/' + a.id + '/schedule', { meeting_at: at, meeting_place: place }); toast('已排定'); load() }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function finishArr(a) {
+  if (busy.value) return
   const fb = prompt('面约反馈', a.feedback_a || '')
   if (fb == null) return
+  busy.value = true
   try { await api.post('/match/workbench/arrangements/' + a.id + '/finish', { feedback: fb }); toast('已记录反馈'); load() }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function review(v, decision) {
   if (busy.value) return
@@ -168,14 +177,20 @@ async function review(v, decision) {
   finally { busy.value = false }
 }
 async function setStage(id, st) {
+  if (busy.value) return
+  busy.value = true
   try { await api.put('/match/workbench/crm/' + id, { stage: st }); toast('已更新'); load() }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function editTags(c) {
+  if (busy.value) return
   const val = prompt('内部标签（逗号分隔，仅红娘可见）', (c.internal_tags || []).join(','))
   if (val == null) return
-  try { await api.put('/match/workbench/crm/' + c.user_id, { internal_tags: val.split(/[,，]/).map(s => s.trim()).filter(Boolean) }); load() }
+  busy.value = true
+  try { await api.put('/match/workbench/crm/' + c.user_id, { internal_tags: val.split(/[,，]/).map(s => s.trim()).filter(Boolean) }); toast('已更新'); load() }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function issue() {
   if (busy.value) return

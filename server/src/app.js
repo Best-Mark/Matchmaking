@@ -46,6 +46,7 @@ app.use('/api/match', require('./routes/match'))
 app.use('/api/membership', require('./routes/membership'))
 app.use('/api/feed', require('./routes/feed'))
 app.use('/api/admin', require('./routes/admin'))
+app.use('/api/notifications', require('./routes/notifications'))
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }))
 
 // 产出静态构建由服务端 serve，SEO og:url 动态域名
@@ -67,6 +68,17 @@ app.use((err, req, res, next) => {
 })
 
 if (require.main === module || process.env.START_SERVER === '1') {
+  const directDates = require('./services/direct-dates')
+  // 启动自愈：扫描超时未回应的赠礼约见并原路退还；定时兜底防止进程长跑遗漏
+  const expireJob = () => {
+    try {
+      const n = directDates.expirePending()
+      if (n > 0) console.log('[matchmaking] expired direct dates:', n)
+    } catch (e) { console.error('[matchmaking] expirePending failed:', e.message) }
+  }
+  expireJob()
+  const timer = setInterval(expireJob, 5 * 60 * 1000)
+  if (typeof timer.unref === 'function') timer.unref()
   app.listen(config.PORT, '0.0.0.0', () => {
     console.log('[matchmaking] listening on http://localhost:' + config.PORT + ' DATA_DIR=' + config.DATA_DIR)
   })

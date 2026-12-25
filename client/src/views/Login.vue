@@ -48,7 +48,7 @@ async function submit() {
   finally { busy.value = false }
 }
 onMounted(async () => {
-  try { matchmakers.value = (await api.get('/auth/matchmakers')).items || [] } catch (e) {}
+  try { matchmakers.value = (await api.get('/auth/matchmakers')).items || [] } catch (e) { /* 读操作失败沿用空列表 */ }
   if (route.query.invite) { mode.value = 'register'; agent_code.value = String(route.query.invite) }
 })
 </script>

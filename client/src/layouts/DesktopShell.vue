@@ -12,6 +12,9 @@
       <header class="pc-top">
         <strong>{{ currentLabel }}</strong>
         <div class="row">
+          <router-link to="/notifications" class="pc-bell" aria-label="通知中心">
+            <span>🔔</span><span v-if="unread > 0" class="pc-bell-badge">{{ unread > 99 ? '99+' : unread }}</span>
+          </router-link>
           <span class="muted">{{ user?.nickname || '未登录' }}</span>
           <button class="btn btn-ghost btn-sm" @click="logout">退出</button>
         </div>
@@ -21,14 +24,20 @@
   </div>
 </template>
 <script setup>
-import { computed } from 'vue'
+import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { navForRole, NAV } from '../config/nav'
 import { currentUser, clearToken, saveUser } from '../utils/auth'
+import { unread, refreshUnread } from '../utils/notifications'
 const route = useRoute()
 const router = useRouter()
 const user = computed(() => currentUser())
 const items = computed(() => navForRole(user.value))
-const currentLabel = computed(() => (NAV.find(n => n.path === route.path) || {}).label || '同城缘')
+const currentLabel = computed(() => (NAV.find(n => n.path === route.path) || (route.path === '/notifications' ? { label: '通知中心' } : {})).label || '同城缘')
 function logout() { clearToken(); saveUser(null); router.push('/login') }
+onMounted(refreshUnread)
 </script>
+<style scoped>
+.pc-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; }
+.pc-bell-badge { position: absolute; top: -3px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--t-accent); color: #fff; font-size: 10px; line-height: 17px; text-align: center; }
+</style>

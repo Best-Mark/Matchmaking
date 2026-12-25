@@ -24,7 +24,7 @@
     <div v-else-if="tab === 'gifts'">
       <div class="card">
         <div class="row-between"><h3 class="title" style="font-size:16px">我的约见赠礼门槛</h3><span class="muted">最多三档</span></div>
-        <div class="muted" style="margin:6px 0">相亲者直接约见你时需选择一档赠礼；拒绝约见将自动退还赠礼。</div>
+        <div class="muted" style="margin:6px 0">相亲者直接约见你时需选择一档赠礼；拒绝或超时未回应将自动退还赠礼。</div>
         <div v-for="(t, i) in tiers" :key="i" class="row" style="margin-bottom:8px">
           <input v-model.trim="t.name" class="input" placeholder="赠礼名称（如一杯咖啡）" style="flex:1" />
           <input v-model.number="t.credits" class="input" type="number" min="1" placeholder="权益值" style="width:100px" />
@@ -57,7 +57,7 @@
         <div v-if="!outgoing.length" class="empty">暂无发出的约见请求</div>
         <div v-for="d in outgoing" :key="d.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ d.peer?.nickname || '相亲者' }}</strong><span class="tag">{{ d.status_label }}</span></div>
-          <div class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.status === 'declined' && d.refunded ? '（已退还）' : '' }}</div>
+          <div class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.refunded && (d.status === 'declined' || d.status === 'expired') ? '（已退还）' : '' }}</div>
           <div v-if="d.meeting_at" class="muted">时间：{{ d.meeting_at }} · 地点：{{ d.meeting_place }}</div>
           <div v-if="d.status === 'accepted'" class="row" style="margin-top:8px">
             <button class="btn btn-ghost btn-sm" :disabled="busy" @click="schedule(d)">调整时间地点</button>
@@ -119,12 +119,15 @@ async function respond(d, decision) {
   finally { busy.value = false }
 }
 async function schedule(d) {
+  if (busy.value) return
   const at = prompt('约见时间', d.meeting_at || '本周末 14:00')
   if (at == null) return
   const place = prompt('约见地点', d.meeting_place || '')
   if (place == null) return
+  busy.value = true
   try { await api.post('/access/direct-dates/' + d.id + '/schedule', { meeting_at: at, meeting_place: place }); toast('已排定'); await load() }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 onMounted(load)
 </script>

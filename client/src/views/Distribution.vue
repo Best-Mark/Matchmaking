@@ -89,12 +89,15 @@ async function issue() {
   finally { busy.value = false }
 }
 async function share() {
+  if (busy.value) return
+  busy.value = true
   try {
     const r = await api.get('/auth/invite-code', { silentAuth: true })
     const url = r.origin + '/login?invite=' + d.value.invite_code
     if (navigator.clipboard) await navigator.clipboard.writeText(url)
     toast('推广链接已复制：' + url)
   } catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 onMounted(load)
 </script>

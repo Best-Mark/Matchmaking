@@ -10,7 +10,8 @@
 | `/discover` | Discover.vue | 主 | 附近的人（未解锁仅摘要）、相遇轨迹 tab |
 | `/profile/:id` | ProfileView.vue | 主 | 未解锁显示摘要 + dock「消耗 X 权益值查看」（不足引导充值）；解锁后显示白名单完整资料 + dock「表达中意」；对方设了赠礼门槛时 dock 另有「赠礼约见」底部弹层选档；绝不展示联系信息 |
 | `/me/profile` | ProfileEdit.vue | 我的 | 结构化资料编辑、认证材料提交、勋章、本地审核日志、位置隐私 |
-| `/arrangements` | Arrangements.vue | 主 | 我的中意、面约见、赠礼约见（三档门槛设置、收到的约见同意/拒绝退还、我发出的约见）、已解锁资料 |
+| `/arrangements` | Arrangements.vue | 主 | 我的中意、面约见、赠礼约见（三档门槛设置、收到的约见同意/拒绝退还、超时自动关闭、我发出的约见）、已解锁资料 |
+| `/notifications` | Notifications.vue | 主 | 全局通知中心（H5 右上铃铛 + PC 顶栏铃铛带未读角标，仅数量 > 0 显示；点击已读并跳转对应页面，支持全部已读） |
 | `/feed` | Feed.vue | 主 | 圈层广场（本地审核拦截联系方式与敏感词） |
 | `/me` | Me.vue | 我的 | 个人中心（账户资料与婚恋资料分开、角色与归属红娘、红娘/分销/后台入口） |
 | `/me/account` | AccountProfile.vue | 我的 | 账户昵称/头像（users 层） |
@@ -19,11 +20,12 @@
 | `/me/become-matchmaker` | BecomeMatchmaker.vue | 我的 | CDK 兑换 / 付费入驻成为红娘 |
 | `/distribution` | Distribution.vue | 红娘 | 邀请码、名下相亲者、下级红娘、佣金明细、佣金提现（余额/收款方式/申请/记录）、CDK 生成、推广链接 |
 | `/workbench` | Workbench.vue | 红娘 | 中意单、面约见（确认/排期/反馈）、邀请名单（注册/资料/实名/付费/中意/约见进度跟踪与筛选）、人工复核、CRM、候选、CDK、本地审核日志、活动 |
-| `/admin` | Admin.vue | 管理员 | 配置中心、第三方服务状态、CDK 管理、提现审核（通过/驳回/打款）、本地审核日志、统计、角色管理 |
+| `/admin` | Admin.vue | 管理员 | 配置中心、第三方服务状态、CDK 管理、提现审核（通过/驳回/打款）、本地审核日志、风控日志与只读账目守恒自检、统计、角色管理 |
 
 ## 全局约定
 
 - 信息展示区只放信息，操作按钮统一收进底部 dock，多步骤指引只在弹层
 - 移动端下拉一律 `BottomSelect.vue` 底部弹窗，禁原生 `<select>`（Admin.vue 例外）
-- 所有异步主流程成对防重入（`:loading` + `:disabled` + busy 守卫）
+- 所有异步主流程成对防重入（处理中文案 + `:disabled` + busy 守卫），写失败必提示
+- 表单弹层只认按钮关闭，禁止点遮罩关闭
 - 宽屏条件挂载 DesktopShell（左侧固定导航 + 顶栏 + 内容区），登录/管理后台不套壳

@@ -4,7 +4,8 @@
       <span>{{ currentLabel || placeholder }}</span><span class="muted">▾</span>
     </button>
     <template v-if="open">
-      <div class="mask" @click="open = false"></div>
+      <!-- 弹层只认按钮关闭，防表单误触遮罩丢数据 -->
+      <div class="mask"></div>
       <div class="sheet">
         <div class="row-between" style="margin-bottom:8px"><strong>请选择</strong><button class="btn btn-ghost btn-sm" @click="open = false">关闭</button></div>
         <div v-for="o in normalized" :key="o.value" class="sheet-item" :class="{ active: o.value === modelValue }" @click="pick(o.value)">{{ o.label }}</div>

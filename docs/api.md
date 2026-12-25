@@ -50,7 +50,7 @@
 | GET | /arrangements | 我的面约见 |
 | POST | /direct-dates | 发起直接赠礼约见（`to_user`,`tier_index`,`note`，按被约方档位预扣权益值） |
 | GET | /direct-dates | 我的赠礼约见（`box=incoming/outgoing`，含我的 `tiers`） |
-| POST | /direct-dates/:id/respond | 被约方同意/拒绝（`decision=accepted/declined`，拒绝自动退还赠礼） |
+| POST | /direct-dates/:id/respond | 被约方同意/拒绝（`decision=accepted/declined`，拒绝自动退还赠礼；超时未回应自动关闭并退还） |
 | POST | /direct-dates/:id/schedule | 已同意约见双方调整时间地点 |
 | GET | /direct-dates/:id/peer-profile | 仅被约方查看约方完整资料（不扣权益值，无联系信息） |
 
@@ -90,6 +90,16 @@
 | POST | /redeem-points | 积分兑换时长 |
 | POST | /notify | 第三方支付网关异步回调入口（幂等） |
 
+## 通知中心 `/api/notifications`（登录用户）
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | / | 通知列表（`unread=1` 仅未读），含 `unread_count` |
+| GET | /unread-count | 未读数（角标唯一真相源） |
+| POST | /read | 标为已读（`id`），返回最新未读数 |
+| POST | /read-all | 全部已读 |
+
+触达事件：赠礼约见发起/同意/拒绝退款/超时关闭、排期更新、收到中意、红娘约见确认/排期、认证审核结果、提现审核/打款、订单生效；按 `(user_id,type,ref_id)` 幂等去重。
+
 ## 动态 `/api/feed`
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -100,4 +110,4 @@
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`

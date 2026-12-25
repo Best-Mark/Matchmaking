@@ -33,7 +33,8 @@ const GROUPS = [
       { key: 'credit_view_cost', label: '查看一位相亲者资料消耗权益值', type: 'number' },
       { key: 'credit_vip_grant', label: '订阅 VIP 赠送权益值', type: 'number' },
       { key: 'credit_svip_grant', label: '订阅 SVIP 赠送权益值', type: 'number' },
-      { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(权益值)/amount_cents(分)' }
+      { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(权益值)/amount_cents(分)' },
+      { key: 'direct_date_timeout_hours', label: '赠礼约见超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超时自动关闭并原路退还赠礼权益值' }
     ]
   },
   {

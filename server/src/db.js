@@ -370,6 +370,19 @@ function migrate() {
     responded_at TEXT
   );
   CREATE INDEX IF NOT EXISTS idx_direct_dates_users ON direct_dates(from_user, to_user, status);
+  CREATE TABLE IF NOT EXISTS notifications (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    type TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    link TEXT NOT NULL DEFAULT '',
+    ref_id TEXT NOT NULL DEFAULT '',
+    read_at TEXT,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, type, ref_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at, created_at DESC);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -444,6 +457,7 @@ function migrate() {
     ['matchmaker_min_age', '22'],
     ['matchmaker_max_age', '55'],
     ['withdraw_min_cents', '10000'],
+    ['direct_date_timeout_hours', '48'],
     // 权益值与充值
     ['credit_view_cost', '20'],
     ['credit_vip_grant', '100'],

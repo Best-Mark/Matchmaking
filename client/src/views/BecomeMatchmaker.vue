@@ -46,5 +46,5 @@ async function pay() {
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
-onMounted(async () => { try { fee.value = (await api.get('/membership/mine')).matchmaker_fee_cents || 19900 } catch (e) {} })
+onMounted(async () => { try { fee.value = (await api.get('/membership/mine')).matchmaker_fee_cents || 19900 } catch (e) { /* 读操作失败沿用默认入驻费 */ } })
 </script>
