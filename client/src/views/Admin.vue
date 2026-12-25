@@ -115,20 +115,46 @@
         </div>
       </div>
     </template>
+
+    <template v-else-if="tab === 'disputes'">
+      <div class="card">
+        <h3 class="title" style="font-size:16px">约见纠纷仲裁</h3>
+        <div class="muted" style="margin-bottom:10px">纠纷期间赠礼结算冻结；裁决支持维持结算、全额退还约方或部分退还约方，全程留痕并通知双方。</div>
+        <div v-if="!disputes.length" class="muted">暂无纠纷记录</div>
+        <div v-for="dp in disputes" :key="dp.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
+          <div class="row-between"><strong>{{ dp.applicant_nickname }} · {{ dp.gift_name }} {{ dp.gift_credits }} 权益值</strong><span class="tag">{{ dp.status === 'open' ? '待裁决' : dp.decision_label }}</span></div>
+          <div class="muted" style="margin:4px 0">申诉原因：{{ dp.reason || '—' }} · {{ (dp.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
+          <div v-if="dp.resolve_note" class="muted">裁决备注：{{ dp.resolve_note }}</div>
+          <div v-if="dp.status === 'open'" style="margin-top:8px">
+            <div class="field"><label>裁决结论</label><BottomSelect v-model="resolveDecision" :options="decisionOptions" /></div>
+            <div v-if="resolveDecision === 'refund_partial'" class="field">
+              <label>退还约方权益值（须在 1 ~ {{ dp.gift_credits - 1 }} 之间）</label>
+              <input v-model.number="refundCredits" class="input" type="number" min="1" :max="dp.gift_credits - 1" />
+            </div>
+            <div class="field"><label>裁决备注（选填）</label><input v-model.trim="resolveNote" class="input" placeholder="填写核实情况" /></div>
+            <button class="btn btn-sm" :disabled="busy" @click="resolveDispute(dp)">{{ busy ? '提交中…' : '提交裁决' }}</button>
+          </div>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { api } from '../api'
+import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
 const tabs = [
   { k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' },
   { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' },
-  { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' }
+  { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' },
+  { k: 'disputes', label: '纠纷仲裁' }
 ]
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
-const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([])
+const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([]), disputes = ref([])
+const decisionOptions = [{ value: 'uphold', label: '维持结算（赠礼归被约方）' }, { value: 'refund_full', label: '全额退还约方' }, { value: 'refund_partial', label: '部分退还约方' }]
+const resolveDecision = ref('uphold'), refundCredits = ref(1), resolveNote = ref('')
 async function load() {
   try {
     if (tab.value === 'stats') {
@@ -145,6 +171,8 @@ async function load() {
       audits.value = (await api.get('/admin/audit-logs')).items || []
     } else if (tab.value === 'withdrawals') {
       withdrawals.value = (await api.get('/admin/withdrawals')).items || []
+    } else if (tab.value === 'disputes') {
+      disputes.value = (await api.get('/admin/disputes')).items || []
     }
   } catch (e) { toast(e.message) }
 }
@@ -205,6 +233,21 @@ async function runSelfCheck() {
   busy.value = true
   try { selfCheck.value = await api.get('/admin/audit/self-check'); if (tab.value === 'stats') risks.value = (await api.get('/admin/risk-logs')).items || [] }
   catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
+async function resolveDispute(dp) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await api.post('/admin/disputes/' + dp.id + '/resolve', {
+      decision: resolveDecision.value,
+      refund_credits: resolveDecision.value === 'refund_partial' ? Number(refundCredits.value) : 0,
+      note: resolveNote.value
+    })
+    toast('纠纷裁决已提交，已通知双方')
+    resolveNote.value = ''
+    await load()
+  } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
 onMounted(load)

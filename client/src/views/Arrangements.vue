@@ -24,7 +24,7 @@
     <div v-else-if="tab === 'gifts'">
       <div class="card">
         <div class="row-between"><h3 class="title" style="font-size:16px">我的约见赠礼门槛</h3><span class="muted">最多三档</span></div>
-        <div class="muted" style="margin:6px 0">相亲者直接约见你时需选择一档赠礼；拒绝或超时未回应将自动退还赠礼。</div>
+        <div class="muted" style="margin:6px 0">对方同意约见后赠礼进入锁约；约方确认完成或超时视为完成后结算给对方，有异议可申请平台介入。</div>
         <div v-for="(t, i) in tiers" :key="i" class="row" style="margin-bottom:8px">
           <input v-model.trim="t.name" class="input" placeholder="赠礼名称（如一杯咖啡）" style="flex:1" />
           <input v-model.number="t.credits" class="input" type="number" min="1" placeholder="权益值" style="width:100px" />
@@ -44,12 +44,14 @@
           <div v-if="d.meeting_at" class="muted">时间：{{ d.meeting_at }} · 地点：{{ d.meeting_place }}</div>
           <div v-if="d.status === 'pending'" class="row" style="flex-wrap:wrap;margin-top:8px">
             <router-link :to="'/profile/' + d.from_user" class="btn btn-ghost btn-sm">查看约方资料</router-link>
-            <button class="btn btn-sm" :disabled="busy" @click="respond(d, 'accepted')">同意约见</button>
+            <button class="btn btn-sm" :disabled="busy" @click="respond(d, 'accepted')">同意并锁约</button>
             <button class="btn btn-ghost btn-sm" :disabled="busy" @click="respond(d, 'declined')">拒绝并退还赠礼</button>
           </div>
-          <div v-else-if="d.status === 'accepted'" class="row" style="margin-top:8px">
-            <button class="btn btn-ghost btn-sm" :disabled="busy" @click="schedule(d)">调整时间地点</button>
+          <div v-else-if="d.status === 'locked'" class="muted" style="margin-top:6px">赠礼已锁定，约方确认完成或超时视为完成后结算给你。</div>
+          <div v-if="d.can_dispute" class="row" style="margin-top:8px">
+            <button class="btn btn-ghost btn-sm" :disabled="busy" @click="openDisputeSheet(d)">申请平台介入</button>
           </div>
+          <div v-if="d.status === 'disputed'" class="muted" style="margin-top:6px">平台介入中，赠礼结算已冻结，请等待裁决结果。</div>
         </div>
       </div>
       <div class="card">
@@ -57,11 +59,16 @@
         <div v-if="!outgoing.length" class="empty">暂无发出的约见请求</div>
         <div v-for="d in outgoing" :key="d.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ d.peer?.nickname || '相亲者' }}</strong><span class="tag">{{ d.status_label }}</span></div>
-          <div class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.refunded && (d.status === 'declined' || d.status === 'expired') ? '（已退还）' : '' }}</div>
+          <div class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.refunded ? '（已退还 ' + d.refunded_credits + '）' : '' }}{{ d.settled_credits ? '（已结算 ' + d.settled_credits + '）' : '' }}</div>
           <div v-if="d.meeting_at" class="muted">时间：{{ d.meeting_at }} · 地点：{{ d.meeting_place }}</div>
-          <div v-if="d.status === 'accepted'" class="row" style="margin-top:8px">
+          <div v-if="d.status === 'locked'" class="row" style="flex-wrap:wrap;margin-top:8px">
+            <button class="btn btn-sm" :disabled="busy" @click="complete(d)">{{ busy ? '提交中…' : '确认约见完成' }}</button>
             <button class="btn btn-ghost btn-sm" :disabled="busy" @click="schedule(d)">调整时间地点</button>
           </div>
+          <div v-if="d.can_dispute" class="row" style="margin-top:8px">
+            <button class="btn btn-ghost btn-sm" :disabled="busy" @click="openDisputeSheet(d)">申请平台介入</button>
+          </div>
+          <div v-if="d.status === 'disputed'" class="muted" style="margin-top:6px">平台介入中，赠礼结算已冻结，请等待裁决结果。</div>
         </div>
       </div>
     </div>
@@ -72,6 +79,17 @@
         <span>{{ u.user?.nickname || u.target_id }}</span><span class="muted">{{ u.created_at.slice(0, 10) }}</span>
       </div>
     </div>
+
+    <template v-if="disputeOpen">
+      <!-- 表单弹层只认按钮关闭 -->
+      <div class="mask"></div>
+      <div class="sheet">
+        <div class="row-between" style="margin-bottom:10px"><strong>申请平台介入</strong><button class="btn btn-ghost btn-sm" @click="disputeOpen = false">关闭</button></div>
+        <div class="muted" style="margin-bottom:10px">纠纷处理期间赠礼结算将冻结，由平台核实后裁决维持结算或退还赠礼。</div>
+        <div class="field"><label>情况说明</label><textarea v-model.trim="disputeReason" placeholder="请说明约见争议情况（选填）" rows="3"></textarea></div>
+        <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="submitDispute">{{ busy ? '提交中…' : '提交平台介入' }}</button>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
@@ -84,6 +102,7 @@ const tabs = [
 ]
 const tab = ref('interests'), interests = ref([]), arrs = ref([]), unlocks = ref([])
 const tiers = ref([]), incoming = ref([]), outgoing = ref([]), busy = ref(false)
+const disputeOpen = ref(false), disputeTarget = ref(null), disputeReason = ref('')
 function statusLabel(s) { return { pending: '待红娘安排', arranging: '红娘组织约见中', met: '已面约', declined: '已结束' }[s] || s }
 function aStatus(s) { return { pending: '待红娘确认', confirmed: '红娘已确认', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 async function load() {
@@ -113,7 +132,33 @@ async function respond(d, decision) {
   busy.value = true
   try {
     await api.post('/access/direct-dates/' + d.id + '/respond', { decision })
-    toast(decision === 'accepted' ? '已同意约见' : '已拒绝，赠礼已自动退还')
+    toast(decision === 'accepted' ? '已同意，赠礼进入锁约状态' : '已拒绝，赠礼已自动退还')
+    await load()
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
+async function complete(d) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    await api.post('/access/direct-dates/' + d.id + '/complete', {})
+    toast('已确认约见完成，赠礼已结算给对方')
+    await load()
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
+function openDisputeSheet(d) {
+  disputeTarget.value = d
+  disputeReason.value = ''
+  disputeOpen.value = true
+}
+async function submitDispute() {
+  if (busy.value || !disputeTarget.value) return
+  busy.value = true
+  try {
+    await api.post('/access/direct-dates/' + disputeTarget.value.id + '/dispute', { reason: disputeReason.value })
+    toast('已提交平台介入，结算已冻结')
+    disputeOpen.value = false
     await load()
   } catch (e) { toast(e.message) }
   finally { busy.value = false }

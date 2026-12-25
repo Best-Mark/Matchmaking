@@ -31,7 +31,8 @@
 | `view_unlocks` | (id, user_id, target_user_id, order_id, created_at) 单次付费查看授权，幂等唯一 |
 | `interests` | (id, from_user, to_user, note, status, matchmaker_a, matchmaker_b) 中意单，自动记录双方归属红娘 |
 | `date_arrangements` | (id, interest_id, matchmaker_a, matchmaker_b, ma_status, mb_status, status, meeting_at, meeting_place, feedback) 单/双红娘面约见；双红娘时 `ma_status`/`mb_status` 均确认后生效 |
-| `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at) 相亲者直接赠礼约见；拒绝或超时（`direct_date_timeout_hours`，默认 48h）事务内自动退还权益值并置 `refunded=1` |
+| `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at, locked_at, completed_at, complete_source, complete_due_at, dispute_until, settled_credits, refunded_credits, pre_dispute_status) 状态 `pending→locked→completed`，`declined/expired` 退还、`disputed/arbitrated` 仲裁；拒绝或超时未回应退赠礼（默认 48h），同意后锁约，约方确认或超默认时限（默认 72h，自见面时间起算）视为完成并结算 `gift_credits` 入账被约方 |
+| `direct_date_disputes` | (id, direct_date_id, from_user, reason, status(open/resolved), decision(uphold/refund_full/refund_partial), refund_credits, resolver_id, resolve_note, created_at, resolved_at) 锁约期与完成后 7 天内申诉记录，裁决事务幂等并留风控日志 |
 
 ## 红娘分销与 CDK
 
@@ -41,7 +42,7 @@
 | `commissions` | agent_id, from_user_id, order_id, amount_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`), status, 按 `(order_id,agent_id,kind)` 幂等 |
 | `withdrawals` | agent_id, amount_cents, channel(wechat/alipay/bank), account, real_name, status(pending/approved/rejected/paid), trade_no, review_note, reviewer_id, paid_at；pending/approved 预占可提现余额，驳回自动释放 |
 | `orders` | user_id, amount_cents, plan_code, status(pending/paid), `order_type`(`membership`/`credit_recharge`/`view_unlock`/`matchmaker`), `target_id`, `agent_id`, `credit_amount`, trade_no |
-| `credit_logs` | (user_id, delta, balance_after, reason, ref_id, created_at) 权益值充入、订阅赠送、查看扣减、赠礼预扣与退还全量流水 |
+| `credit_logs` | (user_id, delta, balance_after, reason, ref_id, created_at) 权益值充入、订阅赠送、查看扣减、赠礼预扣/退还/锁约结算/仲裁追回全量流水 |
 | `notifications` | (id, user_id, type, title, body, link, ref_id, read_at, created_at) 全局通知中心，按 `(user_id,type,ref_id)` 幂等去重 |
 
 ## 社区与运营

@@ -383,6 +383,20 @@ function migrate() {
     UNIQUE (user_id, type, ref_id)
   );
   CREATE INDEX IF NOT EXISTS idx_notifications_user ON notifications(user_id, read_at, created_at DESC);
+  CREATE TABLE IF NOT EXISTS direct_date_disputes (
+    id TEXT PRIMARY KEY,
+    direct_date_id TEXT NOT NULL,
+    from_user TEXT NOT NULL,
+    reason TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'open',
+    decision TEXT NOT NULL DEFAULT '',
+    refund_credits INTEGER NOT NULL DEFAULT 0,
+    resolver_id TEXT,
+    resolve_note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    resolved_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_dd_disputes ON direct_date_disputes(direct_date_id, status);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -402,6 +416,14 @@ function migrate() {
   addColumnIfMissing('profiles', 'gift_tiers', "TEXT NOT NULL DEFAULT '[]'")
   addColumnIfMissing('matchmaker_intros', 'a_yes', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('matchmaker_intros', 'b_yes', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('direct_dates', 'locked_at', "TEXT")
+  addColumnIfMissing('direct_dates', 'completed_at', "TEXT")
+  addColumnIfMissing('direct_dates', 'complete_source', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('direct_dates', 'complete_due_at', "TEXT")
+  addColumnIfMissing('direct_dates', 'dispute_until', "TEXT")
+  addColumnIfMissing('direct_dates', 'settled_credits', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('direct_dates', 'refunded_credits', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('direct_dates', 'pre_dispute_status', "TEXT NOT NULL DEFAULT ''")
   // 老库角色自愈：user->seeker，admin->matchmaker+is_admin=1
   exec("UPDATE users SET role='seeker' WHERE role='user'")
   exec("UPDATE users SET role='matchmaker', is_admin=1 WHERE role='admin'")
@@ -458,6 +480,8 @@ function migrate() {
     ['matchmaker_max_age', '55'],
     ['withdraw_min_cents', '10000'],
     ['direct_date_timeout_hours', '48'],
+    ['direct_date_complete_timeout_hours', '72'],
+    ['direct_date_dispute_window_days', '7'],
     // 权益值与充值
     ['credit_view_cost', '20'],
     ['credit_vip_grant', '100'],

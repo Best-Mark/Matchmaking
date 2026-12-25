@@ -19,12 +19,12 @@ function balanceOf(userId) {
 }
 
 // 原子增减（须在事务内调用，tx 可重入）；余额不足抛 400
-function change(userId, delta, reason, refId = '') {
+function change(userId, delta, reason, refId = '', { allowNegative = false } = {}) {
   if (!Number.isInteger(delta) || delta === 0) throw Object.assign(new Error('权益值变动无效'), { status: 400 })
   const u = get('SELECT credit_balance FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   const next = (Number(u.credit_balance) || 0) + delta
-  if (next < 0) throw Object.assign(new Error('权益值不足，请先充值'), { status: 400, code: 'CREDIT_NOT_ENOUGH' })
+  if (next < 0 && !allowNegative) throw Object.assign(new Error('权益值不足，请先充值'), { status: 400, code: 'CREDIT_NOT_ENOUGH' })
   run('UPDATE users SET credit_balance=?, updated_at=? WHERE id=?', [next, now(), userId])
   run('INSERT INTO credit_logs(id,user_id,delta,balance_after,reason,ref_id,created_at) VALUES(?,?,?,?,?,?,?)',
     [uid('cl_'), userId, delta, next, String(reason || '').slice(0, 100), String(refId || '').slice(0, 80), now()])

@@ -10,6 +10,7 @@ const commissions = require('../services/commissions')
 const localAudit = require('../services/local-audit')
 const withdrawals = require('../services/withdrawals')
 const riskLog = require('../services/risk-log')
+const directDates = require('../services/direct-dates')
 
 router.use(authRequired, roleRequired('admin'))
 
@@ -29,6 +30,9 @@ router.post('/withdrawals/:id/pay', asyncHandler((req, res) =>
 
 router.get('/risk-logs', (req, res) => res.json({ items: all('SELECT * FROM risk_logs ORDER BY created_at DESC LIMIT 100') }))
 router.get('/audit/self-check', (req, res) => res.json(riskLog.selfCheck()))
+router.get('/disputes', (req, res) => res.json({ items: directDates.listDisputes(req.query) }))
+router.post('/disputes/:id/resolve', asyncHandler((req, res) =>
+  res.json(directDates.resolveDispute(req.params.id, req.body || {}, req.user.id))))
 router.get('/stats', (req, res) => {
   const count = t => get('SELECT COUNT(*) AS n FROM ' + t).n
   res.json({

@@ -30,6 +30,10 @@ router.get('/direct-dates', authRequired, (req, res) =>
   res.json(directDates.list(req.user.id, req.query)))
 router.post('/direct-dates/:id/respond', authRequired, asyncHandler((req, res) =>
   res.json(directDates.respond(req.user.id, req.params.id, req.body || {}))))
+router.post('/direct-dates/:id/complete', authRequired, asyncHandler((req, res) =>
+  res.json(directDates.complete(req.user.id, req.params.id))))
+router.post('/direct-dates/:id/dispute', authRequired, asyncHandler((req, res) =>
+  res.status(201).json(directDates.openDispute(req.user.id, req.params.id, (req.body || {}).reason))))
 router.post('/direct-dates/:id/schedule', authRequired, asyncHandler((req, res) =>
   res.json(directDates.schedule(req.user.id, req.params.id, req.body || {}))))
 router.get('/direct-dates/:id/peer-profile', authRequired, (req, res) =>

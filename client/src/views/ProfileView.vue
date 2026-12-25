@@ -67,7 +67,7 @@
         <div class="mask"></div>
         <div class="sheet">
           <div class="row-between" style="margin-bottom:10px"><strong>赠礼约见</strong><button class="btn btn-ghost btn-sm" @click="giftOpen = false">关闭</button></div>
-          <div class="muted" style="margin-bottom:10px">选择一档赠礼发起约见；对方拒绝或超时未回应将自动退还赠礼。</div>
+          <div class="muted" style="margin-bottom:10px">选择一档赠礼发起约见；对方拒绝或超时未回应将自动退还赠礼，同意后赠礼锁约至约见完成。</div>
           <div class="field"><label>赠礼档位</label><BottomSelect v-model="tierIndex" :options="giftOptions" /></div>
           <div class="field"><label>约见留言（选填）</label><input v-model.trim="giftNote" placeholder="想对 TA 说的话" /></div>
           <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="sendGiftDate">{{ busy ? '提交中…' : '赠送并提交约见' }}</button>

@@ -1,6 +1,6 @@
 'use strict'
 // 资金类关键操作留痕 + 只读账目守恒自检（发现不一致只记录/告警，绝不自动改账）
-const { all, run } = require('../db')
+const { get, all, run } = require('../db')
 const { now, uid } = require('../utils/helpers')
 
 function log(userId, kind, detail = '') {
@@ -25,10 +25,23 @@ function selfCheck() {
       log(u.id, 'self_check_mismatch', '权益值余额=' + u.credit_balance + ' 流水累计=' + sum)
     }
   }
-  const badRefunds = all("SELECT id,from_user,gift_credits FROM direct_dates WHERE (status IN ('declined','expired') AND refunded=0) OR (status NOT IN ('declined','expired') AND refunded=1)")
+  const badRefunds = all("SELECT id,from_user,gift_credits,status FROM direct_dates WHERE (status IN ('declined','expired') AND refunded=0) OR (status IN ('pending','locked','disputed') AND refunded=1)")
   for (const d of badRefunds) {
     issues.push({ kind: 'direct_date_refund_mismatch', ref_id: d.id, user_id: d.from_user })
     log(d.from_user, 'self_check_refund_mismatch', '赠礼约见退款标记不一致 ' + d.id)
+  }
+  const badSettles = all("SELECT id,from_user,gift_credits,settled_credits,refunded_credits FROM direct_dates WHERE status IN ('completed','arbitrated') AND settled_credits + refunded_credits <> gift_credits")
+  for (const d of badSettles) {
+    issues.push({ kind: 'direct_date_settle_mismatch', ref_id: d.id, user_id: d.from_user })
+    log(d.from_user, 'self_check_settle_mismatch', '赠礼约见结算总额不一致 ' + d.id)
+  }
+  const openDp = all("SELECT id,direct_date_id FROM direct_date_disputes WHERE status='open'")
+  for (const dp of openDp) {
+    const d = get('SELECT status FROM direct_dates WHERE id=?', [dp.direct_date_id])
+    if (!d || d.status !== 'disputed') {
+      issues.push({ kind: 'direct_date_dispute_mismatch', ref_id: dp.id })
+      log(null, 'self_check_dispute_mismatch', '纠纷与约见冻结状态不一致 ' + dp.id)
+    }
   }
   return { ok: issues.length === 0, issues, checked_at: now(), users_checked: rows.length }
 }

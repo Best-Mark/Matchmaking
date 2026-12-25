@@ -72,8 +72,8 @@ if (require.main === module || process.env.START_SERVER === '1') {
   // 启动自愈：扫描超时未回应的赠礼约见并原路退还；定时兜底防止进程长跑遗漏
   const expireJob = () => {
     try {
-      const n = directDates.expirePending()
-      if (n > 0) console.log('[matchmaking] expired direct dates:', n)
+      const n = directDates.settleAll()
+      if (n > 0) console.log('[matchmaking] settled direct dates:', n)
     } catch (e) { console.error('[matchmaking] expirePending failed:', e.message) }
   }
   expireJob()

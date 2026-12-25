@@ -34,7 +34,9 @@ const GROUPS = [
       { key: 'credit_vip_grant', label: '订阅 VIP 赠送权益值', type: 'number' },
       { key: 'credit_svip_grant', label: '订阅 SVIP 赠送权益值', type: 'number' },
       { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(权益值)/amount_cents(分)' },
-      { key: 'direct_date_timeout_hours', label: '赠礼约见超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超时自动关闭并原路退还赠礼权益值' }
+      { key: 'direct_date_timeout_hours', label: '赠礼约见超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超时自动关闭并原路退还赠礼权益值' },
+      { key: 'direct_date_complete_timeout_hours', label: '锁约后默认完成确认时限（小时，0=不自动视为完成）', type: 'number', hint: '自约定见面时间起算；未填见面时间则自同意起算，超时视为约见完成并结算赠礼' },
+      { key: 'direct_date_dispute_window_days', label: '完成后可申请平台介入天数（0=仅锁约期内可申诉）', type: 'number', hint: '纠纷期间冻结结算，由平台仲裁维持/全额退/部分退' }
     ]
   },
   {

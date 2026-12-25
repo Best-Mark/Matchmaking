@@ -205,16 +205,26 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore)
       assert((await call('GET', '/membership/credits', undefined, ta)).data.items.some(l => l.delta === 30 && l.reason.includes('退还')))
       assert.strictEqual((await call('POST', '/access/direct-dates/' + d.data.id + '/respond', { decision: 'accepted' }, tb)).status, 409)
-      // 再次发起并由被约方同意（赠礼不退还）
+      // 再次发起并由被约方同意 → 赠礼进入锁约，确认完成后入账被约方
+      const bBefore = (await call('GET', '/membership/credits', undefined, tb)).data.balance
       const d2 = await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, ta)
       assert.strictEqual(d2.status, 201)
       const acc = await call('POST', '/access/direct-dates/' + d2.data.id + '/respond',
         { decision: 'accepted', meeting_at: '2026-12-30 15:00', meeting_place: '成都太古里' }, tb)
-      assert.strictEqual(acc.data.status, 'accepted')
+      assert.strictEqual(acc.data.status, 'locked')
+      assert(acc.data.locked_at && acc.data.complete_due_at)
       assert.strictEqual(acc.data.refunded, 0)
       assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 10)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore)
       assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/schedule',
         { meeting_at: '2026-12-31 15:00', meeting_place: '春熙路' }, ta)).data.meeting_place, '春熙路')
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/complete', {}, tb)).status, 404)
+      const done = await call('POST', '/access/direct-dates/' + d2.data.id + '/complete', {}, ta)
+      assert.strictEqual(done.data.status, 'completed')
+      assert.strictEqual(done.data.complete_source, 'manual')
+      assert.strictEqual(done.data.settled_credits, 10)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore + 10)
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/complete', {}, ta)).status, 409)
       // 未设置门槛不可被直接约见
       assert.strictEqual((await call('PUT', '/profile/gift-tiers', { tiers: [] }, tb)).status, 200)
       assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, tc)).status, 400)
@@ -333,7 +343,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const na = await call('GET', '/notifications', undefined, ta)
       assert.strictEqual(na.status, 200)
       assert(na.data.items.some(n => n.type === 'direct_date_declined'))
-      assert(na.data.items.some(n => n.type === 'direct_date_accepted'))
+      assert(na.data.items.some(n => n.type === 'direct_date_locked'))
+      assert(na.data.items.some(n => n.type === 'direct_date_completed'))
       assert(na.data.items.some(n => n.type === 'order_activated'))
       const nb = await call('GET', '/notifications', undefined, tb)
       assert(nb.data.items.some(n => n.type === 'direct_date_incoming'))
@@ -373,7 +384,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const list = await call('GET', '/access/direct-dates', undefined, td)
       const expired = list.data.items.find(x => x.id === dd.data.id)
       assert.strictEqual(expired.status, 'expired')
-      assert.strictEqual(expired.status_label, '已超时关闭')
+      assert.strictEqual(expired.status_label, '已超时关闭·赠礼已退还')
       assert.strictEqual(expired.refunded, 1)
       assert.strictEqual((await call('GET', '/membership/credits', undefined, td)).data.balance, 100)
       assert((await call('GET', '/membership/credits', undefined, td)).data.items.some(l => l.delta === 20 && l.reason.includes('约见超时')))
@@ -400,6 +411,93 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(get('SELECT credit_balance FROM users WHERE id=?', [du.id]).credit_balance, du.credit_balance + 5)
       run('UPDATE users SET credit_balance=? WHERE id=?', [du.credit_balance, du.id])
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+    })
+    await test('锁约超时视为完成（72h 可配，自见面时间起算，赠礼入账被约方）', async () => {
+      const cfg = await call('GET', '/admin/config', undefined, tad)
+      const fields = cfg.data.groups.flatMap(g => g.fields)
+      assert.strictEqual(fields.find(f => f.key === 'direct_date_complete_timeout_hours').value, '72')
+      assert.strictEqual(fields.find(f => f.key === 'direct_date_dispute_window_days').value, '7')
+      const { run } = require('../src/db')
+      const td = (await call('POST', '/auth/login', { phone: '13800005555', password: 'pass123456' })).data.token
+      const cBefore = (await call('GET', '/membership/credits', undefined, tc)).data.balance
+      const dd = await call('POST', '/access/direct-dates', { to_user: uc, tier_index: 0 }, td)
+      assert.strictEqual(dd.status, 201)
+      const acc = await call('POST', '/access/direct-dates/' + dd.data.id + '/respond',
+        { decision: 'accepted', meeting_at: '2027-01-10 15:00', meeting_place: '天府广场' }, tc)
+      assert.strictEqual(acc.data.status, 'locked')
+      assert(acc.data.dispute_until === null)
+      const due = new Date(Date.parse('2027-01-10T15:00') + 72 * 3600 * 1000).toISOString()
+      assert.strictEqual(acc.data.complete_due_at, due)
+      run('UPDATE direct_dates SET complete_due_at=? WHERE id=?', [new Date(Date.now() - 1000).toISOString(), dd.data.id])
+      const list = await call('GET', '/access/direct-dates?box=outgoing', undefined, td)
+      const done = list.data.items.find(x => x.id === dd.data.id)
+      assert.strictEqual(done.status, 'completed')
+      assert.strictEqual(done.complete_source, 'timeout')
+      assert.strictEqual(done.settled_credits, 20)
+      assert(done.dispute_until)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, tc)).data.balance, cBefore + 20)
+      assert((await call('GET', '/notifications', undefined, td)).data.items.some(n => n.type === 'direct_date_completed'))
+    })
+    await test('纠纷申诉与平台仲裁：冻结结算 + 全额/部分退 + 完成后追回 + 窗口外拒绝', async () => {
+      const { run } = require('../src/db')
+      const td = (await call('POST', '/auth/login', { phone: '13800005555', password: 'pass123456' })).data.token
+      const dBal = async () => (await call('GET', '/membership/credits', undefined, td)).data.balance
+      const cBal = async () => (await call('GET', '/membership/credits', undefined, tc)).data.balance
+      async function newLocked() {
+        const dd = await call('POST', '/access/direct-dates', { to_user: uc, tier_index: 0 }, td)
+        assert.strictEqual(dd.status, 201)
+        const acc = await call('POST', '/access/direct-dates/' + dd.data.id + '/respond',
+          { decision: 'accepted', meeting_at: '2027-01-10 15:00' }, tc)
+        assert.strictEqual(acc.data.status, 'locked')
+        return dd.data.id
+      }
+      // A 锁约中全额退还约方
+      const beforeA = await dBal()
+      const idA = await newLocked()
+      const dpA = await call('POST', '/access/direct-dates/' + idA + '/dispute', { reason: '对方临时失联' }, td)
+      assert.strictEqual(dpA.status, 201)
+      assert.strictEqual(dpA.data.request.status, 'disputed')
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + idA + '/complete', {}, td)).status, 409)
+      assert((await call('GET', '/admin/disputes', undefined, tad)).data.items.some(x => x.id === dpA.data.dispute.id))
+      const resA = await call('POST', '/admin/disputes/' + dpA.data.dispute.id + '/resolve', { decision: 'refund_full', note: '核实未见面' }, tad)
+      assert.strictEqual(resA.data.dispute.decision, 'refund_full')
+      assert.strictEqual(resA.data.request.status, 'arbitrated')
+      assert.strictEqual(resA.data.request.refunded_credits, 20)
+      assert.strictEqual(await dBal(), beforeA)
+      assert.strictEqual((await call('POST', '/admin/disputes/' + dpA.data.dispute.id + '/resolve', { decision: 'uphold' }, tad)).status, 409)
+      // B 锁约中部分退还：8 退还约方、12 结算被约方
+      const beforeB = await dBal()
+      const idB = await newLocked()
+      const cBeforeB = await cBal()
+      const dpB = await call('POST', '/access/direct-dates/' + idB + '/dispute', { reason: '约见过程有分歧' }, tc)
+      assert.strictEqual((await call('POST', '/admin/disputes/' + dpB.data.dispute.id + '/resolve',
+        { decision: 'refund_partial', refund_credits: 30 }, tad)).status, 400)
+      const resB = await call('POST', '/admin/disputes/' + dpB.data.dispute.id + '/resolve',
+        { decision: 'refund_partial', refund_credits: 8, note: '双方各担一部分' }, tad)
+      assert.strictEqual(resB.data.request.settled_credits, 12)
+      assert.strictEqual(resB.data.request.refunded_credits, 8)
+      assert.strictEqual(await dBal(), beforeB - 12)
+      assert.strictEqual(await cBal(), cBeforeB + 12)
+      // C 完成后 7 天窗口内申诉：全额追回并退还约方
+      const beforeC = await dBal()
+      const idC = await newLocked()
+      const cBeforeC = await cBal()
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + idC + '/complete', {}, td)).data.status, 'completed')
+      assert.strictEqual(await cBal(), cBeforeC + 20)
+      const dpC = await call('POST', '/access/direct-dates/' + idC + '/dispute', { reason: '未按约到场' }, tc)
+      assert.strictEqual(dpC.status, 201)
+      const resC = await call('POST', '/admin/disputes/' + dpC.data.dispute.id + '/resolve', { decision: 'refund_full' }, tad)
+      assert.strictEqual(resC.data.request.status, 'arbitrated')
+      assert.strictEqual(resC.data.request.settled_credits, 0)
+      assert.strictEqual(await dBal(), beforeC)
+      assert.strictEqual(await cBal(), cBeforeC)
+      // D 完成后超过 7 天窗口不可申诉
+      const idD = await newLocked()
+      await call('POST', '/access/direct-dates/' + idD + '/complete', {}, td)
+      run('UPDATE direct_dates SET dispute_until=? WHERE id=?', [new Date(Date.now() - 1000).toISOString(), idD])
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + idD + '/dispute', { reason: '过期申诉' }, td)).status, 409)
+      assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
+      assert((await call('GET', '/admin/risk-logs', undefined, tad)).data.items.some(r => r.kind === 'direct_date_dispute_resolve'))
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {

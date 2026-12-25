@@ -50,8 +50,10 @@
 | GET | /arrangements | 我的面约见 |
 | POST | /direct-dates | 发起直接赠礼约见（`to_user`,`tier_index`,`note`，按被约方档位预扣权益值） |
 | GET | /direct-dates | 我的赠礼约见（`box=incoming/outgoing`，含我的 `tiers`） |
-| POST | /direct-dates/:id/respond | 被约方同意/拒绝（`decision=accepted/declined`，拒绝自动退还赠礼；超时未回应自动关闭并退还） |
-| POST | /direct-dates/:id/schedule | 已同意约见双方调整时间地点 |
+| POST | /direct-dates/:id/respond | 被约方同意/拒绝（`decision=accepted/declined`，拒绝自动退还赠礼；超时未回应自动关闭并退还；同意后进入 `locked` 锁约） |
+| POST | /direct-dates/:id/complete | 约方确认约见完成，解除锁约并结算赠礼入账被约方（`completed`）；超时未确认自动视为完成 |
+| POST | /direct-dates/:id/dispute | 双方发起平台介入（`reason`）；锁约期与完成后窗口内可申诉，争议期间冻结结算（`disputed`） |
+| POST | /direct-dates/:id/schedule | 锁约中双方调整时间地点，并据此重算完成确认时限 |
 | GET | /direct-dates/:id/peer-profile | 仅被约方查看约方完整资料（不扣权益值，无联系信息） |
 
 ## 红娘工作台 `/api/match`
@@ -98,7 +100,7 @@
 | POST | /read | 标为已读（`id`），返回最新未读数 |
 | POST | /read-all | 全部已读 |
 
-触达事件：赠礼约见发起/同意/拒绝退款/超时关闭、排期更新、收到中意、红娘约见确认/排期、认证审核结果、提现审核/打款、订单生效；按 `(user_id,type,ref_id)` 幂等去重。
+触达事件：赠礼约见发起/锁约/完成结算/拒绝退款/超时关闭/排期更新/纠纷介入与裁决、收到中意、红娘约见确认/排期、认证审核结果、提现审核/打款、订单生效；按 `(user_id,type,ref_id)` 幂等去重。
 
 ## 动态 `/api/feed`
 | 方法 | 路径 | 说明 |
@@ -110,4 +112,4 @@
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
