@@ -10,8 +10,8 @@ function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
   if (viewer.id === targetId) return true
   if (viewer.role === 'matchmaker' || viewer.is_admin) return true
-  // 被约方为决定是否同意赠礼约见，可免费查看约方完整资料
-  if (get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND status IN ('pending','accepted')", [targetId, viewer.id])) return true
+  // 被约方可免费查看约方完整资料（与 /direct-dates/:id/peer-profile 同口径，锁约/完成/纠纷期一致放行）
+  if (get('SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=?', [targetId, viewer.id])) return true
   // 订阅用户同样按次消耗权益值查看资料，订阅赠送权益值但不免除查看消耗
   return !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [viewer.id, targetId])
 }

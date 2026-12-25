@@ -214,6 +214,10 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(acc.data.status, 'locked')
       assert(acc.data.locked_at && acc.data.complete_due_at)
       assert.strictEqual(acc.data.refunded, 0)
+      // 锁约期被约方通过 /profile/:id 仍可免扣费查看约方资料（与 peer-profile 同口径）
+      const lockedView = await call('GET', '/profile/' + ua, undefined, tb)
+      assert.strictEqual(lockedView.data.locked, false)
+      assertNoContact(lockedView.data, '锁约期被约方查看约方资料')
       assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 10)
       assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore)
       assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/schedule',
