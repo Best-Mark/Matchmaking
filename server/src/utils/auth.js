@@ -68,7 +68,9 @@ function authRequired(req, res, next) {
 function roleRequired(...roles) {
   return (req, res, next) => {
     if (!req.user) return res.status(401).json({ error: '请先登录' })
-    if (!roles.includes(req.user.role)) return res.status(403).json({ error: '无权访问' })
+    // 业务角色仅 seeker/matchmaker；'admin' 表示平台运维权限（is_admin）
+    const ok = roles.some(r => r === 'admin' ? !!req.user.is_admin : req.user.role === r)
+    if (!ok) return res.status(403).json({ error: '无权访问' })
     next()
   }
 }

@@ -2,82 +2,92 @@
 
 鉴权：`Authorization: Bearer <token>`；`optionalAuth` 接口匿名放行不踢人；`GET /api/auth/invite-code` 匿名 200 空码，绝不能 401（分享兜底链路会触发）。
 
+业务角色仅 `seeker` / `matchmaker`；`is_admin` 为运维权限标志。除特别注明外，C 端资料接口均不含 `phone`、`wx_openid`、`id_no` 等联系/敏感字段。
+
 ## 认证 `/api/auth`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | /register | 手机号注册（支持 invited_by 邀请归因） |
+| POST | /sms-code | 短信验证码（功能入口，未配置时 `available:false`） |
+| POST | /register | 手机号注册，**必填 `agent_code`**（归属红娘邀请码），角色固定 `seeker` |
 | POST | /login | 手机号密码 / 微信登录 |
-| GET | /me | 账户资料 |
-| PUT | /profile | 账户昵称/头像（与名片资料分离） |
+| GET | /me | 账户资料（含 `role`、`is_admin`、`agent`、`agent_matchmaker_id`） |
+| PUT | /profile | 账户昵称/头像（users 层，与婚恋资料分离） |
 | GET | /invite-code | 邀请码（匿名放行） |
+| GET | /matchmakers | 可选归属红娘列表（注册页下拉） |
+| POST | /become-matchmaker/cdk | CDK 兑换成为红娘 |
+| POST | /become-matchmaker/pay | 创建红娘付费入驻订单（`order_type='matchmaker'`） |
+| GET | /distribution | 红娘分销数据（邀请码、名下相亲者、下级红娘、佣金明细） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
 
 ## 资料 `/api/profile`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET/PUT | /mine | 我的婚恋资料读写 |
-| GET | /:id | 他人资料（记录「谁看过我」、隐身不记） |
+| GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；编辑走本地一致性审核 |
+| GET | /:id | 他人资料：**未解锁仅摘要 `brief` + `locked:true`**；解锁/会员后白名单完整资料，永不含联系信息 |
 | POST | /location | 上报经纬度（虚拟定位风控） |
-| POST | /verifications | 提交认证材料 |
+| POST | /verifications | 提交认证材料（本地审核优先，通过即授勋章） |
 | GET | /verifications/mine | 我的认证记录 |
 | GET | /visits | 谁看过我（VIP 权益） |
+| GET | /unlocks | 我解锁过的资料 |
 | POST/DELETE | /block/:id | 屏蔽/解除 |
 | GET | /blocks | 屏蔽列表 |
-| GET | /greet-templates | 破冰语与礼物列表 |
 
 ## 发现 `/api/discover`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | /nearby | 附近的人（radius_km、gender、年龄/学历筛选、分级模糊距离+加权） |
-| GET | /encounters | 近 7 天相遇轨迹交集 |
+| GET | /nearby | 附近的人（仅 `seeker`；未解锁仅摘要；分级模糊距离+加权） |
+| GET | /encounters | 近 7 天相遇轨迹交集（未解锁仅摘要） |
 
-## 互动 `/api/interaction`
+## 付费解锁、中意与约见 `/api/access`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | /greet | 打招呼/礼物（免费每日限额、VIP 无限、1 小时去重） |
-| GET | /greetings | 收到的/发出的招呼 |
-| POST | /greetings/:id/respond | 接受/拒绝（接受即互相关注+建会话） |
-| POST | /like/:id | 喜欢/取消（双向奔赴解锁聊天） |
-| GET | /conversations | 我的会话 |
-| POST | /messages | 发消息（双向奔赴或 VIP） |
-| GET | /messages/:convId | 拉取会话消息 |
+| POST | /unlock | 创建单次付费查看订单（`order_type='view_unlock'`） |
+| POST | /interests | 表达中意（须先解锁或会员；记录双方红娘） |
+| GET | /interests | 我的中意单 |
+| POST | /interests/:id/decline | 婉拒中意 |
+| GET | /arrangements | 我的面约见 |
 
-## 红娘/匹配 `/api/match`
+## 红娘工作台 `/api/match`
 | 方法 | 路径 | 权限 | 说明 |
 |---|---|---|---|
-| GET | /workbench/crm | 红娘/管理员 | CRM 列表 |
-| PUT | /workbench/crm/:userId | 红娘/管理员 | 打标签/改生命周期 |
+| GET/PUT | /workbench/crm | 红娘/管理员 | CRM 列表 `{items}` / 打标签与生命周期 |
 | GET | /workbench/candidates | 红娘/管理员 | 系统初筛推荐候选 |
-| GET | /workbench/verifications | 红娘/管理员 | 待审核认证 |
+| GET | /workbench/verifications | 红娘/管理员 | 待人工复核认证 |
 | POST | /workbench/verifications/:id/review | 红娘/管理员 | 审核通过/驳回（授勋章） |
-| GET/POST | /workbench/intros | 红娘/管理员 | 牵线发卡 |
-| GET | /intros | 用户 | 我的牵线 |
-| POST | /intros/:id/respond | 用户 | 同意/拒绝牵线（双方同意建三方群） |
+| GET | /workbench/audit-logs | 红娘/管理员 | 本地审核日志 |
+| GET | /workbench/interests | 红娘/管理员 | 需组织约见的中意单 |
+| GET/POST | /workbench/arrangements | 红娘/管理员 | 面约见列表 / 依中意创建约见（自动识别单/双红娘） |
+| POST | /workbench/arrangements/:id/confirm | 红娘/管理员 | 接单确认（双红娘时双方确认后生效） |
+| POST | /workbench/arrangements/:id/schedule | 红娘/管理员 | 排定时间地点 |
+| POST | /workbench/arrangements/:id/finish | 红娘/管理员 | 记录面约反馈闭环 |
+| GET/POST | /workbench/cdks | 红娘/管理员 | CDK 列表 / 发放 |
+| GET | /workbench/distribution | 红娘/管理员 | 分销数据 |
+| POST | /virtual-phone | 登录用户 | 线下见面虚拟号码保护（功能入口） |
 | GET/POST | /activities | 公开/红娘 | 线下活动列表/创建 |
-| POST | /activities/:id/signup | 用户 | 报名活动 |
+| POST | /activities/:id/signup | 登录用户 | 报名活动 |
 
-## 会员 `/api/membership`
+## 会员与订单 `/api/membership`
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | /plans | 套餐列表（种子配置） |
-| GET | /mine | 我的会员状态 |
+| GET | /mine | 我的会员状态与解锁/入驻定价 |
 | GET | /orders | 我的订单 |
-| POST | /orders | 下单 |
-| POST | /orders/:id/pay | 支付确认（幂等激活，可替换第三方支付） |
+| POST | /orders | 创建会员订阅订单 |
+| POST | /orders/view-unlock | 单次付费解锁订单 |
+| POST | /orders/matchmaker | 红娘入驻订单 |
+| POST | /orders/:id/pay | 支付确认（幂等激活并结算分佣） |
 | POST | /redeem-points | 积分兑换时长 |
+| POST | /notify | 第三方支付网关异步回调入口（幂等） |
 
 ## 动态 `/api/feed`
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | / | 圈层广场 |
 | GET | /mine | 我的动态 |
-| POST | / | 发布动态 |
+| POST | / | 发布动态（本地审核拦截联系方式外泄与敏感词） |
 | POST | /:id/like | 点赞 |
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
-## 后台 `/api/admin`（仅 admin）
-GET `/config`（GROUPS 分组运营参数 + 第三方服务状态）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/risk-logs`、GET `/stats`、POST `/users/:id/role`、POST `/users/:id/status`
-
-## 第三方服务功能入口
-POST `/auth/sms-code` 短信验证码、POST `/match/virtual-phone` 虚拟号码、POST `/membership/notify` 支付回调；未配置服务商时返回 `available:false` 或走内置桩，不阻塞主流程。
+## 后台 `/api/admin`（`is_admin`）
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/stats`、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`

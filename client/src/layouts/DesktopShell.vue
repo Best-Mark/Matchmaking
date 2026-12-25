@@ -28,7 +28,7 @@ import { currentUser, clearToken, saveUser } from '../utils/auth'
 const route = useRoute()
 const router = useRouter()
 const user = computed(() => currentUser())
-const items = computed(() => navForRole(user.value?.role))
+const items = computed(() => navForRole(user.value))
 const currentLabel = computed(() => (NAV.find(n => n.path === route.path) || {}).label || '同城缘')
 function logout() { clearToken(); saveUser(null); router.push('/login') }
 </script>

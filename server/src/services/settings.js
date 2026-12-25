@@ -14,13 +14,26 @@ const GROUPS = [
     ]
   },
   {
-    key: 'interaction', label: '打招呼与互动',
+    key: 'matchmaker', label: '红娘入驻与分销',
     fields: [
-      { key: 'daily_greeting_free', label: '免费会员每日打招呼次数', type: 'number' },
-      { key: 'greeting_dedup_hours', label: '同一对象重复打招呼冷却（小时）', type: 'number' },
-      { key: 'greet_templates', label: '预设破冰语（JSON 数组）', type: 'json' },
-      { key: 'gifts', label: '虚拟礼物（JSON 数组：code/name/points）', type: 'json' },
-      { key: 'message_max_len', label: '单条消息最大字数', type: 'number' }
+      { key: 'matchmaker_fee_cents', label: '红娘入驻费（分，0=免付费仅 CDK）', type: 'number' },
+      { key: 'view_unlock_cents', label: '相亲者单次解锁查看资料价格（分）', type: 'number' },
+      { key: 'commission_rate_seeker', label: '归属红娘分佣比例（0~1，按下属相亲者付费订单）', type: 'number' },
+      { key: 'commission_rate_subagent', label: '上级红娘分销佣金比例（0~1，按下级红娘入驻/订单）', type: 'number' },
+      { key: 'cdk_prefix', label: 'CDK 前缀', type: 'text' },
+      { key: 'matchmaker_min_age', label: '红娘最低年龄', type: 'number' },
+      { key: 'matchmaker_max_age', label: '红娘最高年龄', type: 'number' }
+    ]
+  },
+  {
+    key: 'local_audit', label: '本地审核规则',
+    hint: '审核优先本地自动完成；需证件 OCR/公安比对等本地无法判定的材料转红娘人工复核。',
+    fields: [
+      { key: 'local_audit_idcard', label: '身份证校验位与生日/性别一致性', type: 'switch' },
+      { key: 'local_audit_profile_consistency', label: '资料完整度与年龄区间校验', type: 'switch' },
+      { key: 'local_audit_contact_leak', label: '动态/资料联系方式外泄拦截', type: 'switch' },
+      { key: 'local_audit_sensitive_words', label: '敏感词拦截', type: 'switch' },
+      { key: 'local_audit_sensitive_dict', label: '敏感词库（JSON 数组）', type: 'json' }
     ]
   },
   {

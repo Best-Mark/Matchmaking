@@ -15,10 +15,13 @@ function get(sql, params = []) { return db.prepare(sql).get(...params) || null }
 function all(sql, params = []) { return db.prepare(sql).all(...params) || [] }
 function run(sql, params = []) { return db.prepare(sql).run(...params) }
 function exec(sql) { return db.exec(sql) }
+let txDepth = 0
 function tx(fn) {
+  if (txDepth > 0) return fn() // 可重入：嵌套事务复用外层事务
   db.exec('BEGIN IMMEDIATE')
-  try { const r = fn(); db.exec('COMMIT'); return r }
-  catch (e) { try { db.exec('ROLLBACK') } catch (_) {} throw e }
+  txDepth++
+  try { const r = fn(); db.exec('COMMIT'); txDepth--; return r }
+  catch (e) { txDepth--; try { db.exec('ROLLBACK') } catch (_) {} throw e }
 }
 function addColumnIfMissing(table, column, ddl) {
   const cols = all(`PRAGMA table_info(${table})`).map(c => c.name)
@@ -247,17 +250,101 @@ function migrate() {
     value TEXT NOT NULL,
     updated_at TEXT NOT NULL
   );
+  -- 红娘分销 / CDK / 付费查看 / 中意约见 / 本地审核
+  CREATE TABLE IF NOT EXISTS cdks (
+    id TEXT PRIMARY KEY,
+    code TEXT UNIQUE NOT NULL,
+    batch TEXT NOT NULL DEFAULT '',
+    role_target TEXT NOT NULL DEFAULT 'matchmaker',
+    status TEXT NOT NULL DEFAULT 'unused',
+    max_uses INTEGER NOT NULL DEFAULT 1,
+    used_count INTEGER NOT NULL DEFAULT 0,
+    expires_at TEXT,
+    issuer_id TEXT,
+    issued_to TEXT,
+    used_by TEXT,
+    created_at TEXT NOT NULL,
+    used_at TEXT
+  );
+  CREATE INDEX IF NOT EXISTS idx_cdks_code ON cdks(code, status);
+  CREATE TABLE IF NOT EXISTS commissions (
+    id TEXT PRIMARY KEY,
+    agent_id TEXT NOT NULL,
+    from_user_id TEXT NOT NULL,
+    order_id TEXT NOT NULL DEFAULT '',
+    amount_cents INTEGER NOT NULL DEFAULT 0,
+    rate REAL NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'seeker_pay',
+    status TEXT NOT NULL DEFAULT 'settled',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_commissions_agent ON commissions(agent_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS view_unlocks (
+    id TEXT PRIMARY KEY,
+    viewer_id TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    order_id TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_unlocks_viewer ON view_unlocks(viewer_id, target_id);
+  CREATE TABLE IF NOT EXISTS interests (
+    id TEXT PRIMARY KEY,
+    from_user TEXT NOT NULL,
+    to_user TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_interests_users ON interests(from_user, to_user);
+  CREATE TABLE IF NOT EXISTS date_arrangements (
+    id TEXT PRIMARY KEY,
+    interest_id TEXT NOT NULL DEFAULT '',
+    user_a TEXT NOT NULL,
+    user_b TEXT NOT NULL,
+    matchmaker_a TEXT NOT NULL,
+    matchmaker_b TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    ma_status TEXT NOT NULL DEFAULT 'pending',
+    mb_status TEXT NOT NULL DEFAULT 'pending',
+    meeting_at TEXT NOT NULL DEFAULT '',
+    meeting_place TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    feedback_a TEXT NOT NULL DEFAULT '',
+    feedback_b TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_arrangements_mm ON date_arrangements(matchmaker_a, matchmaker_b, status);
+  CREATE TABLE IF NOT EXISTS local_audit_logs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    target_type TEXT NOT NULL,
+    target_id TEXT NOT NULL DEFAULT '',
+    decision TEXT NOT NULL,
+    reasons TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_audit_user ON local_audit_logs(user_id, created_at DESC);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
   addColumnIfMissing('users', 'wx_avatar', "TEXT")
   addColumnIfMissing('users', 'invite_code', "TEXT UNIQUE")
   addColumnIfMissing('users', 'points', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('users', 'is_admin', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('users', 'agent_matchmaker_id', "TEXT")
+  addColumnIfMissing('orders', 'order_type', "TEXT NOT NULL DEFAULT 'membership'")
+  addColumnIfMissing('orders', 'target_id', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('orders', 'agent_id', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('profiles', 'invisible', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('profiles', 'privacy_zones', "TEXT NOT NULL DEFAULT '[]'")
   addColumnIfMissing('profiles', 'completeness', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('matchmaker_intros', 'a_yes', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('matchmaker_intros', 'b_yes', "INTEGER NOT NULL DEFAULT 0")
+  // 老库角色自愈：user->seeker，admin->matchmaker+is_admin=1
+  exec("UPDATE users SET role='seeker' WHERE role='user'")
+  exec("UPDATE users SET role='matchmaker', is_admin=1 WHERE role='admin'")
 
   // 幂等种子配置（INSERT OR IGNORE 绝不覆盖已存值；全部运营参数由 settings.js GROUPS 管理）
   const ts = new Date().toISOString()
@@ -301,6 +388,20 @@ function migrate() {
     ['activity_default_capacity', '20'],
     ['moment_max_images', '9'],
     ['profile_max_photos', '12'],
+    // 红娘入驻 / 分销 / CDK
+    ['matchmaker_fee_cents', '19900'],
+    ['view_unlock_cents', '1990'],
+    ['commission_rate_seeker', '0.20'],
+    ['commission_rate_subagent', '0.10'],
+    ['cdk_prefix', 'MM'],
+    ['matchmaker_min_age', '22'],
+    ['matchmaker_max_age', '55'],
+    // 本地审核规则
+    ['local_audit_idcard', '1'],
+    ['local_audit_profile_consistency', '1'],
+    ['local_audit_contact_leak', '1'],
+    ['local_audit_sensitive_words', '1'],
+    ['local_audit_sensitive_dict', JSON.stringify(['婚托','诈骗','裸聊','色情','刷单','办证','加微信','加V','私下联系','站外交易','兼职日结'])],
     // 第三方服务接入（默认全关，走内置桩/人工复核）
     ['provider_realname_enabled', '0'], ['provider_realname_url', ''], ['provider_realname_key', ''],
     ['provider_education_enabled', '0'], ['provider_education_url', ''],

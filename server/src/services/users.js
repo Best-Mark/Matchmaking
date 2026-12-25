@@ -3,13 +3,17 @@ const { get, all, run, tx } = require('../db')
 const { hashPassword, verifyPassword, signToken } = require('../utils/auth')
 const { now, uid, isVipActive, vipLevel } = require('../utils/helpers')
 const settings = require('./settings')
+const commissions = require('./commissions')
 
 const PHONE_RE = /^1[3-9]\d{9}$/
 
+// 业务角色仅 seeker(相亲者) / matchmaker(红娘)；is_admin 是平台运维权限标志
 function publicUser(u) {
   if (!u) return null
   return {
     id: u.id, nickname: u.nickname, avatar: u.avatar, role: u.role,
+    is_admin: !!u.is_admin,
+    agent_matchmaker_id: u.agent_matchmaker_id || null,
     vip_level: vipLevel(u), vip_expires_at: u.vip_expires_at,
     points: u.points, invite_code: u.invite_code, created_at: u.created_at
   }
@@ -24,31 +28,26 @@ function ensureProfile(userId) {
   run('INSERT OR IGNORE INTO profiles(user_id,updated_at) VALUES(?,?)', [userId, now()])
 }
 
-function genInviteCode() {
-  for (let i = 0; i < 10; i++) {
-    const code = 'M' + uid().slice(0, 8).toUpperCase()
-    if (!get('SELECT id FROM users WHERE invite_code=?', [code])) return code
-  }
-  return 'M' + Date.now().toString(36).toUpperCase()
-}
-
-function register({ phone, password, nickname, wx_openid, wx_nickname, wx_avatar, invited_by }) {
+function register({ phone, password, nickname, wx_openid, wx_nickname, wx_avatar, agent_code }) {
   if (!phone || !PHONE_RE.test(String(phone))) throw Object.assign(new Error('请输入正确手机号'), { status: 400 })
   if (password !== undefined && String(password).length < 6) throw Object.assign(new Error('密码至少 6 位'), { status: 400 })
+  if (!agent_code) throw Object.assign(new Error('注册需填写邀请你的红娘码'), { status: 400 })
+  const agent = get("SELECT id FROM users WHERE invite_code=? AND role='matchmaker' AND status='active'", [String(agent_code).trim()])
+  if (!agent) throw Object.assign(new Error('红娘邀请码无效'), { status: 400 })
   if (get('SELECT id FROM users WHERE phone=?', [phone])) throw Object.assign(new Error('该手机号已注册'), { status: 409 })
   const ts = now()
   const id = uid('u_')
-  const inviter = invited_by ? get('SELECT id FROM users WHERE invite_code=? OR id=?', [invited_by, invited_by]) : null
   tx(() => {
-    run(`INSERT INTO users(id,phone,password_hash,wx_openid,wx_nickname,wx_avatar,role,status,nickname,avatar,invite_code,invited_by,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
+    run(`INSERT INTO users(id,phone,password_hash,wx_openid,wx_nickname,wx_avatar,role,status,nickname,avatar,invite_code,invited_by,agent_matchmaker_id,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [
       id, String(phone), password ? hashPassword(password) : null,
       wx_openid || null, wx_nickname || '', wx_avatar || '',
-      'user', 'active', String(nickname || '').slice(0, 30) || String(wx_nickname || '').slice(0, 30) || '新会员',
-      wx_avatar || '', genInviteCode(), inviter ? inviter.id : null, ts, ts
+      'seeker', 'active', String(nickname || '').slice(0, 30) || String(wx_nickname || '').slice(0, 30) || '新会员',
+      wx_avatar || '', commissions.genInviteCode(), agent.id, agent.id, ts, ts
     ])
     ensureProfile(id)
     ensureCrm(id)
+    run('UPDATE crm_profiles SET matchmaker_id=?, updated_at=? WHERE user_id=?', [agent.id, ts, id])
   })
   return { token: signToken({ uid: id }), user: publicUser(get('SELECT * FROM users WHERE id=?', [id])) }
 }
@@ -62,10 +61,7 @@ function login({ phone, password, wx_openid, wx_nickname, wx_avatar }) {
       if (u) run('UPDATE users SET wx_openid=?, wx_nickname=?, wx_avatar=?, updated_at=? WHERE id=?',
         [wx_openid, wx_nickname || '', wx_avatar || '', now(), u.id])
     }
-    if (!u && phone && PHONE_RE.test(String(phone))) {
-      return register({ phone, wx_openid, wx_nickname, wx_avatar })
-    }
-    if (!u) throw Object.assign(new Error('微信账号未绑定手机号'), { status: 400 })
+    if (!u) throw Object.assign(new Error('微信账号未绑定手机号，请使用手机号注册'), { status: 400 })
   } else {
     if (!phone || !PHONE_RE.test(String(phone))) throw Object.assign(new Error('请输入正确手机号'), { status: 400 })
     u = get('SELECT * FROM users WHERE phone=?', [phone])
@@ -82,7 +78,9 @@ function getAccount(userId) {
   if (!u) return null
   return Object.assign(publicUser(u), {
     phone: u.phone, wx_nickname: u.wx_nickname, wx_avatar: u.wx_avatar,
-    invited_by: u.invited_by, last_login_at: u.last_login_at
+    invited_by: u.invited_by, last_login_at: u.last_login_at,
+    agent: commissions.myAgent(userId),
+    matchmaker_fee_cents: settings.num('matchmaker_fee_cents', 19900)
   })
 }
 

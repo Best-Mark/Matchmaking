@@ -1,13 +1,17 @@
 // 导航唯一真相源：H5 底部 tabbar、抽屉与 PC 侧栏共用
+// 业务角色仅 seeker(相亲者) / matchmaker(红娘)
 export const NAV = [
-  { path: '/discover', label: '发现', icon: '◎', tab: true, roles: ['user', 'matchmaker', 'admin'] },
-  { path: '/feed', label: '广场', icon: '◍', tab: true, roles: ['user', 'matchmaker', 'admin'] },
-  { path: '/chat', label: '消息', icon: '✉', tab: true, roles: ['user', 'matchmaker', 'admin'] },
-  { path: '/me', label: '我的', icon: '◉', tab: true, roles: ['user', 'matchmaker', 'admin'] },
-  { path: '/workbench', label: '红娘工作台', icon: '⚙', tab: false, roles: ['matchmaker', 'admin'] },
-  { path: '/admin', label: '管理后台', icon: '▤', tab: false, roles: ['admin'] }
+  { path: '/discover', label: '发现', icon: '◎', tab: true, roles: ['seeker', 'matchmaker'] },
+  { path: '/feed', label: '广场', icon: '◍', tab: true, roles: ['seeker', 'matchmaker'] },
+  { path: '/arrangements', label: '约见', icon: '✦', tab: true, roles: ['seeker', 'matchmaker'] },
+  { path: '/me', label: '我的', icon: '◉', tab: true, roles: ['seeker', 'matchmaker'] },
+  { path: '/workbench', label: '红娘工作台', icon: '⚙', tab: false, roles: ['matchmaker'] },
+  { path: '/distribution', label: '我的分销', icon: '◈', tab: false, roles: ['matchmaker'] },
+  { path: '/admin', label: '管理后台', icon: '▤', tab: false, roles: ['matchmaker'], adminOnly: true }
 ]
 
-export function navForRole(role, tabOnly = false) {
-  return NAV.filter(n => (!tabOnly || n.tab) && n.roles.includes(role || 'user'))
+export function navForRole(user, tabOnly = false) {
+  const role = user?.role || 'seeker'
+  const isAdmin = !!user?.is_admin
+  return NAV.filter(n => (!tabOnly || n.tab) && n.roles.includes(role) && (!n.adminOnly || isAdmin))
 }

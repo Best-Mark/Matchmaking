@@ -3,6 +3,7 @@ const { get, all, run, tx } = require('../db')
 const { now, uid, isVipActive, vipLevel } = require('../utils/helpers')
 const { withProvider } = require('../utils/http')
 const settings = require('./settings')
+const commissions = require('./commissions')
 
 function plans() {
   const p = settings.json('plans', [])
@@ -15,7 +16,9 @@ function myMembership(userId) {
     vip_level: vipLevel(u), vip_expires_at: u.vip_expires_at,
     active: isVipActive(u), points: u.points, plans: plans(),
     redeem_cost: settings.num('point_redeem_cost', 500),
-    redeem_days: settings.num('point_redeem_days', 1)
+    redeem_days: settings.num('point_redeem_days', 1),
+    view_unlock_cents: settings.num('view_unlock_cents', 1990),
+    matchmaker_fee_cents: settings.num('matchmaker_fee_cents', 19900)
   }
 }
 
@@ -23,30 +26,64 @@ function createOrder(userId, { plan_code, pay_channel = 'mock' }) {
   const plan = plans().find(p => p.code === plan_code)
   if (!plan) throw Object.assign(new Error('套餐不存在'), { status: 400 })
   const id = uid('o_')
-  run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?)`, [id, userId, plan.code, plan.name, plan.days, plan.amount_cents, 'pending', pay_channel, now()])
-  return { id, plan_code: plan.code, amount_cents: plan.amount_cents, status: 'pending', pay_channel }
+  run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?)`, [id, userId, plan.code, plan.name, plan.days, plan.amount_cents, 'pending', pay_channel, 'membership', now()])
+  return { id, order_type: 'membership', plan_code: plan.code, amount_cents: plan.amount_cents, status: 'pending', pay_channel }
 }
 
-// 支付回调/桩确认：幂等，重复确认不重复延长时长
+// 单次付费解锁查看某位相亲者的资料（不含任何联系信息）
+function createViewUnlockOrder(userId, targetId, { pay_channel = 'mock' } = {}) {
+  if (!targetId || targetId === userId) throw Object.assign(new Error('解锁对象无效'), { status: 400 })
+  const target = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [targetId])
+  if (!target) throw Object.assign(new Error('用户不存在'), { status: 404 })
+  const id = uid('o_')
+  const price = settings.num('view_unlock_cents', 1990)
+  run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,target_id,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, 'view_unlock', '单次查看资料', 0, price, 'pending', pay_channel, 'view_unlock', targetId, now()])
+  return { id, order_type: 'view_unlock', target_id: targetId, amount_cents: price, status: 'pending' }
+}
+
+// 红娘入驻付费订单（与 CDK 兑换二选一）
+function createMatchmakerOrder(userId, { pay_channel = 'mock' } = {}) {
+  const u = get('SELECT role FROM users WHERE id=?', [userId])
+  if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
+  if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
+  const fee = settings.num('matchmaker_fee_cents', 19900)
+  if (fee <= 0) throw Object.assign(new Error('当前入驻方式为 CDK 兑换'), { status: 400 })
+  const id = uid('o_')
+  run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?,?)`, [id, userId, 'matchmaker', '红娘入驻', 0, fee, 'pending', pay_channel, 'matchmaker', now()])
+  return { id, order_type: 'matchmaker', amount_cents: fee, status: 'pending' }
+}
+
+// 支付回调/桩确认：幂等，重复确认不重复生效
 function activateOrder(orderId, trade_no = '') {
   const o = get('SELECT * FROM orders WHERE id=?', [orderId])
   if (!o) throw Object.assign(new Error('订单不存在'), { status: 404 })
   if (o.status === 'paid') return o
-  const plan = plans().find(p => p.code === o.plan_code)
-  const level = plan && plan.level ? Number(plan.level) : 1
   tx(() => {
-    run('UPDATE orders SET status=?, trade_no=?, paid_at=? WHERE id=? AND status=?',
+    const updated = run('UPDATE orders SET status=?, trade_no=?, paid_at=? WHERE id=? AND status=?',
       ['paid', trade_no || ('MOCK' + Date.now()), now(), orderId, 'pending'])
-    const u = get('SELECT vip_level, vip_expires_at FROM users WHERE id=?', [o.user_id])
-    const base = u.vip_expires_at && u.vip_expires_at > now() ? new Date(u.vip_expires_at).getTime() : Date.now()
-    const expires = new Date(base + o.days * 86400000).toISOString()
-    run('UPDATE users SET vip_level=?, vip_expires_at=?, updated_at=? WHERE id=?',
-      [Math.max(level, Number(u.vip_level) || 0), expires, now(), o.user_id])
-    if (level >= 2) run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [o.user_id, 'svip', now()])
-    // 商业化闭环：生命周期状态推进到 paid
-    run('UPDATE crm_profiles SET stage=?, updated_at=? WHERE user_id=?', ['paid', now(), o.user_id])
+    if (updated.changes === 0) return
+    if (o.order_type === 'matchmaker') {
+      commissions.activateMatchmaker(o.user_id, null)
+    } else if (o.order_type === 'view_unlock') {
+      run('INSERT OR IGNORE INTO view_unlocks(id,viewer_id,target_id,order_id,created_at) VALUES(?,?,?,?,?)',
+        [uid('vu_'), o.user_id, o.target_id, o.id, now()])
+    } else {
+      const plan = plans().find(p => p.code === o.plan_code)
+      const level = plan && plan.level ? Number(plan.level) : 1
+      const u = get('SELECT vip_level, vip_expires_at FROM users WHERE id=?', [o.user_id])
+      const base = u.vip_expires_at && u.vip_expires_at > now() ? new Date(u.vip_expires_at).getTime() : Date.now()
+      const expires = new Date(base + o.days * 86400000).toISOString()
+      run('UPDATE users SET vip_level=?, vip_expires_at=?, updated_at=? WHERE id=?',
+        [Math.max(level, Number(u.vip_level) || 0), expires, now(), o.user_id])
+      if (level >= 2) run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [o.user_id, 'svip', now()])
+    }
+    run("UPDATE crm_profiles SET stage='paid', updated_at=? WHERE user_id=?", [now(), o.user_id])
   })
+  // 佣金结算在主事务外，异常不拖垮支付主流程
+  try { commissions.settleForOrder(get('SELECT * FROM orders WHERE id=?', [orderId])) } catch (e) { console.error('[commission error]', e.message) }
   return get('SELECT * FROM orders WHERE id=?', [orderId])
 }
 
@@ -89,4 +126,4 @@ function myOrders(userId) {
   return all('SELECT * FROM orders WHERE user_id=? ORDER BY created_at DESC LIMIT 30', [userId])
 }
 
-module.exports = { plans, myMembership, createOrder, activateOrder, payOrder, redeemPoints, myOrders }
+module.exports = { plans, myMembership, createOrder, createViewUnlockOrder, createMatchmakerOrder, activateOrder, payOrder, redeemPoints, myOrders }

@@ -19,195 +19,198 @@ const server = app.listen(0, '127.0.0.1', async () => {
     const r = await fetch(base + p, { method, headers: h, body: body === undefined ? undefined : JSON.stringify(body) })
     return { status: r.status, data: await r.json().catch(() => ({})) }
   }
+  function assertNoContact(obj, label) {
+    const s = JSON.stringify(obj)
+    for (const bad of ['"phone"', '13800001111', '13800002222', '13800003333', '"wx_openid"', '"id_no"']) {
+      assert(!s.includes(bad), `${label} 泄漏联系/敏感字段 ${bad}`)
+    }
+  }
   async function test(name, fn) {
     try { await fn(); pass++; console.log('  ✓ ' + name) }
     catch (e) { fail++; console.error('  ✗ ' + name + ' => ' + e.message) }
   }
+  const W = [7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2], C = '10X98765432'
+  function idCard(prefix17) {
+    let sum = 0
+    for (let i = 0; i < 17; i++) sum += Number(prefix17[i]) * W[i]
+    return prefix17 + C[sum % 11]
+  }
   try {
     console.log('[smoke] DATA_DIR=' + tmp)
-    await test('健康检查 + 动态域名', async () => {
+    await test('健康检查 + 动态域名 + 匿名邀请码永不 401', async () => {
       const r = await call('GET', '/health')
-      assert.strictEqual(r.status, 200)
-      assert(r.data.origin)
+      assert.strictEqual(r.status, 200); assert(r.data.origin)
+      const c = await call('GET', '/auth/invite-code')
+      assert.strictEqual(c.status, 200); assert.strictEqual(c.data.code, '')
     })
-    await test('匿名 invite-code 永不 401（分享兜底链路）', async () => {
-      const r = await call('GET', '/auth/invite-code')
-      assert.strictEqual(r.status, 200)
-      assert.strictEqual(r.data.code, '')
+    let A, B, C, M1, M2, AD
+    await test('注册必须归属红娘（邀请码必填 + 有效性校验）', async () => {
+      const noAgent = await call('POST', '/auth/register', { phone: '13800001111', password: 'pass123456' })
+      assert.strictEqual(noAgent.status, 400)
+      const badAgent = await call('POST', '/auth/register', { phone: '13800001111', password: 'pass123456', agent_code: 'BAD' })
+      assert.strictEqual(badAgent.status, 400)
     })
-    let A, B, MM, AD
-    await test('注册 A/B + 管理员/红娘种子登录', async () => {
-      A = await call('POST', '/auth/register', { phone: '13800001111', password: 'pass123456', nickname: '小梅' })
-      B = await call('POST', '/auth/register', { phone: '13800002222', password: 'pass123456', nickname: '小李', invited_by: A.data.user.invite_code })
-      MM = await call('POST', '/auth/login', { phone: '13900000000', password: 'matchmaker123' })
+    await test('注册 A/B/C 分别归属红娘 M1/M2/M1 + 管理员登录', async () => {
+      M1 = await call('POST', '/auth/login', { phone: '13900000000', password: 'matchmaker123' })
+      M2 = await call('POST', '/auth/login', { phone: '13900000001', password: 'matchmaker123' })
       AD = await call('POST', '/auth/login', { phone: '13800000000', password: 'admin123456' })
-      assert.strictEqual(A.status, 200); assert.strictEqual(B.status, 200)
-      assert.strictEqual(MM.status, 200); assert.strictEqual(AD.status, 200)
-      assert.strictEqual(MM.data.user.role, 'matchmaker')
-      assert.strictEqual(AD.data.user.role, 'admin')
+      A = await call('POST', '/auth/register', { phone: '13800001111', password: 'pass123456', nickname: '小梅', agent_code: 'MM-AGENT-001' })
+      B = await call('POST', '/auth/register', { phone: '13800002222', password: 'pass123456', nickname: '小李', agent_code: 'MM-AGENT-002' })
+      C = await call('POST', '/auth/register', { phone: '13800003333', password: 'pass123456', nickname: '小张', agent_code: 'MM-AGENT-001' })
+      for (const r of [M1, M2, AD, A, B, C]) assert.strictEqual(r.status, 200)
+      assert.strictEqual(A.data.user.role, 'seeker'); assert.strictEqual(M1.data.user.role, 'matchmaker')
+      assert.strictEqual(AD.data.user.is_admin, true); assert.strictEqual(M1.data.user.is_admin, false)
+      assert.strictEqual(A.data.user.agent_matchmaker_id, M1.data.user.id)
+      assert.strictEqual(B.data.user.agent_matchmaker_id, M2.data.user.id)
     })
-    await test('邀请归因落库', async () => {
-      const r = await call('GET', '/auth/me', undefined, B.data.token)
-      assert.strictEqual(r.data.user.invited_by, A.data.user.id)
-    })
-    const ta = A.data.token, tb = B.data.token, tm = MM.data.token, tad = AD.data.token
+    const ta = A.data.token, tb = B.data.token, tc = C.data.token
+    const tm1 = M1.data.token, tm2 = M2.data.token, tad = AD.data.token
     const ua = A.data.user.id, ub = B.data.user.id
-    await test('资料编辑 + 完整度 + 账户/婚恋资料分离', async () => {
-      const r = await call('PUT', '/profile/mine', {
+    await test('资料编辑 + 本地审核拦截联系方式外泄 + 本地审核日志', async () => {
+      const leak = await call('PUT', '/profile/mine', { about: '联系我 13800001111' }, ta)
+      assert.strictEqual(leak.status, 400)
+      const bad = await call('PUT', '/profile/mine', { about: '加微信私聊 wx:abc12345' }, ta)
+      assert.strictEqual(bad.status, 400)
+      const ok = await call('PUT', '/profile/mine', {
         gender: 2, birth_year: 1995, height: 165, city: '成都', district: '高新',
         education: '本科', occupation: '教师', occupation_type: '教师', income: '1万-2万',
-        marital: '未婚', house: '有房', about: '热爱生活', marriage_view: '三观契合',
-        tags: ['读书', '健身'], photos: ['https://x/a.jpg']
+        marital: '未婚', house: '有房', about: '热爱读书与旅行', marriage_view: '三观契合',
+        tags: ['读书'], photos: ['https://x/a.jpg']
       }, ta)
-      assert.strictEqual(r.status, 200)
-      assert(r.data.profile.completeness >= 80)
+      assert.strictEqual(ok.status, 200)
+      assertNoContact(ok.data, '我的资料')
       await call('PUT', '/profile/mine', {
-        gender: 1, birth_year: 1992, height: 175, city: '成都', district: '锦江',
-        education: '本科', occupation: '软件工程师', income: '1万-2万', about: 'IT'
+        gender: 1, birth_year: 1992, height: 175, city: '成都', education: '本科',
+        occupation: '软件工程师', income: '1万-2万', about: 'IT 从业者'
       }, tb)
-      const acc = await call('PUT', '/auth/profile', { nickname: '账户昵称A' }, ta)
-      assert.strictEqual(acc.data.user.nickname, '账户昵称A')
-      const prof = await call('GET', '/profile/mine', undefined, ta)
-      assert.strictEqual(prof.data.profile.nickname, '账户昵称A') // nickname 来自 users 层
+      await call('PUT', '/profile/mine', { gender: 1, birth_year: 1993, city: '成都', about: '本地工作' }, tc)
+      const logs = await call('GET', '/profile/mine', undefined, ta)
+      assert(logs.data.audit_logs.length >= 3)
     })
-    await test('定位 + 附近的人 + 分级模糊距离 + 加权', async () => {
-      assert.strictEqual((await call('POST', '/profile/location', { lat: 30.657, lng: 104.066 }, ta)).status, 200)
-      assert.strictEqual((await call('POST', '/profile/location', { lat: 30.660, lng: 104.070 }, tb)).status, 200)
-      const r = await call('GET', '/discover/nearby?radius_km=5', undefined, ta)
-      assert.strictEqual(r.status, 200)
-      assert.strictEqual(r.data.items.length, 1)
-      assert(r.data.items[0].distance_label)
-      assert(r.data.items[0].match_score > 0)
-      assert.strictEqual(r.data.items[0].lat, undefined) // 不暴露精确坐标
-    })
-    await test('虚拟定位拦截', async () => {
-      const r = await call('POST', '/profile/location', { lat: 39.9, lng: 116.4 }, tb)
-      assert.strictEqual(r.status, 400)
-      const logs = await call('GET', '/admin/risk-logs', undefined, tad)
-      assert(logs.data.items.some(x => x.kind === 'virtual_location'))
-    })
-    await test('隐私区域自动隐藏', async () => {
-      await call('PUT', '/profile/mine', { privacy_zones: [{ lat: 30.660, lng: 104.070, radius_km: 1 }] }, ta)
-      const r = await call('GET', '/discover/nearby?radius_km=5', undefined, ta)
-      assert.strictEqual(r.data.items.length, 0)
-      await call('PUT', '/profile/mine', { privacy_zones: [] }, ta)
-    })
-    await test('相遇轨迹交集', async () => {
-      const r = await call('GET', '/discover/encounters', undefined, ta)
-      assert.strictEqual(r.status, 200)
-      assert(r.data.items.some(x => x.user_id === ub))
-    })
-    let vid
-    await test('认证提交 + 红娘审核通过授勋章', async () => {
-      const s = await call('POST', '/profile/verifications', { type: 'realname', real_name: '张梅', id_no: '510100199501010023', material_url: 'https://x/id.jpg' }, ta)
-      assert.strictEqual(s.status, 201); vid = s.data.id
-      const p = await call('GET', '/match/workbench/verifications', undefined, tm)
-      assert(p.data.items.some(x => x.id === vid))
-      const rv = await call('POST', '/match/workbench/verifications/' + vid + '/review', { decision: 'approved' }, tm)
-      assert.strictEqual(rv.data.status, 'approved')
+    await test('本地审核：身份证校验位/性别一致性自动判 + 正确证件自动通过授勋章', async () => {
+      const badId = await call('POST', '/profile/verifications', { type: 'realname', real_name: '张梅', id_no: '510100199501010029' }, ta)
+      assert.strictEqual(badId.status, 201); assert.strictEqual(badId.data.status, 'rejected')
+      const good = await call('POST', '/profile/verifications', {
+        type: 'realname', real_name: '张梅', id_no: idCard('51010019950101002'), material_url: 'https://x/id.jpg'
+      }, ta)
+      assert.strictEqual(good.status, 201); assert.strictEqual(good.data.status, 'approved')
       const prof = await call('GET', '/profile/mine', undefined, ta)
       assert(prof.data.profile.badges.some(b => b.type === 'realname'))
+      assertNoContact(good.data, '认证结果')
     })
-    await test('打招呼限额/去重 + 接受 + 双向奔赴 + 聊天闸门', async () => {
-      const g = await call('POST', '/interaction/greet', { to_user: ub }, ta)
-      assert.strictEqual(g.status, 201)
-      const dup = await call('POST', '/interaction/greet', { to_user: ub }, ta)
-      assert.strictEqual(dup.status, 409)
-      const locked = await call('POST', '/interaction/messages', { to_user: ub, content: 'hi' }, ta)
-      assert.strictEqual(locked.status, 403)
-      const gi = await call('GET', '/interaction/greetings', undefined, tb)
-      const resp = await call('POST', '/interaction/greetings/' + gi.data.items[0].id + '/respond', { decision: 'accepted' }, tb)
-      assert.strictEqual(resp.status, 200)
-      const ok = await call('POST', '/interaction/messages', { to_user: ub, content: '你好，认识一下' }, ta)
+    await test('动态本地审核：联系方式外泄与敏感词拦截', async () => {
+      const bad = await call('POST', '/feed', { content: '加微信聊 13800001111' }, ta)
+      assert.strictEqual(bad.status, 400)
+      const block = await call('POST', '/feed', { content: '这里有婚托' }, ta)
+      assert.strictEqual(block.status, 400)
+      const ok = await call('POST', '/feed', { content: '周末爬山，记录生活' }, ta)
       assert.strictEqual(ok.status, 201)
-      const msgs = await call('GET', '/interaction/messages/' + ok.data.conv_id, undefined, tb)
-      assert(msgs.data.items.some(m => m.content === '你好，认识一下'))
     })
-    await test('谁看过我（免费拦截/VIP 解锁）', async () => {
-      await call('GET', '/profile/' + ua, undefined, tb)
-      const free = await call('GET', '/profile/visits', undefined, ta)
-      assert.strictEqual(free.data.allowed, false)
+    await test('相亲者付费查看闸门：未付费仅摘要、无联系信息、中意被拦', async () => {
+      const v = await call('GET', '/profile/' + ub, undefined, ta)
+      assert.strictEqual(v.status, 200); assert.strictEqual(v.data.locked, true)
+      assert(v.data.brief); assert.strictEqual(v.data.profile, undefined)
+      assertNoContact(v.data, '未解锁资料')
+      const it = await call('POST', '/access/interests', { to_user: ub }, ta)
+      assert.strictEqual(it.status, 403); assert.strictEqual(it.data.code, 'VIEW_LOCKED')
     })
-    let oid
-    await test('会员下单 + 支付幂等 + VIP 权益生效', async () => {
-      const o = await call('POST', '/membership/orders', { plan_code: 'month' }, ta)
-      assert.strictEqual(o.status, 201); oid = o.data.id
-      const p1 = await call('POST', '/membership/orders/' + oid + '/pay', {}, ta)
-      assert.strictEqual(p1.data.status, 'paid')
-      const p2 = await call('POST', '/membership/orders/' + oid + '/pay', {}, ta)
-      assert.strictEqual(p2.data.status, 'paid') // 幂等
-      const m = await call('GET', '/membership/mine', undefined, ta)
+    let unlockOrder
+    await test('单次付费解锁查看 + 归属红娘分佣 + 仍不含联系信息', async () => {
+      const o = await call('POST', '/access/unlock', { target_id: ub }, ta)
+      assert.strictEqual(o.status, 201); unlockOrder = o.data
+      assert.strictEqual(unlockOrder.order_type, 'view_unlock')
+      const p = await call('POST', '/membership/orders/' + unlockOrder.id + '/pay', {}, ta)
+      assert.strictEqual(p.data.status, 'paid')
+      const v = await call('GET', '/profile/' + ub, undefined, ta)
+      assert.strictEqual(v.data.locked, false)
+      assert.strictEqual(v.data.profile.occupation, '软件工程师')
+      assertNoContact(v.data, '已解锁资料')
+      const dist = await call('GET', '/auth/distribution', undefined, tm1)
+      assert(dist.data.total_cents > 0)
+    })
+    await test('中意 + 双红娘面约见（M1/M2 各自确认后生效）', async () => {
+      const it = await call('POST', '/access/interests', { to_user: ub }, ta)
+      assert.strictEqual(it.status, 201)
+      assert.strictEqual(it.data.matchmaker_a, M1.data.user.id)
+      assert.strictEqual(it.data.matchmaker_b, M2.data.user.id)
+      const ar = await call('POST', '/match/workbench/arrangements', { interest_id: it.data.id }, tm1)
+      assert.strictEqual(ar.status, 201)
+      assert.strictEqual(ar.data.status, 'pending')
+      assert.strictEqual(ar.data.two_matchmakers, true)
+      assert.strictEqual(ar.data.ma_status, 'confirmed')
+      assert.strictEqual(ar.data.mb_status, 'pending')
+      const c2 = await call('POST', '/match/workbench/arrangements/' + ar.data.id + '/confirm', { decision: 'confirmed' }, tm2)
+      assert.strictEqual(c2.data.status, 'confirmed')
+      const sch = await call('POST', '/match/workbench/arrangements/' + ar.data.id + '/schedule',
+        { meeting_at: '2026-12-28 14:00', meeting_place: '成都太古里' }, tm1)
+      assert.strictEqual(sch.data.status, 'scheduled')
+      const fin = await call('POST', '/match/workbench/arrangements/' + ar.data.id + '/finish', { feedback: '双方印象不错' }, tm2)
+      assert.strictEqual(fin.data.status, 'met')
+      const crm = await call('GET', '/match/workbench/crm', undefined, tm1)
+      assert(crm.data.items.some(x => x.user_id === ua && x.stage === 'met'))
+    })
+    await test('同一红娘下双相亲者约见（单红娘一次确认即生效）', async () => {
+      const o = await call('POST', '/access/unlock', { target_id: ua }, tc)
+      await call('POST', '/membership/orders/' + o.data.id + '/pay', {}, tc)
+      const it = await call('POST', '/access/interests', { to_user: ua }, tc)
+      assert.strictEqual(it.data.matchmaker_a, M1.data.user.id)
+      assert.strictEqual(it.data.matchmaker_b, M1.data.user.id)
+      const ar = await call('POST', '/match/workbench/arrangements', { interest_id: it.data.id }, tm1)
+      assert.strictEqual(ar.data.status, 'confirmed')
+      assert.strictEqual(ar.data.two_matchmakers, false)
+    })
+    await test('红娘注册：CDK 兑换 + 付费入驻 + 分销上下级归因', async () => {
+      const cdk = await call('POST', '/admin/cdks', { count: 2, batch: '冒烟批次' }, tad)
+      assert.strictEqual(cdk.status, 201); assert.strictEqual(cdk.data.codes.length, 2)
+      const dup = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, tm1)
+      assert.strictEqual(dup.status, 409)
+      const ok = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, ta)
+      assert.strictEqual(ok.status, 200); assert.strictEqual(ok.data.role, 'matchmaker')
+      assert.strictEqual((await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, tb)).status, 409)
+      const order = await call('POST', '/auth/become-matchmaker/pay', {}, tb)
+      assert.strictEqual(order.status, 201); assert.strictEqual(order.data.order_type, 'matchmaker')
+      const paid = await call('POST', '/membership/orders/' + order.data.id + '/pay', {}, tb)
+      assert.strictEqual(paid.data.status, 'paid')
+      const meB = await call('GET', '/auth/me', undefined, tb)
+      assert.strictEqual(meB.data.user.role, 'matchmaker')
+      const distM1 = await call('GET', '/auth/distribution', undefined, tm1)
+      assert(distM1.data.subagents >= 1)
+      const distM2 = await call('GET', '/auth/distribution', undefined, tm2)
+      assert(distM2.data.subagents >= 1)
+    })
+    await test('会员订阅 + 佣金结算', async () => {
+      const o = await call('POST', '/membership/orders', { plan_code: 'month' }, tc)
+      const p = await call('POST', '/membership/orders/' + o.data.id + '/pay', {}, tc)
+      assert.strictEqual(p.data.status, 'paid')
+      const m = await call('GET', '/membership/mine', undefined, tc)
       assert.strictEqual(m.data.vip_level, 1)
-      const v = await call('GET', '/profile/visits', undefined, ta)
-      assert.strictEqual(v.data.allowed, true)
-      assert(v.data.items.some(x => x.user_id === ub))
+      const dist = await call('GET', '/auth/distribution', undefined, tm1)
+      assert(dist.data.items.some(x => x.kind === 'seeker_pay'))
     })
-    await test('CRM 标签与生命周期 + 红娘牵线双方同意建群', async () => {
-      const c = await call('PUT', '/match/workbench/crm/' + ua, { internal_tags: ['性格内向', '急婚'], stage: 'active' }, tm)
-      assert.strictEqual(c.data.stage, 'active')
-      const i = await call('POST', '/match/workbench/intros', { user_a: ua, user_b: ub, card_text: '很契合' }, tm)
-      assert.strictEqual(i.status, 201)
-      await call('POST', '/match/intros/' + i.data.id + '/respond', { decision: 'accepted' }, ta)
-      const r = await call('POST', '/match/intros/' + i.data.id + '/respond', { decision: 'accepted' }, tb)
-      assert.strictEqual(r.data.status, 'grouped')
-      assert(r.data.group_id)
-    })
-    await test('动态社区 + 点赞 + 风控隐藏', async () => {
-      const m = await call('POST', '/feed', { content: '周末爬山' }, ta)
-      assert.strictEqual(m.status, 201)
-      const l = await call('POST', '/feed/' + m.data.id + '/like', {}, tb)
-      assert.strictEqual(l.data.liked, true)
-      const mod = await call('POST', '/feed/' + m.data.id + '/moderate', { status: 'hidden' }, tm)
-      assert.strictEqual(mod.data.status, 'hidden')
-      const list = await call('GET', '/feed', undefined, ta)
-      assert(!list.data.items.some(x => x.id === m.data.id))
-    })
-    await test('线下活动创建/报名/满额', async () => {
-      const a = await call('POST', '/match/activities', { title: '周末相亲局', city: '成都', capacity: 1 }, tm)
-      assert.strictEqual(a.status, 201)
-      assert.strictEqual((await call('POST', '/match/activities/' + a.data.id + '/signup', {}, ta)).status, 200)
-      assert.strictEqual((await call('POST', '/match/activities/' + a.data.id + '/signup', {}, tb)).status, 409)
-    })
-    await test('后台配置中心 GROUPS + 运营参数即时生效 + 统计 + 动态域名', async () => {
+    await test('后台配置中心 GROUPS/即时生效/密钥掩码 + 本地审核日志 + 统计', async () => {
       const c = await call('GET', '/admin/config', undefined, tad)
-      assert(c.data.groups.length >= 6)
+      assert(c.data.groups.length >= 7)
       assert(c.data.providers.length >= 8)
       assert(c.data.origin)
-      // 改打招呼限额，业务即时生效
-      assert.strictEqual((await call('PUT', '/admin/config/daily_greeting_free', { value: '1' }, tad)).status, 200)
-      const tpl = await call('GET', '/profile/greet-templates', undefined, ta)
-      assert(tpl.data.templates.length >= 1)
-      assert.strictEqual((await call('PUT', '/admin/config/daily_greeting_free', { value: '10' }, tad)).status, 200)
-      // 非法数字/JSON 被拒
-      assert.strictEqual((await call('PUT', '/admin/config/daily_greeting_free', { value: '-3' }, tad)).status, 400)
-      assert.strictEqual((await call('PUT', '/admin/config/plans', { value: '{bad' }, tad)).status, 400)
-      // 密钥只写不回显，掩码不覆盖库值
+      assert.strictEqual((await call('PUT', '/admin/config/view_unlock_cents', { value: '2500' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/view_unlock_cents', { value: '-1' }, tad)).status, 400)
       await call('PUT', '/admin/config/provider_pay_key', { value: 'sec123' }, tad)
       const c2 = await call('GET', '/admin/config', undefined, tad)
-      const payKey = c2.data.groups.flatMap(g => g.fields).find(f => f.key === 'provider_pay_key')
-      assert.strictEqual(payKey.value, '******')
-      await call('PUT', '/admin/config/provider_pay_key', { value: '******' }, tad)
-      assert.strictEqual((await call('GET', '/admin/config', undefined, tad)).data.groups.flatMap(g => g.fields).find(f => f.key === 'provider_pay_key').value, '******')
+      const keyField = c2.data.groups.flatMap(g => g.fields).find(f => f.key === 'provider_pay_key')
+      assert.strictEqual(keyField.value, '******')
+      const logs = await call('GET', '/admin/audit-logs', undefined, tad)
+      assert(logs.data.items.length >= 3)
       const s = await call('GET', '/admin/stats', undefined, tad)
-      assert.strictEqual(s.data.users, 4)
-      assert.strictEqual(s.data.paid_orders, 1)
+      assert.strictEqual(s.data.users, 6)
+      assert(s.data.arrangements >= 2)
     })
-    await test('第三方服务功能入口桩（未配置不阻塞）', async () => {
+    await test('第三方服务桩不阻塞 + 支付回调幂等', async () => {
       const sms = await call('POST', '/auth/sms-code', { phone: '13800001111' })
-      assert.strictEqual(sms.status, 200)
       assert.strictEqual(sms.data.available, false)
-      const vp = await call('POST', '/match/virtual-phone', { peer_id: ub }, ta)
-      assert.strictEqual(vp.status, 200)
+      const vp = await call('POST', '/match/virtual-phone', { peer_id: ub }, tc)
       assert.strictEqual(vp.data.available, false)
-      const p = await call('GET', '/admin/providers', undefined, tad)
-      assert(p.data.items.every(x => x.mode === 'fallback'))
-      const notify = await call('POST', '/membership/notify', { order_id: oid, trade_no: 'GW123' })
+      const notify = await call('POST', '/membership/notify', { order_id: unlockOrder.id, trade_no: 'GW1' })
       assert.strictEqual(notify.data.status, 'paid')
-    })
-    await test('屏蔽双向生效', async () => {
-      await call('POST', '/profile/block/' + ub, {}, ta)
-      const r = await call('GET', '/discover/nearby?radius_km=5', undefined, ta)
-      assert.strictEqual(r.data.items.length, 0)
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {

@@ -7,13 +7,15 @@ const routes = [
   { path: '/discover', component: () => import('../views/Discover.vue') },
   { path: '/profile/:id', component: () => import('../views/ProfileView.vue') },
   { path: '/feed', component: () => import('../views/Feed.vue') },
-  { path: '/chat', component: () => import('../views/Chat.vue') },
+  { path: '/arrangements', component: () => import('../views/Arrangements.vue') },
   { path: '/me', component: () => import('../views/Me.vue') },
   { path: '/me/account', component: () => import('../views/AccountProfile.vue') },
   { path: '/me/profile', component: () => import('../views/ProfileEdit.vue') },
   { path: '/me/membership', component: () => import('../views/Membership.vue') },
-  { path: '/workbench', component: () => import('../views/Workbench.vue'), meta: { roles: ['matchmaker', 'admin'] } },
-  { path: '/admin', component: () => import('../views/Admin.vue'), meta: { roles: ['admin'], standalone: true } }
+  { path: '/me/become-matchmaker', component: () => import('../views/BecomeMatchmaker.vue') },
+  { path: '/distribution', component: () => import('../views/Distribution.vue'), meta: { roles: ['matchmaker'] } },
+  { path: '/workbench', component: () => import('../views/Workbench.vue'), meta: { roles: ['matchmaker'] } },
+  { path: '/admin', component: () => import('../views/Admin.vue'), meta: { adminOnly: true, standalone: true } }
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })
@@ -21,11 +23,9 @@ const router = createRouter({ history: createWebHistory(), routes })
 router.beforeEach((to, from, next) => {
   if (to.meta.public) return next()
   if (!getToken()) return next('/login?redirect=' + encodeURIComponent(to.fullPath))
-  const roles = to.meta.roles
-  if (roles) {
-    const u = currentUser()
-    if (!u || !roles.includes(u.role)) return next('/me')
-  }
+  const u = currentUser()
+  if (to.meta.roles && (!u || !to.meta.roles.includes(u.role))) return next('/me')
+  if (to.meta.adminOnly && (!u || !u.is_admin)) return next('/me')
   next()
 })
 

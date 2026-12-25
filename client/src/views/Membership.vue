@@ -8,8 +8,8 @@
     </div>
     <div class="card">
       <h3 class="title" style="font-size:16px">分层权益</h3>
-      <div class="muted">免费：基础浏览、每日有限打招呼、基础筛选</div>
-      <div class="muted">VIP：无限打招呼、谁看过我、高级筛选、隐身访问、解锁全部照片</div>
+      <div class="muted">免费：基础浏览与筛选、按次付费解锁单人资料</div>
+      <div class="muted">VIP：查看全部相亲者完整资料（不含联系方式）、谁看过我、隐身访问</div>
       <div class="muted">SVIP：VIP 全部权益 + 专属红娘 1v1 推荐、线下活动优先权、情感咨询</div>
       <div class="muted" style="margin-top:6px">原则：花钱买效率与特权，不买匹配排序。</div>
     </div>

@@ -13,7 +13,7 @@
           <div><div class="muted">待审核认证</div><strong style="font-size:22px">{{ stats.verifications_pending || 0 }}</strong></div>
           <div><div class="muted">付费订单</div><strong style="font-size:22px">{{ stats.paid_orders || 0 }}</strong></div>
           <div><div class="muted">GMV (元)</div><strong style="font-size:22px">{{ ((stats.gmv_cents || 0) / 100).toFixed(2) }}</strong></div>
-          <div><div class="muted">牵线数</div><strong style="font-size:22px">{{ stats.intros || 0 }}</strong></div>
+          <div><div class="muted">面约见单</div><strong style="font-size:22px">{{ stats.arrangements || 0 }}</strong></div>
           <div><div class="muted">动态数</div><strong style="font-size:22px">{{ stats.moments || 0 }}</strong></div>
         </div>
       </div>
@@ -21,7 +21,8 @@
         <h3 class="title" style="font-size:16px">角色与账号状态</h3>
         <div class="row" style="flex-wrap:wrap">
           <input v-model.trim="targetId" class="input" placeholder="用户 ID" style="flex:1;min-width:160px" />
-          <select v-model="role" class="input" style="width:130px"><option value="user">普通用户</option><option value="matchmaker">红娘</option><option value="admin">管理员</option></select>
+          <select v-model="role" class="input" style="width:130px"><option value="seeker">相亲者</option><option value="matchmaker">红娘</option></select>
+          <label class="muted row" style="gap:4px"><input type="checkbox" v-model="isAdmin" />平台运维权限</label>
           <button class="btn btn-sm" :disabled="busy" @click="setRole">设角色</button>
           <button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStatus('disabled')">禁用</button>
           <button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStatus('active')">解禁</button>
@@ -65,15 +66,42 @@
         </div>
       </div>
     </template>
+
+    <template v-else-if="tab === 'cdks'">
+      <div class="card">
+        <h3 class="title" style="font-size:16px">生成红娘入驻 CDK</h3>
+        <div class="row" style="flex-wrap:wrap">
+          <input v-model.number="cdkCount" class="input" type="number" min="1" max="100" style="width:90px" />
+          <input v-model.trim="cdkBatch" class="input" placeholder="批次备注" style="flex:1;min-width:160px" />
+          <button class="btn btn-sm" :disabled="busy" @click="issueCdk">生成</button>
+        </div>
+        <div v-if="newCodes.length" style="margin-top:10px"><div v-for="c in newCodes" :key="c" class="tag">{{ c }}</div></div>
+      </div>
+      <div class="card">
+        <h3 class="title" style="font-size:16px">CDK 列表</h3>
+        <div v-for="c in cdks" :key="c.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ c.code }} · {{ c.batch }} · {{ c.used_count }}/{{ c.max_uses }} · {{ c.status }} · {{ c.used_by_nickname || '' }}</div>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'audit'">
+      <div class="card">
+        <h3 class="title" style="font-size:16px">本地审核日志</h3>
+        <div v-for="l in audits" :key="l.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ l.target_type }} · {{ l.decision }} · {{ (l.reasons || []).join('；') }} · {{ l.created_at.slice(0, 19).replace('T', ' ') }}</div>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { api } from '../api'
 const toast = inject('toast')
-const tabs = [{ k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' }, { k: 'providers', label: '第三方服务' }]
+const tabs = [
+  { k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' },
+  { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' }, { k: 'audit', label: '本地审核日志' }
+]
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false)
-const targetId = ref(''), role = ref('user')
+const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
+const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([])
 async function load() {
   try {
     if (tab.value === 'stats') {
@@ -84,6 +112,10 @@ async function load() {
       groups.value = r.groups || []; origin.value = r.origin
     } else if (tab.value === 'providers') {
       providers.value = (await api.get('/admin/providers')).items || []
+    } else if (tab.value === 'cdks') {
+      cdks.value = (await api.get('/admin/cdks')).items || []
+    } else if (tab.value === 'audit') {
+      audits.value = (await api.get('/admin/audit-logs')).items || []
     }
   } catch (e) { toast(e.message) }
 }
@@ -101,8 +133,15 @@ async function toggleSwitch(f) {
 }
 async function setRole() {
   if (!targetId.value) return toast('请填写用户 ID')
-  try { await api.post('/admin/users/' + targetId.value + '/role', { role: role.value }); toast('角色已更新') }
+  try { await api.post('/admin/users/' + targetId.value + '/role', { role: role.value, is_admin: isAdmin.value ? 1 : 0 }); toast('角色已更新') }
   catch (e) { toast(e.message) }
+}
+async function issueCdk() {
+  if (busy.value) return
+  busy.value = true
+  try { const r = await api.post('/admin/cdks', { count: cdkCount.value, batch: cdkBatch.value }); newCodes.value = r.codes || []; toast('已生成'); load() }
+  catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 async function setStatus(status) {
   if (!targetId.value) return toast('请填写用户 ID')

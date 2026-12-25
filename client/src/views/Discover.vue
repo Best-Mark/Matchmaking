@@ -21,8 +21,8 @@
           <img v-if="p.avatar" class="avatar" :src="p.avatar" :alt="p.nickname" />
           <div v-else class="avatar">{{ (p.nickname || '?').slice(0, 1) }}</div>
           <div style="min-width:0">
-            <div style="font-weight:600">{{ p.nickname }} <span v-if="p.vip_level >= 2" class="tag">SVIP</span><span v-else-if="p.vip_level === 1" class="tag">VIP</span></div>
-            <div class="muted">{{ ageOf(p.birth_year) }}岁 · {{ p.city || '未填城市' }} · {{ p.education || '学历未填' }}</div>
+            <div style="font-weight:600">{{ p.nickname }} <span v-if="p.locked" class="tag tag-gray">未解锁</span><span v-else-if="p.vip_level >= 2" class="tag">SVIP</span><span v-else-if="p.vip_level === 1" class="tag">VIP</span></div>
+            <div class="muted">{{ p.locked ? (p.age || '?') + '岁' : ageOf(p.birth_year) + '岁' }} · {{ p.city || '未填城市' }}{{ p.locked ? '' : ' · ' + (p.education || '学历未填') }}</div>
           </div>
         </div>
         <div class="row" style="margin-top:10px;flex-wrap:wrap">
@@ -32,6 +32,7 @@
           <span v-for="b in (p.badges || []).slice(0, 3)" :key="b.type" class="tag">{{ b.label }}</span>
         </div>
         <div v-if="p.occupation" class="muted" style="margin-top:8px">{{ p.occupation }} · {{ p.income || '收入未填' }}</div>
+        <div v-else-if="p.locked" class="muted" style="margin-top:8px">付费解锁后可查看完整资料</div>
       </div>
     </div>
   </div>

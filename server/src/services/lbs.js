@@ -2,6 +2,7 @@
 const { get, all, run } = require('../db')
 const { now, clamp, distanceKm, fuzzyDistance } = require('../utils/helpers')
 const { publicProfile, isBlockedEither, inPrivacyZone } = require('./profile')
+const access = require('./access')
 const settings = require('./settings')
 
 // GeoHash 编码（空间索引 & 相遇轨迹用）
@@ -84,8 +85,12 @@ function nearby(userId, { lat, lng, radius_km, gender, min_age, max_age, educati
   candidates.sort((a, b) => b.score - a.score)
   const total = candidates.length
   const slice = candidates.slice((page - 1) * size, page * size)
+  const viewer = get('SELECT * FROM users WHERE id=?', [userId])
   const items = slice.map(c => {
-    const p = publicProfile(c.user_id, userId)
+    const u = get('SELECT role FROM users WHERE id=?', [c.user_id])
+    if (!u || u.role !== 'seeker') return null
+    const unlocked = access.canViewFullInfo(viewer, c.user_id)
+    const p = unlocked ? publicProfile(c.user_id, userId) : access.briefProfile(c.user_id, userId)
     if (!p) return null
     delete p.lat; delete p.lng
     return Object.assign(p, { distance_km: Math.round(c.km * 100) / 100, distance_label: c.fuzzy, match_score: c.score })

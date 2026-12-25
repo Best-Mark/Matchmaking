@@ -2,6 +2,9 @@
 const express = require('express')
 const router = express.Router()
 const users = require('../services/users')
+const profile = require('../services/profile')
+const commissions = require('../services/commissions')
+const membership = require('../services/membership')
 const { authRequired, optionalAuth } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 const { requestOrigin } = require('../utils/origin')
@@ -16,7 +19,18 @@ router.get('/invite-code', optionalAuth, (req, res) => {
   // 匿名放行：分享兜底链路会触发，绝不能 401 踢人
   res.json({ code: req.user ? users.inviteCode(req.user.id) : '', origin: requestOrigin(req) })
 })
+router.get('/matchmakers', (req, res) => res.json({ items: profile.matchmakerList() }))
 router.post('/signin', authRequired, (req, res) => res.json(users.signin(req.user.id)))
 router.get('/point-logs', authRequired, (req, res) => res.json({ items: users.pointLogs(req.user.id) }))
+
+// 成为红娘：CDK 兑换或付费入驻（二选一）
+router.post('/become-matchmaker/cdk', authRequired, asyncHandler((req, res) =>
+  res.json(commissions.redeemCdk(req.user.id, req.body.code))))
+router.post('/become-matchmaker/pay', authRequired, asyncHandler((req, res) =>
+  res.status(201).json(membership.createMatchmakerOrder(req.user.id, req.body || {}))))
+router.get('/distribution', authRequired, (req, res) => {
+  if (req.user.role !== 'matchmaker') return res.status(403).json({ error: '仅红娘可查看分销数据' })
+  res.json(commissions.myDistribution(req.user.id))
+})
 
 module.exports = router

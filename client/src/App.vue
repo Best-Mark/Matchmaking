@@ -34,5 +34,5 @@ provide('toast', showToast)
 
 const usePC = computed(() => isPC() && !route.meta.standalone && route.path !== '/profile/' + route.params.id)
 const showTabbar = computed(() => !route.meta.standalone && !['/profile/' + route.params.id, '/me/profile', '/me/account', '/me/membership', '/chat'].includes(route.path))
-const tabs = computed(() => navForRole(currentUser()?.role, true))
+const tabs = computed(() => navForRole(currentUser(), true))
 </script>

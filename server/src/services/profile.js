@@ -3,6 +3,7 @@ const { get, all, run, tx } = require('../db')
 const { now, uid, jsonParse, safeArray, clamp, fuzzyDistance, distanceKm } = require('../utils/helpers')
 const { ensureProfile } = require('./users')
 const settings = require('./settings')
+const localAudit = require('./local-audit')
 const { withProvider } = require('../utils/http')
 
 const BADGE_LABELS = {
@@ -28,6 +29,7 @@ function getProfile(userId) {
   return get('SELECT * FROM profiles WHERE user_id=?', [userId])
 }
 
+// 严格白名单：只返回展示字段，phone/wx_openid/邮箱等联系信息绝不进入任何资料接口
 function publicProfile(userId, viewerId) {
   const u = get('SELECT id,nickname,avatar,vip_level,vip_expires_at,role,created_at FROM users WHERE id=?', [userId])
   if (!u) return null
@@ -37,9 +39,6 @@ function publicProfile(userId, viewerId) {
   for (const t of ver) if (!badges.some(b => b.type === t)) badges.push({ type: t, label: BADGE_LABELS[t] || t })
   const vip = u.vip_level > 0 && (!u.vip_expires_at || u.vip_expires_at > now())
   const isOwner = viewerId === userId
-  const blocked = viewerId ? !!get('SELECT 1 FROM blocks WHERE user_id=? AND blocked_id=?', [viewerId, userId]) : false
-  const mutual = viewerId ? !!get('SELECT 1 FROM likes WHERE (from_user=? AND to_user=?) OR (from_user=? AND to_user=?)',
-    [viewerId, userId, userId, viewerId]) : false
   return {
     user_id: userId, nickname: u.nickname, avatar: u.avatar, role: u.role,
     vip_level: vip ? u.vip_level : 0, badges,
@@ -50,9 +49,13 @@ function publicProfile(userId, viewerId) {
     family_bg: p.family_bg, future_plan: p.future_plan,
     tags: jsonParse(p.tags, []), photos: jsonParse(p.photos, []),
     visible_nearby: p.visible_nearby, invisible: p.invisible,
-    completeness: p.completeness, created_at: u.created_at,
-    isOwner, blocked, mutual
+    completeness: p.completeness, created_at: u.created_at, isOwner
   }
+}
+
+// 注册页可选归属红娘列表（仅公开信息，无联系方式）
+function matchmakerList() {
+  return all("SELECT id,nickname,avatar,invite_code FROM users WHERE role='matchmaker' AND status='active' ORDER BY created_at ASC LIMIT 100")
 }
 
 function updateProfile(userId, body) {
@@ -82,6 +85,13 @@ function updateProfile(userId, body) {
   if (!sets.length) return publicProfile(userId, userId)
   const p0 = getProfile(userId)
   const merged = Object.assign({}, p0, body)
+  const u = get('SELECT role FROM users WHERE id=?', [userId])
+  const auditReasons = localAudit.checkProfileConsistency(Object.assign({}, merged, { role: u ? u.role : 'seeker' }))
+  if (auditReasons.length) {
+    localAudit.logAudit(userId, 'profile', userId, 'rejected', auditReasons)
+    throw Object.assign(new Error(auditReasons[0]), { status: 400, reasons: auditReasons })
+  }
+  localAudit.logAudit(userId, 'profile', userId, 'approved', [])
   sets.push('completeness=?', 'updated_at=?')
   params.push(calcCompleteness(merged), now(), userId)
   tx(() => {
@@ -121,9 +131,18 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
       result = r.error ? ('外部核验异常：' + r.error) : JSON.stringify(r.data || {}).slice(0, 200)
     }
   }
-  run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, 'pending', String(real_name || '').slice(0, 40), mask,
-    String(material_url || '').slice(0, 500), provider, result, now()])
+  // 本地审核优先：格式/校验位/生日性别一致性/资料一致性全部本地完成，明文身份证不落库
+  const local = localAudit.auditVerification(getProfile(userId), { id, user_id: userId, type, real_name, id_no, material_url })
+  const status = local.decision === 'manual' ? 'pending' : local.decision
+  tx(() => {
+    run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,review_note,created_at,reviewed_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, status, String(real_name || '').slice(0, 40), mask,
+      String(material_url || '').slice(0, 500), provider, result, local.reasons.join('；'), now(),
+      status === 'pending' ? null : now()])
+    if (status === 'approved') {
+      run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [userId, type, now()])
+    }
+  })
   return get('SELECT * FROM verifications WHERE id=?', [id])
 }
 
@@ -188,7 +207,7 @@ function inPrivacyZone(profile, lat, lng) {
 }
 
 module.exports = {
-  BADGE_LABELS, VERIFY_TYPES, calcCompleteness, getProfile, publicProfile, updateProfile,
+  BADGE_LABELS, VERIFY_TYPES, calcCompleteness, getProfile, publicProfile, matchmakerList, updateProfile,
   submitVerification, myVerifications, reviewVerification, recordVisit, myVisits,
   blockUser, unblockUser, myBlocks, isBlockedEither, inPrivacyZone, fuzzyDistance
 }

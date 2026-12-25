@@ -1,0 +1,175 @@
+'use strict'
+// 红娘分销体系：归属红娘绑定（归因零丢失）、CDK 兑换、付费入驻、订单分佣
+const { get, all, run, tx } = require('../db')
+const { now, uid, clamp } = require('../utils/helpers')
+const settings = require('./settings')
+
+function genInviteCode() {
+  const prefix = String(settings.cfg('cdk_prefix', 'MM') || 'MM').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'MM'
+  for (let i = 0; i < 10; i++) {
+    const code = prefix + uid().slice(0, 8).toUpperCase()
+    if (!get('SELECT id FROM users WHERE invite_code=?', [code])) return code
+  }
+  return prefix + Date.now().toString(36).toUpperCase()
+}
+
+function genCdkCode() {
+  const prefix = String(settings.cfg('cdk_prefix', 'MM') || 'MM').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'MM'
+  for (let i = 0; i < 10; i++) {
+    const code = prefix + '-CDK-' + uid().slice(0, 4).toUpperCase() + uid().slice(0, 4).toUpperCase()
+    if (!get('SELECT id FROM cdks WHERE code=?', [code])) return code
+  }
+  return prefix + '-CDK-' + Date.now().toString(36).toUpperCase()
+}
+
+// 相亲者注册必须归属红娘：通过红娘邀请码绑定，首次绑定后不可改（邀请归因零丢失）
+function bindAgentByCode(seekerId, code) {
+  if (!code) return null
+  const agent = get("SELECT id FROM users WHERE invite_code=? AND role='matchmaker' AND status='active'", [String(code).trim()])
+  if (!agent) throw Object.assign(new Error('红娘邀请码无效'), { status: 400 })
+  const u = get('SELECT agent_matchmaker_id FROM users WHERE id=?', [seekerId])
+  if (u && u.agent_matchmaker_id) return u.agent_matchmaker_id // 已有归属，绝不覆盖
+  tx(() => {
+    run('UPDATE users SET agent_matchmaker_id=?, invited_by=?, updated_at=? WHERE id=?', [agent.id, agent.id, now(), seekerId])
+    run('UPDATE crm_profiles SET matchmaker_id=?, updated_at=? WHERE user_id=?', [agent.id, now(), seekerId])
+  })
+  return agent.id
+}
+
+// 幂等升级为红娘角色（付费或 CDK 兑换的共同落点）
+function activateMatchmaker(userId, inviterId) {
+  const u = get('SELECT * FROM users WHERE id=?', [userId])
+  if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
+  if (u.role === 'matchmaker') return { user_id: userId, invite_code: u.invite_code, already: true }
+  tx(() => {
+    const code = u.invite_code || genInviteCode()
+    // 邀请归因零丢失：已有归属红娘时绝不覆盖（平台 CDK 的签发人可能是管理员，不能当分销上级）
+    const parent = u.invited_by || inviterId || null
+    run("UPDATE users SET role='matchmaker', invite_code=?, invited_by=?, updated_at=? WHERE id=?", [code, parent, now(), userId])
+    run('UPDATE crm_profiles SET matchmaker_id=?, updated_at=? WHERE user_id=?', [userId, now(), userId])
+    if (parent && parent !== userId) {
+      const p = get('SELECT role FROM users WHERE id=?', [parent])
+      if (p && p.role === 'matchmaker') {
+        run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
+          [uid('cm_'), parent, userId, '', 0, settings.num('commission_rate_subagent', 0.1), 'subagent_join', now()])
+      }
+    }
+  })
+  return { user_id: userId, invite_code: get('SELECT invite_code FROM users WHERE id=?', [userId]).invite_code }
+}
+
+// CDK 生成（平台后台或红娘分销发放）
+function issueCdk({ issuer_id, count = 1, batch = '', expires_at = '', max_uses = 1 } = {}) {
+  const n = clamp(count, 1, 100, 1)
+  const uses = clamp(max_uses, 1, 100, 1)
+  const created = []
+  tx(() => {
+    for (let i = 0; i < n; i++) {
+      const id = uid('cdk_'), code = genCdkCode()
+      run('INSERT INTO cdks(id,code,batch,role_target,status,max_uses,used_count,expires_at,issuer_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?)',
+        [id, code, String(batch || '').slice(0, 50), 'matchmaker', 'unused', uses, 0, expires_at || null, issuer_id || null, now()])
+      created.push(code)
+    }
+  })
+  return { count: n, codes: created }
+}
+
+function redeemCdk(userId, code) {
+  const u = get('SELECT * FROM users WHERE id=?', [userId])
+  if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
+  if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
+  const c = get('SELECT * FROM cdks WHERE code=?', [String(code || '').trim()])
+  if (!c) throw Object.assign(new Error('CDK 兑换码不存在'), { status: 404 })
+  if (c.status === 'used' || c.used_count >= c.max_uses) throw Object.assign(new Error('CDK 已使用'), { status: 409 })
+  if (c.expires_at && c.expires_at < now()) throw Object.assign(new Error('CDK 已过期'), { status: 409 })
+  tx(() => {
+    const used = c.used_count + 1
+    run('UPDATE cdks SET used_count=?, status=?, used_by=?, used_at=? WHERE id=?',
+      [used, used >= c.max_uses ? 'used' : 'unused', userId, now(), c.id])
+    run('UPDATE cdks SET status=? WHERE id=? AND used_count >= max_uses', ['used', c.id])
+    // 签发人是分销上级；若签发人未填则沿用注册归属红娘
+    activateMatchmaker(userId, c.issuer_id || u.agent_matchmaker_id)
+  })
+  return { ok: true, role: 'matchmaker', invite_code: get('SELECT invite_code FROM users WHERE id=?', [userId]).invite_code }
+}
+
+// 订单支付成功后结算分销佣金（幂等：同订单同获利人只结算一次）
+function settleForOrder(order) {
+  const buyer = get('SELECT id, role, agent_matchmaker_id, invited_by FROM users WHERE id=?', [order.user_id])
+  if (!buyer || !order.amount_cents) return
+  if (order.order_type === 'matchmaker') {
+    // 新红娘入驻付费 -> 邀请其入驻的上级红娘拿分销佣金
+    const parent = buyer.invited_by
+    if (!parent) return
+    const p = get('SELECT id, role FROM users WHERE id=?', [parent])
+    if (!p || p.role !== 'matchmaker') return
+    const rate = clamp(settings.num('commission_rate_subagent', 0.1), 0, 1, 0.1)
+    const amount = Math.round(order.amount_cents * rate)
+    if (amount <= 0) return
+    const dup = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, parent, 'subagent_pay'])
+    if (dup) return
+    run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
+      [uid('cm_'), parent, order.user_id, order.id, amount, rate, 'subagent_pay', now()])
+    return
+  }
+  // 相亲者的会员/单次查看付费 -> 归属红娘拿佣金，归属红娘的上级再拿二级分销佣金
+  const agentId = buyer.agent_matchmaker_id
+  if (!agentId) return
+  const agent = get('SELECT id, role, invited_by FROM users WHERE id=?', [agentId])
+  if (!agent || agent.role !== 'matchmaker') return
+  const rate1 = clamp(settings.num('commission_rate_seeker', 0.2), 0, 1, 0.2)
+  const amt1 = Math.round(order.amount_cents * rate1)
+  const dup1 = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, agentId, 'seeker_pay'])
+  if (!dup1 && amt1 > 0) {
+    run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
+      [uid('cm_'), agentId, order.user_id, order.id, amt1, rate1, 'seeker_pay', now()])
+  }
+  if (agent.invited_by && agent.invited_by !== agentId) {
+    const up = get('SELECT id, role FROM users WHERE id=?', [agent.invited_by])
+    if (up && up.role === 'matchmaker') {
+      const rate2 = clamp(settings.num('commission_rate_subagent', 0.1), 0, 1, 0.1)
+      const amt2 = Math.round(order.amount_cents * rate2)
+      const dup2 = get('SELECT id FROM commissions WHERE order_id=? AND agent_id=? AND kind=?', [order.id, up.id, 'subagent_pay'])
+      if (!dup2 && amt2 > 0) {
+        run('INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,rate,kind,created_at) VALUES(?,?,?,?,?,?,?,?)',
+          [uid('cm_'), up.id, order.user_id, order.id, amt2, rate2, 'subagent_pay', now()])
+      }
+    }
+  }
+}
+
+function myDistribution(agentId) {
+  const u = get('SELECT invite_code, invited_by FROM users WHERE id=?', [agentId])
+  const seekers = get("SELECT COUNT(*) AS n FROM users WHERE agent_matchmaker_id=? AND role='seeker'", [agentId]).n
+  const subagents = get("SELECT COUNT(*) AS n FROM users WHERE invited_by=? AND role='matchmaker'", [agentId]).n
+  const totalCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM commissions WHERE agent_id=? AND status='settled'", [agentId]).n
+  const orders = all('SELECT * FROM commissions WHERE agent_id=? ORDER BY created_at DESC LIMIT 50', [agentId])
+  return {
+    invite_code: u ? u.invite_code : '',
+    parent_id: u ? u.invited_by : null,
+    seekers, subagents, total_cents: totalCents,
+    items: orders.map(c => Object.assign({}, c, {
+      from_user: (get('SELECT nickname FROM users WHERE id=?', [c.from_user_id]) || {}).nickname || c.from_user_id
+    }))
+  }
+}
+
+function myAgent(userId) {
+  const u = get('SELECT agent_matchmaker_id FROM users WHERE id=?', [userId])
+  if (!u || !u.agent_matchmaker_id) return null
+  const a = get('SELECT id,nickname,avatar,invite_code FROM users WHERE id=?', [u.agent_matchmaker_id])
+  return a || null
+}
+
+function listCdks({ issuer_id } = {}) {
+  let sql = 'SELECT c.*, u.nickname AS used_by_nickname FROM cdks c LEFT JOIN users u ON u.id=c.used_by WHERE 1=1'
+  const params = []
+  if (issuer_id) { sql += ' AND c.issuer_id=?'; params.push(issuer_id) }
+  sql += ' ORDER BY c.created_at DESC LIMIT 100'
+  return all(sql, params)
+}
+
+module.exports = {
+  genInviteCode, bindAgentByCode, activateMatchmaker, issueCdk, redeemCdk,
+  settleForOrder, myDistribution, myAgent, listCdks
+}

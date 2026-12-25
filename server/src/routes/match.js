@@ -2,38 +2,57 @@
 const express = require('express')
 const router = express.Router()
 const match = require('../services/match')
+const access = require('../services/access')
+const commissions = require('../services/commissions')
+const localAudit = require('../services/local-audit')
+const profile = require('../services/profile')
 const { authRequired, roleRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 
-// 红娘/管理员工作台
-router.get('/workbench/crm', authRequired, roleRequired('matchmaker', 'admin'), (req, res) => res.json(match.crmList(req.query)))
-router.put('/workbench/crm/:userId', authRequired, roleRequired('matchmaker', 'admin'), asyncHandler((req, res) =>
+const MM = [authRequired, roleRequired('matchmaker', 'admin')]
+
+// 红娘工作台
+router.get('/workbench/crm', ...MM, (req, res) => res.json({ items: match.crmList(req.query) }))
+router.put('/workbench/crm/:userId', ...MM, asyncHandler((req, res) =>
   res.json(match.updateCrm(req.params.userId, req.body || {}))))
-router.get('/workbench/candidates', authRequired, roleRequired('matchmaker', 'admin'), (req, res) =>
+router.get('/workbench/candidates', ...MM, (req, res) =>
   res.json({ items: match.recommendCandidates(req.user.id, req.query) }))
-router.get('/workbench/verifications', authRequired, roleRequired('matchmaker', 'admin'), (req, res) =>
+router.get('/workbench/verifications', ...MM, (req, res) =>
   res.json({ items: match.pendingVerifications() }))
-router.post('/workbench/intros', authRequired, roleRequired('matchmaker', 'admin'), asyncHandler((req, res) =>
-  res.status(201).json(match.createIntro(req.user.id, req.body || {}))))
-router.get('/workbench/intros', authRequired, roleRequired('matchmaker', 'admin'), (req, res) =>
-  res.json({ items: match.allIntros() }))
+router.post('/workbench/verifications/:id/review', ...MM, asyncHandler((req, res) =>
+  res.json(profile.reviewVerification(req.user.id, req.params.id, req.body || {}))))
+router.get('/workbench/audit-logs', ...MM, (req, res) =>
+  res.json({ items: localAudit.allAuditLogs(100) }))
+
+// 中意单 & 单/双红娘面约见
+router.get('/workbench/interests', ...MM, (req, res) =>
+  res.json({ items: access.matchmakerInterests(req.user.id) }))
+router.get('/workbench/arrangements', ...MM, (req, res) =>
+  res.json({ items: access.matchmakerArrangements(req.user.id) }))
+router.post('/workbench/arrangements', ...MM, asyncHandler((req, res) =>
+  res.status(201).json(access.createArrangement(req.user.id, req.body || {}))))
+router.post('/workbench/arrangements/:id/confirm', ...MM, asyncHandler((req, res) =>
+  res.json(access.confirmArrangement(req.user.id, req.params.id, req.body.decision || 'confirmed'))))
+router.post('/workbench/arrangements/:id/schedule', ...MM, asyncHandler((req, res) =>
+  res.json(access.scheduleArrangement(req.user.id, req.params.id, req.body || {}))))
+router.post('/workbench/arrangements/:id/finish', ...MM, asyncHandler((req, res) =>
+  res.json(access.finishArrangement(req.user.id, req.params.id, req.body || {}))))
+
+// 红娘分销与 CDK 发放
+router.get('/workbench/distribution', ...MM, (req, res) =>
+  res.json(commissions.myDistribution(req.user.id)))
+router.get('/workbench/cdks', ...MM, (req, res) =>
+  res.json({ items: commissions.listCdks({ issuer_id: req.user.id }) }))
+router.post('/workbench/cdks', ...MM, asyncHandler((req, res) =>
+  res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
 
 // 线下见面虚拟号码保护（功能入口，待服务商确定）
 router.post('/virtual-phone', authRequired, asyncHandler(async (req, res) =>
   res.json(await require('../services/providers').requestVirtualPhone(req.user.id, req.body || {}))))
-// C 端我的牵线
-router.get('/intros', authRequired, (req, res) => res.json({ items: match.myIntros(req.user.id) }))
-router.post('/intros/:id/respond', authRequired, asyncHandler((req, res) =>
-  res.json(match.respondIntro(req.user.id, req.params.id, req.body.decision))))
-
-// 审核（红娘/管理员）
-const profile = require('../services/profile')
-router.post('/workbench/verifications/:id/review', authRequired, roleRequired('matchmaker', 'admin'), asyncHandler((req, res) =>
-  res.json(profile.reviewVerification(req.user.id, req.params.id, req.body || {}))))
 
 // 线下活动
 router.get('/activities', authRequired, (req, res) => res.json({ items: match.listActivities() }))
-router.post('/activities', authRequired, roleRequired('matchmaker', 'admin'), asyncHandler((req, res) =>
+router.post('/activities', ...MM, asyncHandler((req, res) =>
   res.status(201).json(match.createActivity(req.body || {}))))
 router.post('/activities/:id/signup', authRequired, asyncHandler((req, res) =>
   res.json(match.signupActivity(req.user.id, req.params.id))))

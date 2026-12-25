@@ -6,6 +6,8 @@ const { authRequired, roleRequired } = require('../utils/auth')
 const { now, asyncHandler } = require('../utils/helpers')
 const { requestOrigin } = require('../utils/origin')
 const settings = require('../services/settings')
+const commissions = require('../services/commissions')
+const localAudit = require('../services/local-audit')
 
 router.use(authRequired, roleRequired('admin'))
 
@@ -14,6 +16,9 @@ router.get('/config', (req, res) => res.json(Object.assign(settings.list(), { or
 router.put('/config/:key', asyncHandler((req, res) => res.json(settings.set(req.params.key, req.body.value))))
 router.post('/config/bulk', asyncHandler((req, res) => res.json(settings.bulkSave(req.body.items))))
 router.get('/providers', (req, res) => res.json({ items: settings.providerStatus() }))
+router.get('/cdks', (req, res) => res.json({ items: commissions.listCdks() }))
+router.post('/cdks', asyncHandler((req, res) => res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
+router.get('/audit-logs', (req, res) => res.json({ items: localAudit.allAuditLogs(100) }))
 
 router.get('/risk-logs', (req, res) => res.json({ items: all('SELECT * FROM risk_logs ORDER BY created_at DESC LIMIT 100') }))
 router.get('/stats', (req, res) => {
@@ -21,14 +26,16 @@ router.get('/stats', (req, res) => {
   res.json({
     users: count('users'), profiles: count('profiles'), verifications_pending: get("SELECT COUNT(*) AS n FROM verifications WHERE status='pending'").n,
     paid_orders: get("SELECT COUNT(*) AS n FROM orders WHERE status='paid'").n,
-    intros: count('matchmaker_intros'), moments: count('moments'), activities: count('activities'),
+    arrangements: count('date_arrangements'), interests: count('interests'), cdks_unused: get("SELECT COUNT(*) AS n FROM cdks WHERE status='unused'").n,
+    moments: count('moments'), activities: count('activities'),
     gmv_cents: get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM orders WHERE status='paid'").n
   })
 })
 router.post('/users/:id/role', (req, res) => {
   const role = req.body.role
-  if (!['user', 'matchmaker', 'admin'].includes(role)) return res.status(400).json({ error: '角色无效' })
-  run('UPDATE users SET role=?, updated_at=? WHERE id=?', [role, now(), req.params.id])
+  if (!['seeker', 'matchmaker'].includes(role)) return res.status(400).json({ error: '角色无效，业务角色仅有相亲者与红娘' })
+  const is_admin = req.body.is_admin ? 1 : 0
+  run('UPDATE users SET role=?, is_admin=?, updated_at=? WHERE id=?', [role, is_admin, now(), req.params.id])
   res.json({ ok: true })
 })
 router.post('/users/:id/status', (req, res) => {
