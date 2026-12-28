@@ -4,13 +4,16 @@ const { get, all, run } = require('../db')
 const { now, uid } = require('../utils/helpers')
 
 const TYPES = {
-  direct_date_incoming: '收到赠礼约见',
-  direct_date_accepted: '赠礼约见已同意',
-  direct_date_declined: '赠礼约见被拒·赠礼已退还',
-  direct_date_expired: '赠礼约见超时关闭·赠礼已退还',
+  gift_received: '收到礼物打赏',
+  gift_level_reached: '礼物递进权益已解锁',
+  direct_date_incoming: '收到直接约见申请',
+  direct_date_matchmaker_tip: '会员预约面约见',
+  direct_date_accepted: '直接约见已同意',
+  direct_date_declined: '直接约见申请被拒',
+  direct_date_expired: '直接约见申请超时关闭',
   direct_date_scheduled: '约见时间地点已更新',
-  direct_date_locked: '赠礼约见已同意·赠礼锁约中',
-  direct_date_completed: '约见已完成·赠礼已结算',
+  direct_date_locked: '约见已同意·锁约中',
+  direct_date_completed: '约见已完成',
   direct_date_dispute_opened: '约见纠纷待平台介入',
   direct_date_dispute_resolved: '约见纠纷已裁决',
   interest_received: '收到中意',

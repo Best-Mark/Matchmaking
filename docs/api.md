@@ -25,9 +25,8 @@
 |---|---|---|
 | GET | /options | 结构化资料选项字典（匿名可读，同 `/api/meta.profile_options`） |
 | GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；新增结构化选项 `values_tags`/`lifestyle_tags`/`partner_expect`（后台字典白名单）、趣味问答 `most_highlight`/`most_embarrassing`（≤300 字，走本地审核）、照片类型 `photo_types`（与 `photos` 下标对齐，近身/半身/全身/场景）；新增或变更照片走 `sharp` 分辨率/格式/清晰度校验（取图失败只记原因不阻断） |
-| GET/PUT | /gift-tiers | 我的约见赠礼门槛（最多三档 `{name,credits}`，名称走本地内容审核） |
 | GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），只输出服务端真模糊图，原图地址零下发 |
-| GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单完整资料（含结构化标签、趣味问答与照片类型），附 C 端 `fusion`（仅契合等级与共同标签，无分数/明细），永不含联系信息 |
+| GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单基础清晰资料（含照片类型与 C 端 `fusion` 等级/共同标签，无分数/明细），深度档案（结构化标签、趣味问答、婚恋与家庭）由 `deep_profile` 字段按累计礼物递进开放，永不含联系信息；同返 `gift_catalog`/`gift_progress`/`gift_eligible`/`can_request_date` |
 | POST | /location | 上报经纬度（虚拟定位风控） |
 | POST | /verifications | 提交认证材料（本地审核优先，通过即授勋章） |
 | GET | /verifications/mine | 我的认证记录 |
@@ -50,13 +49,22 @@
 | GET | /interests | 我的中意单 |
 | POST | /interests/:id/decline | 婉拒中意 |
 | GET | /arrangements | 我的面约见 |
-| POST | /direct-dates | 发起直接赠礼约见（`to_user`,`tier_index`,`note`，按被约方档位预扣权益值） |
-| GET | /direct-dates | 我的赠礼约见（`box=incoming/outgoing`，含我的 `tiers`） |
-| POST | /direct-dates/:id/respond | 被约方同意/拒绝（`decision=accepted/declined`，拒绝自动退还赠礼；超时未回应自动关闭并退还；同意后进入 `locked` 锁约） |
-| POST | /direct-dates/:id/complete | 约方确认约见完成，解除锁约并结算赠礼入账被约方（`completed`）；超时未确认自动视为完成 |
-| POST | /direct-dates/:id/dispute | 双方发起平台介入（`reason`）；锁约期与完成后窗口内可申诉，争议期间冻结结算（`disputed`） |
+| POST | /direct-dates | 发起直接约见申请（`to_user`,`note`）；须累计赠送礼物达约见资格档位（403 `DATE_LOCKED`），不再预扣赠礼；同意后由双方归属红娘协调面约见 |
+| GET | /direct-dates | 我的约见申请（`box=incoming/outgoing`，附礼物目录与递进档位） |
+| POST | /direct-dates/:id/respond | 被约方同意/拒绝（`decision=accepted/declined`）；同意进入 `locked` 锁约，拒绝或 48h 未回应自动关闭（礼物打赏已即时结算，不退还；存量预扣记录仍自动退还） |
+| POST | /direct-dates/:id/complete | 约方确认约见完成，解除锁约（`completed`）；超时未确认自动视为完成，不重复结算礼物 |
+| POST | /direct-dates/:id/dispute | 双方发起平台介入（`reason`）；锁约期与完成后 7 天窗口内可申诉，无预扣资金仅裁决约定，存量预扣记录支持退还 |
 | POST | /direct-dates/:id/schedule | 锁约中双方调整时间地点，并据此重算完成确认时限 |
-| GET | /direct-dates/:id/peer-profile | 仅被约方查看约方完整资料（不扣权益值，无联系信息） |
+| GET | /direct-dates/:id/peer-profile | 仅被约方查看约方基础清晰资料（不扣权益值，无联系信息） |
+
+## 礼物打赏与递进权益 `/api/gifts`
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | /catalog | 匿名可读：项目设计的礼物目录、累计递进权益档位、权益说明与开关 |
+| GET | /progress/:to_user | 我对指定对象的累计赠送额、当前/下一档位与已解锁权益，以及赠送前置校验结果 |
+| POST | /send | 赠送礼物（`to_user`,`gift_code`,`note`）；须有效订阅且已解锁查看对方资料，即时扣权益值、按 `gift_settle_commission_rate` 抽佣、净额入账对方且不可退；累计达档自动解锁深度档案/约见资格/红娘优先协调并通知双方 |
+| GET | /history | 礼物打赏流水（`box=incoming/outgoing`） |
+| GET | /received | 我收到的打赏汇总与送礼榜 |
 
 ## 红娘工作台 `/api/match`
 | 方法 | 路径 | 权限 | 说明 |
@@ -103,7 +111,7 @@
 | POST | /read | 标为已读（`id`），返回最新未读数 |
 | POST | /read-all | 全部已读 |
 
-触达事件：赠礼约见发起/锁约/完成结算/拒绝退款/超时关闭/排期更新/纠纷介入与裁决、收到中意、红娘约见确认/排期、认证审核结果、提现审核/打款、订单生效；按 `(user_id,type,ref_id)` 幂等去重。
+触达事件：礼物打赏收到/递进权益解锁、直接约见申请与红娘提示/锁约/完成/拒绝/超时关闭/排期更新/纠纷介入与裁决、收到中意、红娘约见确认/排期、认证审核结果、提现审核/打款、订单生效；按 `(user_id,type,ref_id)` 幂等去重。
 
 ## 动态 `/api/feed`
 | 方法 | 路径 | 说明 |

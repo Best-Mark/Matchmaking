@@ -30,7 +30,7 @@
       </div>
       <div class="card">
         <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">账目守恒自检</h3><button class="btn btn-sm" :disabled="busy" @click="runSelfCheck">{{ busy ? '检查中…' : '立即自检' }}</button></div>
-        <div class="muted" style="margin-top:6px">只读校验权益值余额与流水、赠礼退款标记；发现异常只记录告警，绝不自动改账。</div>
+        <div class="muted" style="margin-top:6px">只读校验权益值余额与流水、礼物打赏与结算抽佣台账、约见退款标记；发现异常只记录告警，绝不自动改账。</div>
         <div v-if="selfCheck" :style="selfCheck.ok ? 'color:#2e7d32;font-weight:500;margin-top:8px' : 'color:var(--t-accent);font-weight:500;margin-top:8px'">
           {{ selfCheck.ok ? ('账目一致（已核对 ' + selfCheck.users_checked + ' 位用户）') : ('发现 ' + selfCheck.issues.length + ' 项异常，详见风控日志') }}
         </div>
@@ -119,15 +119,15 @@
     <template v-else-if="tab === 'disputes'">
       <div class="card">
         <h3 class="title" style="font-size:16px">约见纠纷仲裁</h3>
-        <div class="muted" style="margin-bottom:10px">纠纷期间赠礼结算冻结；裁决支持维持结算、全额退还约方或部分退还约方，全程留痕并通知双方。</div>
+        <div class="muted" style="margin-bottom:10px">处理约见约定争议并记录裁决结论；礼物打赏已即时结算不可退，仅存量预扣赠礼约见支持按裁决退还，全程留痕并通知双方。</div>
         <div v-if="!disputes.length" class="muted">暂无纠纷记录</div>
         <div v-for="dp in disputes" :key="dp.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
-          <div class="row-between"><strong>{{ dp.applicant_nickname }} · {{ dp.gift_name }} {{ dp.gift_credits }} 权益值</strong><span class="tag">{{ dp.status === 'open' ? '待裁决' : dp.decision_label }}</span></div>
-          <div class="muted" style="margin:4px 0">申诉原因：{{ dp.reason || '—' }} · {{ (dp.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
+          <div class="row-between"><strong>{{ dp.applicant_nickname }} · 约见 {{ dp.direct_date_id }}</strong><span class="tag">{{ dp.status === 'open' ? '待裁决' : dp.decision_label }}</span></div>
+          <div class="muted" style="margin:4px 0">{{ dp.gift_credits > 0 ? ('存量预扣赠礼：' + dp.gift_name + ' ' + dp.gift_credits + ' 权益值') : '礼物递进解锁约见，无预扣资金' }} · 申诉原因：{{ dp.reason || '—' }} · {{ (dp.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
           <div v-if="dp.resolve_note" class="muted">裁决备注：{{ dp.resolve_note }}</div>
           <div v-if="dp.status === 'open'" style="margin-top:8px">
-            <div class="field"><label>裁决结论</label><BottomSelect v-model="resolveDecision" :options="decisionOptions" /></div>
-            <div v-if="resolveDecision === 'refund_partial'" class="field">
+            <div class="field"><label>裁决结论</label><BottomSelect v-model="resolveDecision" :options="dp.gift_credits > 0 ? decisionOptions : decisionOptions.filter(x => x.value !== 'refund_full' && x.value !== 'refund_partial')" /></div>
+            <div v-if="dp.gift_credits > 0 && resolveDecision === 'refund_partial'" class="field">
               <label>退还约方权益值（须在 1 ~ {{ dp.gift_credits - 1 }} 之间）</label>
               <input v-model.number="refundCredits" class="input" type="number" min="1" :max="dp.gift_credits - 1" />
             </div>
@@ -198,8 +198,8 @@ const tabs = [
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
 const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
-function feeKindLabel(k) { return { gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
-const decisionOptions = [{ value: 'uphold', label: '维持结算（赠礼归被约方）' }, { value: 'refund_full', label: '全额退还约方' }, { value: 'refund_partial', label: '部分退还约方' }]
+function feeKindLabel(k) { return { gift_tip: '礼物打赏抽佣', gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
+const decisionOptions = [{ value: 'uphold', label: '维持约见约定' }, { value: 'refund_full', label: '全额退还约方（仅存量预扣）' }, { value: 'refund_partial', label: '部分退还约方（仅存量预扣）' }]
 const resolveDecision = ref('uphold'), refundCredits = ref(1), resolveNote = ref('')
 const updInfo = ref({}), updCfg = ref({}), updResult = ref(null), updProgress = ref(null)
 const updBusy = ref(false), restartBusy = ref(false)

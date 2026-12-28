@@ -411,6 +411,21 @@ function migrate() {
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_platform_fees ON platform_fees(kind, ref_id, created_at DESC);
+  CREATE TABLE IF NOT EXISTS gift_sends (
+    id TEXT PRIMARY KEY,
+    from_user TEXT NOT NULL,
+    to_user TEXT NOT NULL,
+    gift_code TEXT NOT NULL DEFAULT '',
+    gift_name TEXT NOT NULL DEFAULT '',
+    credits INTEGER NOT NULL DEFAULT 0,
+    platform_fee_credits INTEGER NOT NULL DEFAULT 0,
+    net_credits INTEGER NOT NULL DEFAULT 0,
+    note TEXT NOT NULL DEFAULT '',
+    reached_level INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_gift_sends_pair ON gift_sends(from_user, to_user, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_gift_sends_to ON gift_sends(to_user, created_at DESC);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -452,6 +467,8 @@ function migrate() {
   exec('CREATE INDEX IF NOT EXISTS idx_commissions_dedup ON commissions(order_id, agent_id, kind, level)')
   addColumnIfMissing('withdrawals', 'fee_cents', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('withdrawals', 'actual_cents', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('gift_sends', 'note', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('gift_sends', 'reached_level', "INTEGER NOT NULL DEFAULT 0")
   // 老库自愈：净额与实到金额回填（幂等，仅回填尚未写净额的存量行）
   exec("UPDATE commissions SET net_cents=amount_cents - COALESCE(platform_fee_cents,0) WHERE net_cents=0 AND amount_cents>0")
   exec("UPDATE withdrawals SET actual_cents=amount_cents - COALESCE(fee_cents,0) WHERE actual_cents=0 AND amount_cents>0")
@@ -482,9 +499,19 @@ function migrate() {
       '同城又是相近的圈层，想和你聊聊，不着急慢慢来～',
       '你好，认真看了你的介绍，感觉三观很合，冒昧打个招呼。'
     ])],
-    ['gifts', JSON.stringify([
-      { code: 'flower', name: '一束鲜花', points: 10 },
-      { code: 'coffee', name: '一杯咖啡', points: 20 }
+    // 礼物打赏目录与递进权益（项目设计，后台配置中心维护；即时结算不可退）
+    ['gift_enabled', '1'],
+    ['gift_catalog', JSON.stringify([
+      { code: 'rose', name: '一束玫瑰', icon: '🌹', credits: 10, desc: '一份心意，开启了解', enabled: true },
+      { code: 'coffee', name: '一杯咖啡', icon: '☕', credits: 20, desc: '邀一次轻松的下午茶', enabled: true },
+      { code: 'book', name: '一本好书', icon: '📖', credits: 50, desc: '分享共同的精神世界', enabled: true },
+      { code: 'bouquet', name: '定制花束', icon: '💐', credits: 100, desc: '认真表达一份好感', enabled: true },
+      { code: 'ring', name: '心动信物', icon: '💍', credits: 300, desc: '郑重开启面约见邀请', enabled: true }
+    ])],
+    ['gift_unlock_levels', JSON.stringify([
+      { level: 1, name: '心意相通', threshold_credits: 10, unlocks: ['deep_profile'], desc: '开放深度档案：趣味问答、价值观与婚恋家庭观' },
+      { level: 2, name: '期待相见', threshold_credits: 50, unlocks: ['date_request'], desc: '获得直接约见申请资格，由双方归属红娘组织面约见' },
+      { level: 3, name: '郑重相邀', threshold_credits: 150, unlocks: ['priority'], desc: '红娘优先协调面约见并点亮心动标识' }
     ])],
     ['message_max_len', '500'],
     // 积分与成长

@@ -2,11 +2,29 @@
 // 付费查看资料（永不含联系信息）+ 中意 + 单/双红娘组织面约见
 const { get, all, run, tx } = require('../db')
 const { now, uid, isVipActive, jsonParse } = require('../utils/helpers')
-const { publicProfile, getGiftTiers, badgesOf } = require('./profile')
+const { publicProfile, badgesOf } = require('./profile')
 const credits = require('./credits')
 const notifications = require('./notifications')
 const blur = require('./blur')
 const fusion = require('./fusion')
+const gifts = require('./gifts')
+
+// 深度档案字段：付费解锁可看基础清晰资料；深度档案由礼物递进权益逐级开放（运营/红娘始终可见）
+const DEEP_FIELDS = ['most_highlight', 'most_embarrassing', 'values_tags', 'lifestyle_tags',
+  'partner_expect', 'marriage_view', 'family_bg', 'future_plan']
+
+function splitProfile(full, deepUnlocked) {
+  if (!full) return { profile: full, deep_profile: null }
+  const profile = Object.assign({}, full)
+  const deep = {}
+  for (const k of DEEP_FIELDS) {
+    if (profile[k] !== undefined) {
+      deep[k] = profile[k]
+      delete profile[k]
+    }
+  }
+  return { profile, deep_profile: deepUnlocked ? deep : null }
+}
 
 function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
@@ -41,26 +59,38 @@ function briefProfile(targetId, viewerId) {
 function viewProfile(viewer, targetId) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [targetId])
   if (!target || target.status !== 'active') throw Object.assign(new Error('用户不存在'), { status: 404 })
+  const gift_catalog = gifts.enabled() ? gifts.catalog() : []
   // 游客统一走脱敏摘要：不计算融合度、不下发原图与联系方式，登录引导由前端弹层承接
   if (!viewer || !viewer.id) {
     return {
-      locked: true, guest: true, brief: briefProfile(targetId, null), gift_tiers: getGiftTiers(targetId),
+      locked: true, guest: true, brief: briefProfile(targetId, null),
+      gift_catalog, gift_progress: null, deep_profile: null, can_request_date: false,
       fusion: null, vip_active: false, view_cost: credits.viewCost(), credit_balance: 0,
-      tip: '登录后开通会员并消耗权益值可查看清晰照片与完整资料（不含联系方式）'
+      tip: '登录后开通会员并消耗权益值可查看清晰照片与资料（不含联系方式）'
     }
   }
+  const gift_progress = gifts.progressOf(viewer.id, targetId)
+  const gift_eligible = gifts.checkEligibility(viewer, targetId)
   if (!canViewFullInfo(viewer, targetId)) {
     const vipActive = isVipActive(viewer)
     return {
-      locked: true, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId),
+      locked: true, brief: briefProfile(targetId, viewer.id),
+      gift_catalog, gift_progress, deep_profile: null, can_request_date: false, gift_eligible,
       fusion: fusion.brief(viewer.id, targetId),
       vip_active: vipActive, view_cost: credits.viewCost(), credit_balance: credits.balanceOf(viewer.id),
-      tip: vipActive ? '消耗权益值后可查看清晰照片与完整资料（不含联系方式）' : '开通会员后可用权益值查看清晰照片与完整资料（不含联系方式）'
+      tip: vipActive ? '消耗权益值后可查看清晰照片与资料（不含联系方式）' : '开通会员后可用权益值查看清晰照片与资料（不含联系方式）'
     }
   }
   const full = publicProfile(targetId, viewer.id)
   if (full) full.locked = false
-  return { locked: false, profile: full, brief: briefProfile(targetId, viewer.id), gift_tiers: getGiftTiers(targetId) }
+  const privileged = viewer.id === targetId || viewer.role === 'matchmaker' || viewer.is_admin ||
+    gift_progress.privileges.includes('deep_profile')
+  const split = splitProfile(full, privileged)
+  return {
+    locked: false, profile: split.profile, deep_profile: split.deep_profile,
+    brief: briefProfile(targetId, viewer.id), gift_catalog, gift_progress, gift_eligible,
+    can_request_date: gift_progress.privileges.includes('date_request')
+  }
 }
 
 // 消耗权益值解锁查看一位相亲者资料（不含联系信息）：须有效订阅 + 权益值充足；已解锁幂等不重复扣

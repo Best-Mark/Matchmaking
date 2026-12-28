@@ -47,16 +47,25 @@ const GROUPS = [
       { key: 'credit_vip_grant', label: '订阅 VIP 赠送权益值', type: 'number' },
       { key: 'credit_svip_grant', label: '订阅 SVIP 赠送权益值', type: 'number' },
       { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(权益值)/amount_cents(分)' },
-      { key: 'direct_date_timeout_hours', label: '赠礼约见超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超时自动关闭并原路退还赠礼权益值' },
-      { key: 'direct_date_complete_timeout_hours', label: '锁约后默认完成确认时限（小时，0=不自动视为完成）', type: 'number', hint: '自约定见面时间起算；未填见面时间则自同意起算，超时视为约见完成并结算赠礼' },
-      { key: 'direct_date_dispute_window_days', label: '完成后可申请平台介入天数（0=仅锁约期内可申诉）', type: 'number', hint: '纠纷期间冻结结算，由平台仲裁维持/全额退/部分退' }
+      { key: 'direct_date_timeout_hours', label: '直接约见申请超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超过时限对方未回应自动关闭约见申请' },
+      { key: 'direct_date_complete_timeout_hours', label: '锁约后默认完成确认时限（小时，0=不自动视为完成）', type: 'number', hint: '自约定见面时间起算；未填见面时间则自同意起算，超时视为约见完成' },
+      { key: 'direct_date_dispute_window_days', label: '完成后可申请平台介入天数（0=仅锁约期内可申诉）', type: 'number', hint: '约见约定争议由平台仲裁，不涉及已即时结算的礼物打赏' }
+    ]
+  },
+  {
+    key: 'gifts', label: '礼物打赏与递进权益',
+    hint: '礼物由项目统一设计并在目录维护；有效订阅且已花权益值解锁查看对方资料后可赠送，赠送即扣费、按抽佣比例结算给对方且不可退；对同一对象累计赠送达门槛自动逐级开放深度档案、约见申请资格与红娘优先协调。',
+    fields: [
+      { key: 'gift_enabled', label: '启用礼物打赏（关闭后停止赠送但保留历史记录与已解锁权益）', type: 'switch' },
+      { key: 'gift_catalog', label: '礼物目录（JSON 数组）', type: 'json', hint: '数组：code/name/icon/credits(权益值)/desc/enabled；按权益值升序展示，代码唯一' },
+      { key: 'gift_unlock_levels', label: '累计赠送递进权益档位（JSON 数组）', type: 'json', hint: '数组：level/name/threshold_credits/unlocks/desc；unlocks 可选 deep_profile、date_request、priority' }
     ]
   },
   {
     key: 'fees', label: '抽佣与手续费',
     hint: '抽佣比例 0~0.5（0=关闭，向下取整）；提现手续费从申请金额内扣，实际到账 = 申请额 − 手续费。',
     fields: [
-      { key: 'gift_settle_commission_rate', label: '赠礼约见结算平台抽佣比例（0~0.5）', type: 'number' },
+      { key: 'gift_settle_commission_rate', label: '礼物打赏结算平台抽佣比例（0~0.5）', type: 'number' },
       { key: 'commission_settle_fee_rate', label: '红娘佣金结算平台抽佣比例（0~0.5）', type: 'number' },
       { key: 'withdraw_fee_rate', label: '红娘提现手续费比例（0~1）', type: 'number' },
       { key: 'withdraw_fee_fixed_cents', label: '红娘提现手续费固定额（分）', type: 'number' }
@@ -178,6 +187,12 @@ function guestMode() {
   return v === '' ? true : v === '1'
 }
 
+// 礼物打赏：未配置时默认开启（老库缺键不影响体验）
+function giftEnabled() {
+  const v = cfg('gift_enabled', '')
+  return v === '' ? true : v === '1'
+}
+
 // 第三方服务接入状态（后台展示）
 function providerStatus(origin) {
   const svc = [
@@ -263,4 +278,4 @@ function bulkSave(items) {
   return list()
 }
 
-module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, guestMode, providerUrl, list, set, bulkSave, providerStatus }
+module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, guestMode, giftEnabled, providerUrl, list, set, bulkSave, providerStatus }

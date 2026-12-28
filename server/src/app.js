@@ -50,6 +50,7 @@ app.use('/api/auth', require('./routes/auth'))
 app.use('/api/profile', require('./routes/profile'))
 app.use('/api/discover', require('./routes/discover'))
 app.use('/api/access', require('./routes/access'))
+app.use('/api/gifts', require('./routes/gifts'))
 app.use('/api/match', require('./routes/match'))
 app.use('/api/membership', require('./routes/membership'))
 app.use('/api/feed', require('./routes/feed'))
@@ -77,7 +78,7 @@ app.use((err, req, res, next) => {
 
 if (require.main === module || process.env.START_SERVER === '1') {
   const directDates = require('./services/direct-dates')
-  // 启动自愈：扫描超时未回应的赠礼约见并原路退还；定时兜底防止进程长跑遗漏
+  // 启动自愈：扫描超时未回应的直接约见申请并关闭（旧预扣赠礼原路退还）；定时兜底防止进程长跑遗漏
   const expireJob = () => {
     try {
       const n = directDates.settleAll()

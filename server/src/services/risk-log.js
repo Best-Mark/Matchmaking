@@ -25,7 +25,8 @@ function selfCheck() {
       log(u.id, 'self_check_mismatch', '权益值余额=' + u.credit_balance + ' 流水累计=' + sum)
     }
   }
-  const badRefunds = all("SELECT id,from_user,gift_credits,status FROM direct_dates WHERE (status IN ('declined','expired') AND refunded=0) OR (status IN ('pending','locked','disputed') AND refunded=1)")
+  // 仅存量预扣赠礼约见需校验退款标记；新约见无预扣资金，refunded 恒为 0
+  const badRefunds = all("SELECT id,from_user,gift_credits,status FROM direct_dates WHERE gift_credits>0 AND ((status IN ('declined','expired') AND refunded=0) OR (status IN ('pending','locked','disputed') AND refunded=1))")
   for (const d of badRefunds) {
     issues.push({ kind: 'direct_date_refund_mismatch', ref_id: d.id, user_id: d.from_user })
     log(d.from_user, 'self_check_refund_mismatch', '赠礼约见退款标记不一致 ' + d.id)
@@ -45,11 +46,17 @@ function selfCheck() {
     issues.push({ kind: 'withdraw_fee_mismatch', ref_id: w.id, user_id: w.agent_id })
     log(w.agent_id, 'self_check_withdraw_fee_mismatch', '提现金额与手续费/实到之和不一致 ' + w.id)
   }
-  const feeLedger = get("SELECT COALESCE(SUM(amount),0) AS n FROM platform_fees WHERE unit='credit' AND kind='gift_settle'").n
+  const badGifts = all('SELECT id,from_user,credits,net_credits,platform_fee_credits FROM gift_sends WHERE credits <> net_credits + platform_fee_credits')
+  for (const g of badGifts) {
+    issues.push({ kind: 'gift_settle_mismatch', ref_id: g.id, user_id: g.from_user })
+    log(g.from_user, 'self_check_gift_settle_mismatch', '礼物打赏结算总额不一致 ' + g.id)
+  }
+  const feeLedger = get("SELECT COALESCE(SUM(amount),0) AS n FROM platform_fees WHERE unit='credit' AND kind IN ('gift_settle','gift_tip')").n
   const feeOnDates = get('SELECT COALESCE(SUM(platform_fee_credits),0) AS n FROM direct_dates').n
-  if (feeLedger !== feeOnDates) {
-    issues.push({ kind: 'platform_fee_ledger_mismatch', ledger: feeLedger, rows: feeOnDates })
-    log(null, 'self_check_platform_fee_mismatch', '赠礼抽佣台账=' + feeLedger + ' 约见表=' + feeOnDates)
+  const feeOnGifts = get('SELECT COALESCE(SUM(platform_fee_credits),0) AS n FROM gift_sends').n
+  if (feeLedger !== feeOnDates + feeOnGifts) {
+    issues.push({ kind: 'platform_fee_ledger_mismatch', ledger: feeLedger, rows: feeOnDates + feeOnGifts })
+    log(null, 'self_check_platform_fee_mismatch', '礼物抽佣台账=' + feeLedger + ' 业务表=' + (feeOnDates + feeOnGifts))
   }
   const openDp = all("SELECT id,direct_date_id FROM direct_date_disputes WHERE status='open'")
   for (const dp of openDp) {

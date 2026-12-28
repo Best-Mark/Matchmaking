@@ -1,17 +1,19 @@
 'use strict'
-// 相亲者直接赠礼约见：三档门槛 → 预扣 → 同意锁约 → 约方确认或超时视为完成 → 赠礼入账被约方；争议可平台仲裁
+// 直接约见申请：累计礼物达「约见资格」档位后可发起 → 对方同意锁约 → 约方确认或超时视为完成；争议可平台介入
+// 礼物打赏已在 gift_sends 即时结算不可退；存量 gift_credits>0 的旧赠礼约见仍按原口径退还/结算，保证老账守恒
 const { get, all, run, tx } = require('../db')
 const { now, uid } = require('../utils/helpers')
 const credits = require('./credits')
 const profile = require('./profile')
+const gifts = require('./gifts')
 const settings = require('./settings')
 const notifications = require('./notifications')
 const riskLog = require('./risk-log')
 const fees = require('./fees')
 
 const STATUS_LABELS = {
-  pending: '待对方回应', locked: '锁约中·待确认完成', completed: '已完成·赠礼已结算',
-  declined: '已拒绝·赠礼已退还', expired: '已超时关闭·赠礼已退还',
+  pending: '待对方回应', locked: '锁约中·待确认完成', completed: '已完成',
+  declined: '已拒绝', expired: '已超时关闭',
   disputed: '纠纷处理中·平台介入', arbitrated: '平台已裁决', cancelled: '已取消'
 }
 const DECISION_LABELS = { uphold: '维持结算', refund_full: '全额退还约方', refund_partial: '部分退还约方' }
@@ -65,7 +67,7 @@ function isCompleteOverdue(d) {
   return Number.isFinite(t) && t <= Date.now()
 }
 
-// 超时未回应兜底：惰性读取 / 启动自愈 / 定时器三处调用，幂等关闭并退还赠礼
+// 超时未回应兜底：惰性读取 / 启动自愈 / 定时器三处调用，幂等关闭；仅旧预扣赠礼约见需退还
 function expirePending() {
   const hours = timeoutHours()
   if (!(hours > 0)) return 0
@@ -78,17 +80,18 @@ function expirePending() {
       const cur = get('SELECT * FROM direct_dates WHERE id=? AND status=?', [d.id, 'pending'])
       if (!cur || cur.refunded || !isExpired(cur, hours)) return
       const ts = now()
-      run('UPDATE direct_dates SET status=?, refunded=1, refunded_credits=?, responded_at=?, updated_at=? WHERE id=? AND status=?',
-        ['expired', cur.gift_credits, ts, ts, d.id, 'pending'])
-      credits.change(cur.from_user, cur.gift_credits, '约见超时·赠礼退还', cur.id)
+      const refund = cur.gift_credits > 0 && !cur.refunded ? cur.gift_credits : 0
+      run('UPDATE direct_dates SET status=?, refunded=?, refunded_credits=?, responded_at=?, updated_at=? WHERE id=? AND status=?',
+        ['expired', refund > 0 ? 1 : 0, refund, ts, ts, d.id, 'pending'])
+      if (refund > 0) credits.change(cur.from_user, refund, '约见超时·赠礼退还', cur.id)
       changed = true
     })
     if (changed) {
       count++
-      riskLog.log(d.from_user, 'direct_date_expire_refund', '约见 ' + d.id + ' 超时自动退还 ' + d.gift_credits + ' 权益值')
+      riskLog.log(d.from_user, 'direct_date_expire', '约见 ' + d.id + ' 超过 ' + hours + ' 小时未回应自动关闭' + (d.gift_credits > 0 ? ('，退还 ' + d.gift_credits + ' 权益值') : ''))
       notifications.pushMany([d.from_user, d.to_user], {
-        type: 'direct_date_expired', title: '赠礼约见超时关闭',
-        body: '对方未在 ' + hours + ' 小时内回应，赠礼 ' + d.gift_credits + ' 权益值已原路退还',
+        type: 'direct_date_expired', title: '约见申请超时关闭',
+        body: '对方未在 ' + hours + ' 小时内回应，约见申请已自动关闭' + (d.gift_credits > 0 ? ('，预扣赠礼 ' + d.gift_credits + ' 权益值已原路退还') : ''),
         link: '/arrangements', ref_id: d.id
       })
     }
@@ -96,7 +99,7 @@ function expirePending() {
   return count
 }
 
-// 锁约超时视为完成：自动结算赠礼给被约方，幂等
+// 锁约超时视为完成：仅旧预扣赠礼约见需结算给被约方，新约见只落完成状态（礼物早已即时结算）
 function completeOne(id, source = 'manual') {
   let changed = false
   tx(() => {
@@ -105,13 +108,13 @@ function completeOne(id, source = 'manual') {
     const ts = now()
     const days = disputeWindowDays()
     const until = days > 0 ? new Date(Date.now() + days * 86400000).toISOString() : null
-    const fee = fees.calcGiftFee(d.gift_credits)
+    const fee = d.gift_credits > 0 ? fees.calcGiftFee(d.gift_credits) : 0
     const net = d.gift_credits - fee
     const r = run(`UPDATE direct_dates SET status='completed', completed_at=?, complete_source=?, dispute_until=?, settled_credits=?, platform_fee_credits=?, updated_at=? WHERE id=? AND status='locked'`,
       [ts, source, until, net, fee, ts, d.id])
     if (r.changes === 0) return
     if (net > 0) credits.change(d.to_user, net, '赠礼约见完成·赠礼结算', d.id)
-    fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: fee, unit: 'credit', rate: fees.giftSettleRate(), note: '赠礼约见结算抽佣' })
+    if (fee > 0) fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: fee, unit: 'credit', rate: fees.giftSettleRate(), note: '赠礼约见结算抽佣' })
     changed = true
   })
   return changed
@@ -124,11 +127,11 @@ function expireLocked() {
     if (!isCompleteOverdue(d)) continue
     if (completeOne(d.id, 'timeout')) {
       count++
-      const net = d.gift_credits - fees.calcGiftFee(d.gift_credits)
-      riskLog.log(d.from_user, 'direct_date_complete_timeout', '约见 ' + d.id + ' 超过确认时限视为完成，结算 ' + net + ' 权益值给 ' + d.to_user)
+      const net = Math.max(0, d.gift_credits - fees.calcGiftFee(d.gift_credits))
+      riskLog.log(d.from_user, 'direct_date_complete_timeout', '约见 ' + d.id + ' 超过确认时限视为完成' + (net > 0 ? ('，结算 ' + net + ' 权益值给 ' + d.to_user) : ''))
       notifications.pushMany([d.from_user, d.to_user], {
-        type: 'direct_date_completed', title: '约见已完成·赠礼已结算',
-        body: '超过默认确认时限未提出异议，视为约见完成，' + net + ' 权益值已结算给对方',
+        type: 'direct_date_completed', title: '约见已完成',
+        body: '超过默认确认时限未提出异议，视为约见完成' + (net > 0 ? ('，' + net + ' 权益值已结算给对方') : ''),
         link: '/arrangements', ref_id: d.id
       })
     }
@@ -143,32 +146,43 @@ function settleAll() {
   return n
 }
 
-// 发起赠礼约见：按被约方自定档位预扣权益值，拒绝或超时未回应时原路退还
-function create(fromUser, { to_user, tier_index, note } = {}) {
+// 发起直接约见申请：须累计礼物达「约见资格」档位，不再预扣赠礼（礼物已即时结算）
+function create(fromUser, { to_user, note, meeting_at, meeting_place } = {}) {
   settleAll()
+  if (!gifts.enabled()) throw Object.assign(new Error('礼物打赏暂未开放，暂不可发起直接约见'), { status: 403 })
   if (!to_user || to_user === fromUser.id) throw Object.assign(new Error('约见对象无效'), { status: 400 })
   const target = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [to_user])
   if (!target) throw Object.assign(new Error('用户不存在'), { status: 404 })
-  const tiers = profile.getGiftTiers(to_user)
-  if (!tiers.length) throw Object.assign(new Error('对方尚未设置约见赠礼门槛'), { status: 400 })
-  const idx = Number(tier_index)
-  if (!Number.isInteger(idx) || idx < 0 || idx >= tiers.length) throw Object.assign(new Error('赠礼档位无效'), { status: 400 })
+  if (!gifts.hasPrivilege(fromUser.id, to_user, 'date_request')) {
+    const p = gifts.progressOf(fromUser.id, to_user)
+    const need = p.levels.find(l => l.unlocks.includes('date_request'))
+    throw Object.assign(new Error(need ? ('累计赠送礼物满 ' + need.threshold_credits + ' 权益值后可申请约见，还差 ' + Math.max(0, need.threshold_credits - p.total_credits) + ' 权益值') : '请先累计赠送礼物解锁约见资格'),
+      { status: 403, code: 'DATE_LOCKED' })
+  }
   const dup = get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND status IN ('pending','locked','disputed')", [fromUser.id, to_user])
   if (dup) throw Object.assign(new Error('已有待回应或进行中的约见请求'), { status: 409 })
-  const tier = tiers[idx]
   const id = uid('dd_'), ts = now()
   tx(() => {
-    credits.change(fromUser.id, -tier.credits, '赠礼约见·' + tier.name, id)
-    run(`INSERT INTO direct_dates(id,from_user,to_user,tier_index,gift_name,gift_credits,note,status,refunded,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
-      [id, fromUser.id, to_user, idx, tier.name, tier.credits, String(note || '').slice(0, 300), 'pending', 0, ts, ts])
+    run(`INSERT INTO direct_dates(id,from_user,to_user,tier_index,gift_name,gift_credits,note,meeting_at,meeting_place,status,refunded,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+      [id, fromUser.id, to_user, -1, '', 0, String(note || '').slice(0, 300),
+        String(meeting_at || '').slice(0, 60), String(meeting_place || '').slice(0, 120), 'pending', 0, ts, ts])
   })
-  riskLog.log(fromUser.id, 'direct_date_create', '向 ' + to_user + ' 赠礼约见，预扣 ' + tier.credits + ' 权益值 (' + tier.name + ')')
+  riskLog.log(fromUser.id, 'direct_date_create', '凭礼物递进权益向 ' + to_user + ' 发起直接约见申请')
   notifications.push(to_user, {
-    type: 'direct_date_incoming', title: '收到赠礼约见',
-    body: (fromUser.nickname || '一位相亲者') + ' 以「' + tier.name + '」邀约，可免费查看资料并决定是否同意',
+    type: 'direct_date_incoming', title: '收到直接约见申请',
+    body: (fromUser.nickname || '一位相亲者') + ' 已解锁约见资格并邀约，可免费查看资料并决定是否同意',
     link: '/arrangements', ref_id: id
   })
+  const agents = [get('SELECT agent_matchmaker_id FROM users WHERE id=?', [fromUser.id]),
+    get('SELECT agent_matchmaker_id FROM users WHERE id=?', [to_user])].map(x => x && x.agent_matchmaker_id).filter(Boolean)
+  if (agents.length) {
+    notifications.pushMany([...new Set(agents)], {
+      type: 'direct_date_matchmaker_tip', title: '会员预约面约见',
+      body: '双方会员已解锁约见资格并发起约见申请，请关注双方归属红娘协调',
+      link: '/match/workbench', ref_id: id
+    })
+  }
   return decorate(get('SELECT * FROM direct_dates WHERE id=?', [id]), fromUser.id)
 }
 
@@ -179,7 +193,7 @@ function list(userId, { box } = {}) {
   else if (box === 'outgoing') { sql = 'from_user=?'; params = [userId] }
   else { sql = 'from_user=? OR to_user=?'; params = [userId, userId] }
   const rows = all('SELECT * FROM direct_dates WHERE ' + sql + ' ORDER BY created_at DESC LIMIT 100', params)
-  return { items: rows.map(r => decorate(r, userId)), tiers: profile.getGiftTiers(userId) }
+  return { items: rows.map(r => decorate(r, userId)), catalog: gifts.catalog(), levels: gifts.levels() }
 }
 
 // 仅被约方可查看约方资料（不扣权益值，白名单不含联系信息）
@@ -190,7 +204,7 @@ function peerProfile(viewerId, id) {
   return { profile: profile.publicProfile(d.from_user, viewerId), request: decorate(d, viewerId) }
 }
 
-// 被约方回应：同意→锁约（赠礼冻结待完成确认）；拒绝→事务内自动退还
+// 被约方回应：同意→锁约待确认完成；拒绝→关闭申请（仅旧预扣赠礼事务内退还）
 function respond(toUserId, id, { decision, meeting_at, meeting_place } = {}) {
   if (!['accepted', 'declined'].includes(decision)) throw Object.assign(new Error('回应结论无效'), { status: 400 })
   settleAll()
@@ -204,45 +218,40 @@ function respond(toUserId, id, { decision, meeting_at, meeting_place } = {}) {
       [decision === 'accepted' ? 'locked' : 'declined', String(meeting_at || '').slice(0, 60),
         String(meeting_place || '').slice(0, 120), ts, decision === 'accepted' ? ts : null, due, ts, id, 'pending'])
     if (changed.changes === 0) return
-    if (decision === 'declined' && !d.refunded) {
+    if (decision === 'declined' && d.gift_credits > 0 && !d.refunded) {
       credits.change(d.from_user, d.gift_credits, '约见被拒·赠礼退还', id)
       run('UPDATE direct_dates SET refunded=1, refunded_credits=? WHERE id=?', [d.gift_credits, id])
       riskLog.log(d.from_user, 'direct_date_decline_refund', '约见 ' + id + ' 被拒，退还 ' + d.gift_credits + ' 权益值')
     }
   })
   if (decision === 'accepted') {
-    notifications.push(d.from_user, {
-      type: 'direct_date_locked', title: '赠礼约见已同意·赠礼锁约中',
-      body: '对方已同意约见，赠礼 ' + d.gift_credits + ' 权益值已锁定；确认约见完成后结算给对方',
-      link: '/arrangements', ref_id: id
-    })
-    notifications.push(d.to_user, {
-      type: 'direct_date_locked', title: '赠礼约见已同意·赠礼锁约中',
-      body: '赠礼 ' + d.gift_credits + ' 权益值已锁定，约见完成后自动结算给你',
+    notifications.pushMany([d.from_user, d.to_user], {
+      type: 'direct_date_locked', title: '约见已同意·锁约中',
+      body: d.gift_credits > 0 ? ('对方已同意约见，预扣赠礼 ' + d.gift_credits + ' 权益值已锁定') : '对方已同意约见，请按约定时间完成面约见',
       link: '/arrangements', ref_id: id
     })
   } else {
     notifications.push(d.from_user, {
-      type: 'direct_date_declined', title: '赠礼约见被拒',
-      body: '对方已拒绝约见，赠礼 ' + d.gift_credits + ' 权益值已原路退还',
+      type: 'direct_date_declined', title: '约见申请被拒',
+      body: d.gift_credits > 0 ? ('对方已拒绝约见，预扣赠礼 ' + d.gift_credits + ' 权益值已原路退还') : '对方已拒绝本次约见申请，已赠送礼物不退还',
       link: '/arrangements', ref_id: id
     })
   }
   return decorate(get('SELECT * FROM direct_dates WHERE id=?', [id]), toUserId)
 }
 
-// 约方（发起方）确认约见完成：解锁结算赠礼给被约方
+// 约方（发起方）确认约见完成
 function complete(userId, id) {
   settleAll()
   const d = get('SELECT * FROM direct_dates WHERE id=?', [id])
   if (!d || d.from_user !== userId) throw Object.assign(new Error('约见请求不存在'), { status: 404 })
   if (d.status !== 'locked') throw Object.assign(new Error('仅锁约中的约见可确认完成'), { status: 409 })
   if (!completeOne(id, 'manual')) throw Object.assign(new Error('该约见已处理'), { status: 409 })
-  const net = d.gift_credits - fees.calcGiftFee(d.gift_credits)
-  riskLog.log(userId, 'direct_date_complete', '约见 ' + id + ' 由约方确认完成，结算 ' + net + ' 权益值给 ' + d.to_user)
+  const net = Math.max(0, d.gift_credits - fees.calcGiftFee(d.gift_credits))
+  riskLog.log(userId, 'direct_date_complete', '约见 ' + id + ' 由约方确认完成' + (net > 0 ? ('，结算 ' + net + ' 权益值给 ' + d.to_user) : ''))
   notifications.pushMany([d.from_user, d.to_user], {
-    type: 'direct_date_completed', title: '约见已完成·赠礼已结算',
-    body: '约方已确认约见完成，' + net + ' 权益值已结算给被约方',
+    type: 'direct_date_completed', title: '约见已完成',
+    body: '约方已确认约见完成' + (net > 0 ? ('，' + net + ' 权益值已结算给被约方') : ''),
     link: '/arrangements', ref_id: id
   })
   return decorate(get('SELECT * FROM direct_dates WHERE id=?', [id]), userId)
@@ -321,14 +330,19 @@ function resolveDispute(disputeId, { decision, refund_credits, note } = {}, revi
   if (dp.status !== 'open') throw Object.assign(new Error('该纠纷已裁决'), { status: 409 })
   const d = get('SELECT * FROM direct_dates WHERE id=?', [dp.direct_date_id])
   if (!d || d.status !== 'disputed') throw Object.assign(new Error('约见状态异常，无法裁决'), { status: 409 })
+  if (d.gift_credits === 0 && decision !== 'uphold') {
+    throw Object.assign(new Error('本次约见无预扣赠礼，不支持资金退还裁决'), { status: 400 })
+  }
   let refund = 0
-  if (decision === 'refund_full') refund = d.gift_credits
-  if (decision === 'refund_partial') {
-    const v = Math.round(Number(refund_credits))
-    if (!Number.isInteger(v) || v <= 0 || v >= d.gift_credits) {
-      throw Object.assign(new Error('部分退还金额须大于 0 且小于赠礼总额'), { status: 400 })
+  if (d.gift_credits > 0) {
+    if (decision === 'refund_full') refund = d.gift_credits
+    if (decision === 'refund_partial') {
+      const v = Math.round(Number(refund_credits))
+      if (!Number.isInteger(v) || v <= 0 || v >= d.gift_credits) {
+        throw Object.assign(new Error('部分退还金额须大于 0 且小于赠礼总额'), { status: 400 })
+      }
+      refund = v
     }
-    refund = v
   }
   const ts = now()
   tx(() => {
@@ -337,31 +351,33 @@ function resolveDispute(disputeId, { decision, refund_credits, note } = {}, revi
     if (changed.changes === 0) return
     const pre = d.pre_dispute_status || 'locked'
     let settled = 0, feeFinal = 0
-    if (pre === 'completed') {
-      // 已结算：按退款比例同步冲正平台抽佣，其余从被约方追回（仲裁专用允许扣至负值，保证账目守恒）
-      const fee0 = d.platform_fee_credits || 0
-      const feeReturn = fee0 > 0 ? Math.min(fee0, Math.floor(fee0 * refund / d.gift_credits)) : 0
-      const peerClawback = refund - feeReturn
-      if (peerClawback > 0) credits.change(d.to_user, -peerClawback, '赠礼约见仲裁·追回', d.id, { allowNegative: true })
-      if (refund > 0) credits.change(d.from_user, refund, '赠礼约见仲裁·退还', d.id)
-      feeFinal = fee0 - feeReturn
-      if (feeReturn > 0) fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: -feeReturn, unit: 'credit', rate: fees.giftSettleRate(), note: '仲裁按比例冲正抽佣' })
-      settled = d.gift_credits - refund - feeFinal
-    } else {
-      // 锁约中尚未结算：剩余部分先按可配比例抽佣，余下结算给被约方
-      const gross = d.gift_credits - refund
-      feeFinal = fees.calcGiftFee(gross)
-      const net = gross - feeFinal
-      if (net > 0) credits.change(d.to_user, net, '赠礼约见仲裁·结算', d.id)
-      if (refund > 0) credits.change(d.from_user, refund, '赠礼约见仲裁·退还', d.id)
-      fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: feeFinal, unit: 'credit', rate: fees.giftSettleRate(), note: '仲裁结算抽佣' })
-      settled = net
+    if (d.gift_credits > 0) {
+      if (pre === 'completed') {
+        // 已结算（仅旧预扣赠礼约见）：按退款比例同步冲正平台抽佣，其余从被约方追回
+        const fee0 = d.platform_fee_credits || 0
+        const feeReturn = fee0 > 0 ? Math.min(fee0, Math.floor(fee0 * refund / d.gift_credits)) : 0
+        const peerClawback = refund - feeReturn
+        if (peerClawback > 0) credits.change(d.to_user, -peerClawback, '赠礼约见仲裁·追回', d.id, { allowNegative: true })
+        if (refund > 0) credits.change(d.from_user, refund, '赠礼约见仲裁·退还', d.id)
+        feeFinal = fee0 - feeReturn
+        if (feeReturn > 0) fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: -feeReturn, unit: 'credit', rate: fees.giftSettleRate(), note: '仲裁按比例冲正抽佣' })
+        settled = d.gift_credits - refund - feeFinal
+      } else {
+        const gross = d.gift_credits - refund
+        feeFinal = fees.calcGiftFee(gross)
+        const net = gross - feeFinal
+        if (net > 0) credits.change(d.to_user, net, '赠礼约见仲裁·结算', d.id)
+        if (refund > 0) credits.change(d.from_user, refund, '赠礼约见仲裁·退还', d.id)
+        fees.ledger({ userId: d.to_user, kind: 'gift_settle', refId: d.id, amount: feeFinal, unit: 'credit', rate: fees.giftSettleRate(), note: '仲裁结算抽佣' })
+        settled = net
+      }
     }
-    const finalStatus = refund === 0 ? 'completed' : 'arbitrated'
+    // 新约见无预扣资金：仅记录平台对约见约定的裁决结论，礼物打赏维持即时结算不可退
+    const finalStatus = d.gift_credits === 0 || refund === 0 ? 'completed' : 'arbitrated'
     run(`UPDATE direct_dates SET status=?, settled_credits=?, refunded_credits=?, platform_fee_credits=?, refunded=?, completed_at=COALESCE(completed_at,?), dispute_until=NULL, updated_at=? WHERE id=?`,
       [finalStatus, settled, refund, feeFinal, refund > 0 ? 1 : 0, ts, ts, d.id])
   })
-  riskLog.log(reviewerId, 'direct_date_dispute_resolve', '纠纷 ' + disputeId + '（约见 ' + d.id + '）裁决 ' + DECISION_LABELS[decision] + '，退还 ' + refund + ' 权益值')
+  riskLog.log(reviewerId, 'direct_date_dispute_resolve', '纠纷 ' + disputeId + '（约见 ' + d.id + '）裁决 ' + DECISION_LABELS[decision] + (refund > 0 ? ('，退还 ' + refund + ' 权益值') : '，不涉及资金追回'))
   notifications.pushMany([d.from_user, d.to_user], {
     type: 'direct_date_dispute_resolved', title: '约见纠纷已裁决',
     body: '平台裁决：' + DECISION_LABELS[decision] + (refund > 0 ? ('，退还 ' + refund + ' 权益值') : '') + (note ? ('；' + String(note).slice(0, 100)) : ''),

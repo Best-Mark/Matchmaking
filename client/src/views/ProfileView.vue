@@ -3,7 +3,7 @@
     <div v-if="loading" class="empty">加载中…</div>
     <div v-else-if="!data" class="empty">资料不可用</div>
     <template v-else>
-      <!-- 信息展示区：只放信息（基础条件 + 认证勋章 + 服务端模糊照片），绝不展示联系信息 -->
+      <!-- 信息展示区：只放信息（基础条件 + 认证勋章 + 清晰照片），绝不展示联系信息与引导操作 -->
       <template v-if="data.locked">
         <div class="card">
           <div class="row">
@@ -53,24 +53,27 @@
           <div class="row-between"><span class="muted">婚况</span><span>{{ p.marital || '—' }}</span></div>
           <div class="row-between"><span class="muted">房车</span><span>{{ [p.house, p.car].filter(Boolean).join(' / ') || '—' }}</span></div>
         </div>
-        <div v-if="(p.values_tags && p.values_tags.length) || (p.lifestyle_tags && p.lifestyle_tags.length) || (p.partner_expect && p.partner_expect.length)" class="card">
+        <div v-if="p.about" class="card">
+          <h3 class="title" style="font-size:16px">自我介绍</h3>
+          <p>{{ p.about }}</p>
+        </div>
+        <div v-if="deep" class="card">
           <h3 class="title" style="font-size:16px">价值观与期待</h3>
-          <div v-if="p.values_tags && p.values_tags.length" style="margin-top:6px"><span class="muted">价值观：</span><span v-for="t in p.values_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
-          <div v-if="p.lifestyle_tags && p.lifestyle_tags.length" style="margin-top:6px"><span class="muted">生活方式：</span><span v-for="t in p.lifestyle_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
-          <div v-if="p.partner_expect && p.partner_expect.length" style="margin-top:6px"><span class="muted">择偶期待：</span><span v-for="t in p.partner_expect" :key="t" class="tag tag-gray">{{ t }}</span></div>
+          <div v-if="deep.values_tags && deep.values_tags.length" style="margin-top:6px"><span class="muted">价值观：</span><span v-for="t in deep.values_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
+          <div v-if="deep.lifestyle_tags && deep.lifestyle_tags.length" style="margin-top:6px"><span class="muted">生活方式：</span><span v-for="t in deep.lifestyle_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
+          <div v-if="deep.partner_expect && deep.partner_expect.length" style="margin-top:6px"><span class="muted">择偶期待：</span><span v-for="t in deep.partner_expect" :key="t" class="tag tag-gray">{{ t }}</span></div>
           <div v-if="p.fusion && p.fusion.shared && p.fusion.shared.length" class="muted" style="margin-top:8px">共同标签：{{ p.fusion.shared.join('、') }}</div>
         </div>
-        <div v-if="p.most_highlight || p.most_embarrassing" class="card">
+        <div v-if="deep && (deep.most_highlight || deep.most_embarrassing)" class="card">
           <h3 class="title" style="font-size:16px">趣味问答</h3>
-          <p v-if="p.most_highlight"><b>最精彩的事：</b>{{ p.most_highlight }}</p>
-          <p v-if="p.most_embarrassing"><b>最糗的事：</b>{{ p.most_embarrassing }}</p>
+          <p v-if="deep.most_highlight"><b>最精彩的事：</b>{{ deep.most_highlight }}</p>
+          <p v-if="deep.most_embarrassing"><b>最糗的事：</b>{{ deep.most_embarrassing }}</p>
         </div>
-        <div v-if="p.marriage_view || p.family_bg || p.future_plan || p.about" class="card">
-          <h3 class="title" style="font-size:16px">关于我</h3>
-          <p v-if="p.marriage_view"><b>婚恋观：</b>{{ p.marriage_view }}</p>
-          <p v-if="p.family_bg"><b>家庭背景：</b>{{ p.family_bg }}</p>
-          <p v-if="p.future_plan"><b>未来规划：</b>{{ p.future_plan }}</p>
-          <p v-if="p.about"><b>自我介绍：</b>{{ p.about }}</p>
+        <div v-if="deep && (deep.marriage_view || deep.family_bg || deep.future_plan)" class="card">
+          <h3 class="title" style="font-size:16px">婚恋与家庭</h3>
+          <p v-if="deep.marriage_view"><b>婚恋观：</b>{{ deep.marriage_view }}</p>
+          <p v-if="deep.family_bg"><b>家庭背景：</b>{{ deep.family_bg }}</p>
+          <p v-if="deep.future_plan"><b>未来规划：</b>{{ deep.future_plan }}</p>
         </div>
         <div v-if="p.photos && p.photos.length" class="card">
           <h3 class="title" style="font-size:16px">生活照</h3>
@@ -88,15 +91,18 @@
           <button v-if="data.locked" class="btn" :disabled="busy" @click="lockedAction">
             {{ busy ? '处理中…' : lockedActionLabel }}
           </button>
-          <button v-else class="btn" :disabled="busy" @click="interest">表达中意</button>
-          <button v-if="giftTiers.length" class="btn btn-ghost" :disabled="busy" @click="giftOpen = true">赠礼约见</button>
+          <template v-else>
+            <button class="btn" :disabled="busy" @click="interest">表达中意</button>
+            <button v-if="giftCatalog.length" class="btn btn-ghost" :disabled="busy" @click="openGift">赠送礼物</button>
+            <button v-if="canRequestDate" class="btn btn-ghost" :disabled="busy" @click="dateRequest">申请约见</button>
+          </template>
         </div>
       </div>
       <template v-if="guideOpen">
         <!-- 引导只在弹层出现，只认按钮关闭 -->
         <div class="mask"></div>
         <div class="sheet">
-          <div class="row-between" style="margin-bottom:10px"><strong>查看清晰照片与完整资料</strong><button class="btn btn-ghost btn-sm" @click="guideOpen = false">关闭</button></div>
+          <div class="row-between" style="margin-bottom:10px"><strong>查看清晰照片与资料</strong><button class="btn btn-ghost btn-sm" @click="guideOpen = false">关闭</button></div>
           <div class="muted" style="margin-bottom:12px">{{ data.tip }}；每次查看消耗 {{ viewCost }} 权益值（不含联系方式），开通会员时赠送权益值，会员到期后可续费。</div>
           <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="guideOpen = false; lockedAction()">{{ lockedActionLabel }}</button>
         </div>
@@ -105,11 +111,29 @@
         <!-- 表单弹层只认按钮关闭 -->
         <div class="mask"></div>
         <div class="sheet">
-          <div class="row-between" style="margin-bottom:10px"><strong>赠礼约见</strong><button class="btn btn-ghost btn-sm" @click="giftOpen = false">关闭</button></div>
-          <div class="muted" style="margin-bottom:10px">选择一档赠礼发起约见；对方拒绝或超时未回应将自动退还赠礼，同意后赠礼锁约至约见完成。</div>
-          <div class="field"><label>赠礼档位</label><BottomSelect v-model="tierIndex" :options="giftOptions" /></div>
-          <div class="field"><label>约见留言（选填）</label><input v-model.trim="giftNote" placeholder="想对 TA 说的话" /></div>
-          <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="sendGiftDate">{{ busy ? '提交中…' : '赠送并提交约见' }}</button>
+          <div class="row-between" style="margin-bottom:10px"><strong>赠送礼物</strong><button class="btn btn-ghost btn-sm" @click="giftOpen = false">关闭</button></div>
+          <div class="muted" style="margin-bottom:10px">礼物即时结算给对方且不可退；对同一对象累计赠送达档位后自动逐级开放深度档案、约见申请资格与红娘优先协调。</div>
+          <div class="card" style="margin-bottom:10px">
+            <div class="row-between"><span>累计赠送</span><strong>{{ progress.total_credits }} 权益值</strong></div>
+            <div class="muted" style="margin-top:4px">{{ progress.current_level ? ('当前档位：' + progress.current_name) : '尚未达档' }}<span v-if="progress.next_level"> · 再赠 {{ progress.next_credits }} 权益值解锁「{{ progress.next_name }}」</span></div>
+            <div v-for="l in progress.levels" :key="l.level" class="muted" style="margin-top:4px">
+              <span :class="l.reached ? '' : 'muted'">{{ l.reached ? '✓' : '○' }} {{ l.name }}（{{ l.threshold_credits }}）：{{ l.desc }}</span>
+            </div>
+          </div>
+          <div class="gift-grid">
+            <button v-for="g in giftCatalog" :key="g.code" type="button" class="gift-item"
+              :class="{ active: selectedGift === g.code }" :disabled="busy" @click="selectedGift = g.code">
+              <div class="gift-icon">{{ g.icon || '🎁' }}</div>
+              <div class="gift-name">{{ g.name }}</div>
+              <div class="muted">{{ g.credits }} 权益值</div>
+              <div v-if="g.desc" class="muted" style="font-size:12px">{{ g.desc }}</div>
+            </button>
+          </div>
+          <div class="field"><label>赠言（选填）</label><input v-model.trim="giftNote" placeholder="想对 TA 说的话" maxlength="200" /></div>
+          <div v-if="!giftEligibility.ok" class="muted" style="margin-bottom:8px">{{ giftEligibility.message }}</div>
+          <button class="btn btn-sm" style="width:100%" :disabled="busy || !giftEligibility.ok || !selectedGift" @click="sendGift">
+            {{ busy ? '赠送中…' : ('赠送' + (selectedGiftItem ? '「' + selectedGiftItem.name + '」' : '礼物') + (selectedGiftItem ? ' · ' + selectedGiftItem.credits + ' 权益值' : '')) }}
+          </button>
         </div>
       </template>
     </template>
@@ -120,14 +144,17 @@ import { ref, computed, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api, requireLogin } from '../api'
 import { getToken } from '../utils/auth'
-import BottomSelect from '../components/BottomSelect.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
 const guest = computed(() => !getToken())
 const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0)
-const guideOpen = ref(false), giftOpen = ref(false), tierIndex = ref(0), giftNote = ref('')
+const guideOpen = ref(false), giftOpen = ref(false), selectedGift = ref(''), giftNote = ref('')
 const p = computed(() => data.value && !data.value.locked ? data.value.profile : null)
-const giftTiers = computed(() => (data.value && data.value.gift_tiers) || [])
-const giftOptions = computed(() => giftTiers.value.map((t, i) => ({ value: i, label: t.name + ' · ' + t.credits + ' 权益值' })))
+const deep = computed(() => data.value && !data.value.locked ? data.value.deep_profile : null)
+const giftCatalog = computed(() => (data.value && data.value.gift_catalog) || [])
+const progress = computed(() => (data.value && data.value.gift_progress) || { total_credits: 0, current_level: 0, current_name: '', next_level: 0, next_name: '', next_credits: 0, levels: [] })
+const giftEligibility = computed(() => (data.value && data.value.gift_eligible) || { ok: false, message: '请先登录' })
+const selectedGiftItem = computed(() => giftCatalog.value.find(g => g.code === selectedGift.value) || null)
+const canRequestDate = computed(() => !!(data.value && data.value.can_request_date))
 const vipActive = computed(() => !!(data.value && data.value.vip_active))
 const lockedActionLabel = computed(() => guest.value ? '登录后解锁查看' : (!vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '权益值不足 · 去充值' : '消耗 ' + viewCost.value + ' 权益值查看')))
 function genderLabel(g) { return g === 1 ? '男' : (g === 2 ? '女' : '性别未填') }
@@ -137,10 +164,20 @@ function photoTypeLabel(t) { return { closeup: '近身照', half: '半身照', f
 function goCredits() { router.push('/me/credits') }
 function goMembership() { router.push('/me/membership') }
 function lockedAction() {
-  if (guest.value) return requireLogin('登录后可开通会员并消耗权益值查看清晰照片与完整资料')
+  if (guest.value) return requireLogin('登录后可开通会员并消耗权益值查看清晰照片与资料')
   if (!vipActive.value) return goMembership()
   if (creditBalance.value < viewCost.value) return goCredits()
   return unlock()
+}
+function openGift() {
+  if (guest.value) return requireLogin('登录并解锁对方资料后可赠送礼物')
+  if (!giftEligibility.value.ok) {
+    if (giftEligibility.value.code === 'MEMBERSHIP_REQUIRED') return goMembership()
+    if (giftEligibility.value.code === 'VIEW_LOCKED') return lockedAction()
+    return toast(giftEligibility.value.message)
+  }
+  if (!selectedGift.value && giftCatalog.value.length) selectedGift.value = giftCatalog.value[0].code
+  giftOpen.value = true
 }
 async function load() {
   loading.value = true
@@ -159,7 +196,7 @@ async function unlock() {
   busy.value = true
   try {
     const r = await api.post('/access/unlock', { target_id: route.params.id })
-    toast('已解锁，可查看清晰照片与完整资料（不含联系方式）· 剩余 ' + r.balance + ' 权益值')
+    toast('已解锁，可查看清晰照片与资料（不含联系方式）· 剩余 ' + r.balance + ' 权益值')
     await load()
   } catch (e) {
     toast(e.message)
@@ -177,19 +214,39 @@ async function interest() {
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
-async function sendGiftDate() {
-  if (guest.value) { giftOpen.value = false; return requireLogin('登录后可发起赠礼约见') }
-  if (busy.value) return
+async function sendGift() {
+  if (guest.value) { giftOpen.value = false; return requireLogin('登录并解锁对方资料后可赠送礼物') }
+  if (busy.value || !selectedGift.value) return
   busy.value = true
   try {
-    await api.post('/access/direct-dates', { to_user: route.params.id, tier_index: tierIndex.value, note: giftNote.value })
-    toast('赠礼约见已发送，等待对方回应（拒绝将自动退还赠礼）')
+    const r = await api.post('/gifts/send', { to_user: route.params.id, gift_code: selectedGift.value, note: giftNote.value })
+    toast('已赠送「' + r.send.gift_name + '」' + (r.level_up ? ('，解锁「' + r.level_up.name + '」：' + r.level_up.desc) : '，权益值已即时结算给对方'))
     giftOpen.value = false; giftNote.value = ''
     await load()
   } catch (e) {
     toast(e.message)
     if (e.code === 'CREDIT_NOT_ENOUGH') { giftOpen.value = false; goCredits() }
+    else if (e.code === 'MEMBERSHIP_REQUIRED') { giftOpen.value = false; goMembership() }
   } finally { busy.value = false }
+}
+async function dateRequest() {
+  if (guest.value) return requireLogin('登录后可发起约见申请')
+  if (busy.value) return
+  busy.value = true
+  try {
+    await api.post('/access/direct-dates', { to_user: route.params.id })
+    toast('约见申请已发送，等待对方回应；同意后由双方归属红娘协调面约见')
+    await load()
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
 }
 onMounted(load)
 </script>
+<style scoped>
+.gift-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px; margin-bottom: 12px; }
+.gift-item { border: 1px solid var(--t-line); border-radius: 10px; padding: 10px 6px; background: var(--t-card); text-align: center; cursor: pointer; color: inherit; }
+.gift-item.active { border: 2px solid var(--t-accent); }
+.gift-item:disabled { opacity: .6; }
+.gift-icon { font-size: 24px; line-height: 1.2; }
+.gift-name { font-weight: 600; font-size: 14px; margin: 4px 0 2px; }
+</style>

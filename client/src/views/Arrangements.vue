@@ -21,45 +21,32 @@
       </div>
     </div>
 
-    <div v-else-if="tab === 'gifts'">
+    <div v-else-if="tab === 'direct'">
       <div class="card">
-        <div class="row-between"><h3 class="title" style="font-size:16px">我的约见赠礼门槛</h3><span class="muted">最多三档</span></div>
-        <div class="muted" style="margin:6px 0">对方同意约见后赠礼进入锁约；约方确认完成或超时视为完成后结算给对方，有异议可申请平台介入。</div>
-        <div v-for="(t, i) in tiers" :key="i" class="row" style="margin-bottom:8px">
-          <input v-model.trim="t.name" class="input" placeholder="赠礼名称（如一杯咖啡）" style="flex:1" />
-          <input v-model.number="t.credits" class="input" type="number" min="1" placeholder="权益值" style="width:100px" />
-          <button class="btn btn-ghost btn-sm" @click="tiers.splice(i, 1)">删</button>
-        </div>
-        <div class="row" style="flex-wrap:wrap">
-          <button v-if="tiers.length < 3" class="btn btn-ghost btn-sm" @click="addTier">＋ 添加一档</button>
-          <button class="btn btn-sm" :disabled="busy" @click="saveTiers">{{ busy ? '保存中…' : '保存门槛' }}</button>
-        </div>
-      </div>
-      <div class="card">
-        <h3 class="title" style="font-size:16px">收到的赠礼约见</h3>
-        <div v-if="!incoming.length" class="empty">暂无收到的约见请求</div>
+        <h3 class="title" style="font-size:16px">收到的约见申请</h3>
+        <div v-if="!incoming.length" class="empty">暂无收到的约见申请</div>
         <div v-for="d in incoming" :key="d.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ d.peer?.nickname || '相亲者' }}</strong><span class="tag">{{ d.status_label }}</span></div>
-          <div class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.note ? ' · ' + d.note : '' }}</div>
+          <div class="muted" style="margin:4px 0">{{ d.note || '对方已凭累计礼物解锁约见资格，申请面约见' }}</div>
           <div v-if="d.meeting_at" class="muted">时间：{{ d.meeting_at }} · 地点：{{ d.meeting_place }}</div>
           <div v-if="d.status === 'pending'" class="row" style="flex-wrap:wrap;margin-top:8px">
             <router-link :to="'/profile/' + d.from_user" class="btn btn-ghost btn-sm">查看约方资料</router-link>
             <button class="btn btn-sm" :disabled="busy" @click="respond(d, 'accepted')">同意并锁约</button>
-            <button class="btn btn-ghost btn-sm" :disabled="busy" @click="respond(d, 'declined')">拒绝并退还赠礼</button>
+            <button class="btn btn-ghost btn-sm" :disabled="busy" @click="respond(d, 'declined')">拒绝申请</button>
           </div>
-          <div v-else-if="d.status === 'locked'" class="muted" style="margin-top:6px">赠礼已锁定，约方确认完成或超时视为完成后结算给你。</div>
+          <div v-else-if="d.status === 'locked'" class="muted" style="margin-top:6px">约见锁约中，约方确认完成或超出默认时限视为完成。</div>
           <div v-if="d.can_dispute" class="row" style="margin-top:8px">
             <button class="btn btn-ghost btn-sm" :disabled="busy" @click="openDisputeSheet(d)">申请平台介入</button>
           </div>
-          <div v-if="d.status === 'disputed'" class="muted" style="margin-top:6px">平台介入中，赠礼结算已冻结，请等待裁决结果。</div>
+          <div v-if="d.status === 'disputed'" class="muted" style="margin-top:6px">平台介入中，请等待裁决结果。</div>
         </div>
       </div>
       <div class="card">
-        <h3 class="title" style="font-size:16px">我发出的赠礼约见</h3>
-        <div v-if="!outgoing.length" class="empty">暂无发出的约见请求</div>
+        <h3 class="title" style="font-size:16px">我发出的约见申请</h3>
+        <div v-if="!outgoing.length" class="empty">暂无发出的约见申请，累计赠送礼物达约见档位后可申请</div>
         <div v-for="d in outgoing" :key="d.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ d.peer?.nickname || '相亲者' }}</strong><span class="tag">{{ d.status_label }}</span></div>
-          <div class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.refunded ? '（已退还 ' + d.refunded_credits + '）' : '' }}{{ d.settled_credits ? '（已结算 ' + d.settled_credits + '）' : '' }}</div>
+          <div v-if="d.gift_credits > 0" class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.refunded ? '（已退还 ' + d.refunded_credits + '）' : '' }}{{ d.settled_credits ? '（已结算 ' + d.settled_credits + '）' : '' }}</div>
           <div v-if="d.meeting_at" class="muted">时间：{{ d.meeting_at }} · 地点：{{ d.meeting_place }}</div>
           <div v-if="d.status === 'locked'" class="row" style="flex-wrap:wrap;margin-top:8px">
             <button class="btn btn-sm" :disabled="busy" @click="complete(d)">{{ busy ? '提交中…' : '确认约见完成' }}</button>
@@ -68,8 +55,21 @@
           <div v-if="d.can_dispute" class="row" style="margin-top:8px">
             <button class="btn btn-ghost btn-sm" :disabled="busy" @click="openDisputeSheet(d)">申请平台介入</button>
           </div>
-          <div v-if="d.status === 'disputed'" class="muted" style="margin-top:6px">平台介入中，赠礼结算已冻结，请等待裁决结果。</div>
+          <div v-if="d.status === 'disputed'" class="muted" style="margin-top:6px">平台介入中，请等待裁决结果。</div>
         </div>
+      </div>
+    </div>
+
+    <div v-else-if="tab === 'gifts'" class="card">
+      <div class="row-between"><h3 class="title" style="font-size:16px">礼物打赏记录</h3><span class="muted">赠送即结算，不可退</span></div>
+      <div class="muted" style="margin:6px 0 10px">收到 {{ received.count }} 件 · 累计 {{ received.gross_credits }} 权益值 · 实入 {{ received.net_credits }} 权益值（抽佣 {{ received.platform_fee_credits }}）</div>
+      <div v-if="!giftItems.length" class="empty">暂无礼物打赏记录</div>
+      <div v-for="g in giftItems" :key="g.id" class="row-between" style="padding:10px 0;border-bottom:1px solid var(--t-line)">
+        <div>
+          <strong>{{ g.direction === 'outgoing' ? '送出' : '收到' }}「{{ g.gift_name }}」</strong>
+          <div class="muted">{{ g.peer?.nickname || '用户' }} · {{ g.credits }} 权益值{{ g.direction === 'incoming' ? (' · 实入 ' + g.net_credits) : '' }}{{ g.note ? ' · ' + g.note : '' }}</div>
+        </div>
+        <span class="muted">{{ g.created_at.slice(0, 10) }}</span>
       </div>
     </div>
 
@@ -85,7 +85,7 @@
       <div class="mask"></div>
       <div class="sheet">
         <div class="row-between" style="margin-bottom:10px"><strong>申请平台介入</strong><button class="btn btn-ghost btn-sm" @click="disputeOpen = false">关闭</button></div>
-        <div class="muted" style="margin-bottom:10px">纠纷处理期间赠礼结算将冻结，由平台核实后裁决维持结算或退还赠礼。</div>
+        <div class="muted" style="margin-bottom:10px">针对约见约定争议可申请平台核实裁决；已赠送礼物即时结算，不因约见争议退还。</div>
         <div class="field"><label>情况说明</label><textarea v-model.trim="disputeReason" placeholder="请说明约见争议情况（选填）" rows="3"></textarea></div>
         <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="submitDispute">{{ busy ? '提交中…' : '提交平台介入' }}</button>
       </div>
@@ -98,11 +98,11 @@ import { api } from '../api'
 const toast = inject('toast')
 const tabs = [
   { k: 'interests', label: '我的中意' }, { k: 'arrangements', label: '面约见' },
-  { k: 'gifts', label: '赠礼约见' }, { k: 'unlocks', label: '已解锁资料' }
+  { k: 'direct', label: '直接约见' }, { k: 'gifts', label: '礼物打赏' }, { k: 'unlocks', label: '已解锁资料' }
 ]
 const tab = ref('interests'), interests = ref([]), arrs = ref([]), unlocks = ref([])
-const tiers = ref([]), incoming = ref([]), outgoing = ref([]), busy = ref(false)
-const disputeOpen = ref(false), disputeTarget = ref(null), disputeReason = ref('')
+const incoming = ref([]), outgoing = ref([]), giftItems = ref([]), received = ref({ count: 0, gross_credits: 0, net_credits: 0, platform_fee_credits: 0 })
+const busy = ref(false), disputeOpen = ref(false), disputeTarget = ref(null), disputeReason = ref('')
 function statusLabel(s) { return { pending: '待红娘安排', arranging: '红娘组织约见中', met: '已面约', declined: '已结束' }[s] || s }
 function aStatus(s) { return { pending: '待红娘确认', confirmed: '红娘已确认', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 async function load() {
@@ -111,28 +111,19 @@ async function load() {
     arrs.value = (await api.get('/access/arrangements')).items || []
     unlocks.value = (await api.get('/profile/unlocks')).items || []
     const r = await api.get('/access/direct-dates')
-    tiers.value = (r.tiers || []).map(t => Object.assign({}, t))
     incoming.value = (r.items || []).filter(x => x.direction === 'incoming')
     outgoing.value = (r.items || []).filter(x => x.direction === 'outgoing')
+    const g = await api.get('/gifts/history')
+    giftItems.value = g.items || []
+    received.value = await api.get('/gifts/received')
   } catch (e) { toast(e.message) }
-}
-function addTier() { if (tiers.value.length < 3) tiers.value.push({ name: '', credits: 20 }) }
-async function saveTiers() {
-  if (busy.value) return
-  busy.value = true
-  try {
-    const r = await api.put('/profile/gift-tiers', { tiers: tiers.value })
-    tiers.value = r.items.map(t => Object.assign({}, t))
-    toast('赠礼门槛已保存')
-  } catch (e) { toast(e.message) }
-  finally { busy.value = false }
 }
 async function respond(d, decision) {
   if (busy.value) return
   busy.value = true
   try {
     await api.post('/access/direct-dates/' + d.id + '/respond', { decision })
-    toast(decision === 'accepted' ? '已同意，赠礼进入锁约状态' : '已拒绝，赠礼已自动退还')
+    toast(decision === 'accepted' ? '已同意，约见进入锁约状态' : '已拒绝本次约见申请')
     await load()
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
@@ -142,7 +133,7 @@ async function complete(d) {
   busy.value = true
   try {
     await api.post('/access/direct-dates/' + d.id + '/complete', {})
-    toast('已确认约见完成，赠礼已结算给对方')
+    toast('已确认约见完成')
     await load()
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
@@ -157,7 +148,7 @@ async function submitDispute() {
   busy.value = true
   try {
     await api.post('/access/direct-dates/' + disputeTarget.value.id + '/dispute', { reason: disputeReason.value })
-    toast('已提交平台介入，结算已冻结')
+    toast('已提交平台介入，等待裁决')
     disputeOpen.value = false
     await load()
   } catch (e) { toast(e.message) }

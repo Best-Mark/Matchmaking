@@ -23,7 +23,7 @@ router.post('/interests/:id/decline', authRequired, (req, res) => {
 // 我的面约见
 router.get('/arrangements', authRequired, (req, res) => res.json({ items: access.myArrangements(req.user.id) }))
 
-// 相亲者直接赠礼约见（最多三档门槛，拒绝自动退还赠礼）
+// 直接约见申请（须凭累计礼物解锁约见资格，不再预扣赠礼）
 router.post('/direct-dates', authRequired, asyncHandler((req, res) =>
   res.status(201).json(directDates.create(req.user, req.body || {}))))
 router.get('/direct-dates', authRequired, (req, res) =>

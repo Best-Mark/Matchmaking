@@ -25,6 +25,14 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert(!s.includes(bad), `${label} 泄漏联系/敏感字段 ${bad}`)
     }
   }
+  // 直接约见状态机用例的前置准备：写入已达约见档位的礼物打赏流水（不涉及约见预扣）
+  const { run: dbRun } = require('../src/db')
+  let seedSeq = 0
+  function grantDateEligibility(fromUserId, toUserId, credits = 60) {
+    dbRun(`INSERT INTO gift_sends(id,from_user,to_user,gift_code,gift_name,credits,platform_fee_credits,net_credits,note,reached_level,created_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)`,
+      ['gf_seed_' + (++seedSeq), fromUserId, toUserId, 'book', '一本好书', credits, 0, credits, '', 2, new Date().toISOString()])
+  }
   async function test(name, fn) {
     try { await fn(); pass++; console.log('  ✓ ' + name) }
     catch (e) { fail++; console.error('  ✗ ' + name + ' => ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 4).join('\n')) }
@@ -180,24 +188,62 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(ar.data.status, 'confirmed')
       assert.strictEqual(ar.data.two_matchmakers, false)
     })
-    await test('直接赠礼约见：最多三档门槛 + 被约方看约方资料 + 同意/拒绝自动退还', async () => {
-      const tooMany = await call('PUT', '/profile/gift-tiers', { tiers: [
-        { name: 'a', credits: 10 }, { name: 'b', credits: 20 }, { name: 'c', credits: 30 }, { name: 'd', credits: 40 }
-      ] }, tb)
-      assert.strictEqual(tooMany.status, 400)
-      const badTier = await call('PUT', '/profile/gift-tiers', { tiers: [{ name: '加微信 13800002222', credits: 10 }] }, tb)
-      assert.strictEqual(badTier.status, 400)
-      const tiers = [
-        { name: '一杯咖啡', credits: 10 }, { name: '一顿晚餐', credits: 30 }, { name: '专场约见', credits: 60 }
-      ]
-      assert.strictEqual((await call('PUT', '/profile/gift-tiers', { tiers }, tb)).status, 200)
+    await test('礼物打赏：项目目录/前置订阅与解锁/即时结算/累计递进解锁深度档案与约见资格', async () => {
+      const cat = await call('GET', '/gifts/catalog')
+      assert.strictEqual(cat.status, 200); assert.strictEqual(cat.data.enabled, true)
+      assert.strictEqual(cat.data.items.length, 5); assert.strictEqual(cat.data.levels.length, 3)
+      assert(cat.data.levels[0].unlocks.includes('deep_profile'))
+      assert(cat.data.levels.some(l => l.unlocks.includes('date_request')))
+      // 深度档案与约见资格在累计礼物前均不开放
+      const v0 = await call('GET', '/profile/' + ub, undefined, ta)
+      assert.strictEqual(v0.data.locked, false)
+      assert.strictEqual(v0.data.deep_profile, null)
+      assert.strictEqual(v0.data.can_request_date, false)
+      assert(v0.data.profile.most_highlight === undefined)
+      assertNoContact(v0.data, '基础解锁资料')
+      // 无订阅 / 未解锁查看均不可赠送
+      const noVip = await call('POST', '/gifts/send', { to_user: ua, gift_code: 'rose' }, tb)
+      assert.strictEqual(noVip.status, 403); assert.strictEqual(noVip.data.code, 'MEMBERSHIP_REQUIRED')
+      const noUnlock = await call('POST', '/gifts/send', { to_user: uc, gift_code: 'rose' }, ta)
+      assert.strictEqual(noUnlock.status, 403); assert.strictEqual(noUnlock.data.code, 'VIEW_LOCKED')
+      assert.strictEqual((await call('POST', '/gifts/send', { to_user: ub, gift_code: 'not_exist' }, ta)).status, 400)
       const aBefore = (await call('GET', '/membership/credits', undefined, ta)).data.balance
-      const d = await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 1, note: '周末有空吗' }, ta)
-      assert.strictEqual(d.status, 201)
-      assert.strictEqual(d.data.gift_credits, 30)
+      const bBefore = (await call('GET', '/membership/credits', undefined, tb)).data.balance
+      // rose 10：即时结算不可退，开放 L1 深度档案
+      const g1 = await call('POST', '/gifts/send', { to_user: ub, gift_code: 'rose', note: '认识你很高兴' }, ta)
+      assert.strictEqual(g1.status, 201); assert.strictEqual(g1.data.send.gift_code, 'rose')
+      assert.strictEqual(g1.data.send.credits, 10); assert.strictEqual(g1.data.send.net_credits, 10)
+      assert.strictEqual(g1.data.progress.current_level, 1)
+      assert(g1.data.progress.privileges.includes('deep_profile'))
+      assert.strictEqual(g1.data.level_up.level, 1)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 10)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore + 10)
+      const v1 = await call('GET', '/profile/' + ub, undefined, ta)
+      assert.strictEqual('values_tags' in v1.data.deep_profile, true)
+      assert.strictEqual(v1.data.can_request_date, false)
+      assertNoContact(v1.data, '深度档案开放后资料')
+      assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub }, ta)).data.code, 'DATE_LOCKED')
+      // coffee 20 → 累计 30，不跨档；book 50 → 累计 80，跨 L2 解锁约见资格
+      assert.strictEqual((await call('POST', '/gifts/send', { to_user: ub, gift_code: 'coffee' }, ta)).data.level_up, null)
+      const g3 = await call('POST', '/gifts/send', { to_user: ub, gift_code: 'book' }, ta)
+      assert.strictEqual(g3.status, 201); assert.strictEqual(g3.data.progress.total_credits, 80)
+      assert.strictEqual(g3.data.progress.current_level, 2)
+      assert(g3.data.progress.privileges.includes('date_request'))
+      assert.strictEqual(g3.data.level_up.level, 2)
+      const hist = await call('GET', '/gifts/history?box=outgoing', undefined, ta)
+      assert.strictEqual(hist.data.items.length, 3); assertNoContact(hist.data, '礼物送出记录')
+      const rec = await call('GET', '/gifts/received', undefined, tb)
+      assert.strictEqual(rec.data.gross_credits, 80); assert.strictEqual(rec.data.net_credits, 80)
+      const prog = await call('GET', '/gifts/progress/' + ub, undefined, ta)
+      assert.strictEqual(prog.data.progress.total_credits, 80)
+      assert.strictEqual((await call('GET', '/gifts/catalog')).data.items[0].code, 'rose')
+      // 凭累计礼物解锁约见资格发起直接约见，无需预扣赠礼，拒绝不退还已结算礼物
+      const d = await call('POST', '/access/direct-dates', { to_user: ub, note: '周末有空吗' }, ta)
+      assert.strictEqual(d.status, 201); assert.strictEqual(d.data.gift_credits, 0)
       assert.strictEqual(d.data.status, 'pending')
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 30)
-      assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, ta)).status, 409)
+      const balanceAfterGifts = (await call('GET', '/membership/credits', undefined, ta)).data.balance
+      assert.strictEqual(balanceAfterGifts, aBefore - 80)
+      assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub }, ta)).status, 409)
       // 被约方可免费查看约方完整资料（不含联系信息）
       const pp = await call('GET', '/access/direct-dates/' + d.data.id + '/peer-profile', undefined, tb)
       assert.strictEqual(pp.status, 200)
@@ -208,41 +254,35 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assertNoContact(vp.data, '被约方查看约方资料')
       const box = await call('GET', '/access/direct-dates?box=incoming', undefined, tb)
       assert.strictEqual(box.data.items.length, 1)
-      assert.strictEqual(box.data.tiers.length, 3)
-      // 拒绝自动退还约见赠礼，重复回应不重复退
+      assert.strictEqual(box.data.catalog.length, 5)
+      assert.strictEqual(box.data.tiers, undefined)
+      // 拒绝约见申请，礼物打赏维持已结算不退还
       const dec = await call('POST', '/access/direct-dates/' + d.data.id + '/respond', { decision: 'declined' }, tb)
-      assert.strictEqual(dec.data.status, 'declined')
-      assert.strictEqual(dec.data.refunded, 1)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore)
-      assert((await call('GET', '/membership/credits', undefined, ta)).data.items.some(l => l.delta === 30 && l.reason.includes('退还')))
+      assert.strictEqual(dec.data.status, 'declined'); assert.strictEqual(dec.data.refunded, 0)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, balanceAfterGifts)
       assert.strictEqual((await call('POST', '/access/direct-dates/' + d.data.id + '/respond', { decision: 'accepted' }, tb)).status, 409)
-      // 再次发起并由被约方同意 → 赠礼进入锁约，确认完成后入账被约方
-      const bBefore = (await call('GET', '/membership/credits', undefined, tb)).data.balance
-      const d2 = await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, ta)
+      // 再次发起并由被约方同意 → 锁约，约方确认完成后不重复结算礼物
+      const bBalanceAfterGifts = (await call('GET', '/membership/credits', undefined, tb)).data.balance
+      const d2 = await call('POST', '/access/direct-dates', { to_user: ub }, ta)
       assert.strictEqual(d2.status, 201)
       const acc = await call('POST', '/access/direct-dates/' + d2.data.id + '/respond',
         { decision: 'accepted', meeting_at: '2026-12-30 15:00', meeting_place: '成都太古里' }, tb)
       assert.strictEqual(acc.data.status, 'locked')
       assert(acc.data.locked_at && acc.data.complete_due_at)
-      assert.strictEqual(acc.data.refunded, 0)
-      // 锁约期被约方通过 /profile/:id 仍可免扣费查看约方资料（与 peer-profile 同口径）
       const lockedView = await call('GET', '/profile/' + ua, undefined, tb)
       assert.strictEqual(lockedView.data.locked, false)
       assertNoContact(lockedView.data, '锁约期被约方查看约方资料')
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 10)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore)
       assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/schedule',
         { meeting_at: '2026-12-31 15:00', meeting_place: '春熙路' }, ta)).data.meeting_place, '春熙路')
       assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/complete', {}, tb)).status, 404)
       const done = await call('POST', '/access/direct-dates/' + d2.data.id + '/complete', {}, ta)
       assert.strictEqual(done.data.status, 'completed')
       assert.strictEqual(done.data.complete_source, 'manual')
-      assert.strictEqual(done.data.settled_credits, 10)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore + 10)
+      assert.strictEqual(done.data.settled_credits, 0)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBalanceAfterGifts)
       assert.strictEqual((await call('POST', '/access/direct-dates/' + d2.data.id + '/complete', {}, ta)).status, 409)
-      // 未设置门槛不可被直接约见
-      assert.strictEqual((await call('PUT', '/profile/gift-tiers', { tiers: [] }, tb)).status, 200)
-      assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub, tier_index: 0 }, tc)).status, 400)
+      // 未累计礼物到约见档位者不可发起约见
+      assert.strictEqual((await call('POST', '/access/direct-dates', { to_user: ub }, tc)).status, 403)
     })
     await test('邀请相亲者名单 + 注册/资料/实名/付费/中意/面约进度跟踪', async () => {
       const r = await call('GET', '/match/workbench/invitees', undefined, tm1)
@@ -361,11 +401,14 @@ const server = app.listen(0, '127.0.0.1', async () => {
     await test('全局通知中心：事件触达 + 未读角标 + 已读标记', async () => {
       const na = await call('GET', '/notifications', undefined, ta)
       assert.strictEqual(na.status, 200)
+      assert(na.data.items.some(n => n.type === 'gift_level_reached'))
       assert(na.data.items.some(n => n.type === 'direct_date_declined'))
       assert(na.data.items.some(n => n.type === 'direct_date_locked'))
       assert(na.data.items.some(n => n.type === 'direct_date_completed'))
       assert(na.data.items.some(n => n.type === 'order_activated'))
       const nb = await call('GET', '/notifications', undefined, tb)
+      assert(nb.data.items.some(n => n.type === 'gift_received'))
+      assert(nb.data.items.some(n => n.type === 'gift_level_reached'))
       assert(nb.data.items.some(n => n.type === 'direct_date_incoming'))
       assert(nb.data.items.some(n => n.type === 'order_activated'))
       const nm1 = await call('GET', '/notifications', undefined, tm1)
@@ -384,39 +427,43 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('GET', '/notifications?unread=1', undefined, ta)).data.items.length, 0)
       assert.strictEqual((await call('GET', '/notifications/unread-count', undefined, ta)).data.unread_count, 0)
     })
-    await test('赠礼约见超时自动关闭并原路退还（后台可配 48h + 幂等）', async () => {
+    await test('直接约见超时自动关闭（后台可配 48h，无预扣赠礼、礼物打赏不退还）', async () => {
       const cfg = await call('GET', '/admin/config', undefined, tad)
       const field = cfg.data.groups.flatMap(g => g.fields).find(f => f.key === 'direct_date_timeout_hours')
       assert(field); assert.strictEqual(field.value, '48')
       const d = await call('POST', '/auth/register', { phone: '13800005555', password: 'pass123456', nickname: '小吴', agent_code: 'MM-AGENT-001' })
       assert.strictEqual(d.status, 200)
-      const td = d.data.token, ud = d.data.user.id
+      const td = d.data.token
       const o = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, td)
       assert.strictEqual((await call('POST', '/membership/orders/' + o.data.id + '/pay', {}, td)).data.status, 'paid')
-      assert.strictEqual((await call('PUT', '/profile/gift-tiers', { tiers: [{ name: '一杯茶', credits: 20 }] }, tc)).status, 200)
-      const dd = await call('POST', '/access/direct-dates', { to_user: uc, tier_index: 0 }, td)
-      assert.strictEqual(dd.status, 201)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, td)).data.balance, 80)
+      const sub = await call('POST', '/membership/orders', { plan_code: 'month' }, td)
+      assert.strictEqual((await call('POST', '/membership/orders/' + sub.data.id + '/pay', {}, td)).data.status, 'paid')
+      assert.strictEqual((await call('POST', '/access/unlock', { target_id: uc }, td)).status, 200)
+      assert.strictEqual((await call('POST', '/gifts/send', { to_user: uc, gift_code: 'book' }, td)).status, 201)
+      const before = (await call('GET', '/membership/credits', undefined, td)).data.balance
+      const dd = await call('POST', '/access/direct-dates', { to_user: uc }, td)
+      assert.strictEqual(dd.status, 201); assert.strictEqual(dd.data.gift_credits, 0)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, td)).data.balance, before)
       const { run } = require('../src/db')
       const old = new Date(Date.now() - 49 * 3600 * 1000).toISOString()
       run('UPDATE direct_dates SET created_at=? WHERE id=?', [old, dd.data.id])
       const list = await call('GET', '/access/direct-dates', undefined, td)
       const expired = list.data.items.find(x => x.id === dd.data.id)
       assert.strictEqual(expired.status, 'expired')
-      assert.strictEqual(expired.status_label, '已超时关闭·赠礼已退还')
-      assert.strictEqual(expired.refunded, 1)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, td)).data.balance, 100)
-      assert((await call('GET', '/membership/credits', undefined, td)).data.items.some(l => l.delta === 20 && l.reason.includes('约见超时')))
+      assert.strictEqual(expired.status_label, '已超时关闭')
+      assert.strictEqual(expired.refunded, 0)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, td)).data.balance, before)
+      assert(!(await call('GET', '/membership/credits', undefined, td)).data.items.some(l => l.reason.includes('约见超时')))
       assert((await call('GET', '/notifications', undefined, td)).data.items.some(n => n.type === 'direct_date_expired'))
       assert((await call('GET', '/notifications', undefined, tc)).data.items.some(n => n.type === 'direct_date_expired'))
       assert.strictEqual((await call('POST', '/access/direct-dates/' + dd.data.id + '/respond', { decision: 'accepted' }, tc)).status, 409)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, td)).data.balance, 100)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, td)).data.balance, before)
     })
     await test('资金类风控留痕 + 只读账目守恒自检（不自动改账）', async () => {
       const logs = await call('GET', '/admin/risk-logs', undefined, tad)
+      assert(logs.data.items.some(r => r.kind === 'gift_send'))
       assert(logs.data.items.some(r => r.kind === 'direct_date_create'))
-      assert(logs.data.items.some(r => r.kind === 'direct_date_decline_refund'))
-      assert(logs.data.items.some(r => r.kind === 'direct_date_expire_refund'))
+      assert(logs.data.items.some(r => r.kind === 'direct_date_expire'))
       assert(logs.data.items.some(r => r.kind === 'withdraw_review'))
       assert(logs.data.items.some(r => r.kind === 'withdraw_pay'))
       const ok = await call('GET', '/admin/audit/self-check', undefined, tad)
@@ -431,15 +478,17 @@ const server = app.listen(0, '127.0.0.1', async () => {
       run('UPDATE users SET credit_balance=? WHERE id=?', [du.credit_balance, du.id])
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
     })
-    await test('锁约超时视为完成（72h 可配，自见面时间起算，赠礼入账被约方）', async () => {
+    await test('锁约超时视为完成（72h 可配，自见面时间起算，不重复结算礼物）', async () => {
       const cfg = await call('GET', '/admin/config', undefined, tad)
       const fields = cfg.data.groups.flatMap(g => g.fields)
       assert.strictEqual(fields.find(f => f.key === 'direct_date_complete_timeout_hours').value, '72')
       assert.strictEqual(fields.find(f => f.key === 'direct_date_dispute_window_days').value, '7')
       const { run } = require('../src/db')
       const td = (await call('POST', '/auth/login', { phone: '13800005555', password: 'pass123456' })).data.token
+      const ud = (await call('GET', '/auth/me', undefined, td)).data.user.id
+      grantDateEligibility(ud, uc)
       const cBefore = (await call('GET', '/membership/credits', undefined, tc)).data.balance
-      const dd = await call('POST', '/access/direct-dates', { to_user: uc, tier_index: 0 }, td)
+      const dd = await call('POST', '/access/direct-dates', { to_user: uc }, td)
       assert.strictEqual(dd.status, 201)
       const acc = await call('POST', '/access/direct-dates/' + dd.data.id + '/respond',
         { decision: 'accepted', meeting_at: '2027-01-10 15:00', meeting_place: '天府广场' }, tc)
@@ -452,25 +501,29 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const done = list.data.items.find(x => x.id === dd.data.id)
       assert.strictEqual(done.status, 'completed')
       assert.strictEqual(done.complete_source, 'timeout')
-      assert.strictEqual(done.settled_credits, 20)
+      assert.strictEqual(done.settled_credits, 0)
       assert(done.dispute_until)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, tc)).data.balance, cBefore + 20)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, tc)).data.balance, cBefore)
       assert((await call('GET', '/notifications', undefined, td)).data.items.some(n => n.type === 'direct_date_completed'))
     })
-    await test('纠纷申诉与平台仲裁：冻结结算 + 全额/部分退 + 完成后追回 + 窗口外拒绝', async () => {
+    await test('纠纷申诉与平台仲裁：锁约/完成后窗口 + 无预扣资金仅裁决约定 + 存量预扣兼容', async () => {
       const { run } = require('../src/db')
+      const credits = require('../src/services/credits')
+      const { uid, now } = require('../src/utils/helpers')
       const td = (await call('POST', '/auth/login', { phone: '13800005555', password: 'pass123456' })).data.token
+      const ud = (await call('GET', '/auth/me', undefined, td)).data.user.id
+      grantDateEligibility(ud, uc)
       const dBal = async () => (await call('GET', '/membership/credits', undefined, td)).data.balance
       const cBal = async () => (await call('GET', '/membership/credits', undefined, tc)).data.balance
       async function newLocked() {
-        const dd = await call('POST', '/access/direct-dates', { to_user: uc, tier_index: 0 }, td)
+        const dd = await call('POST', '/access/direct-dates', { to_user: uc }, td)
         assert.strictEqual(dd.status, 201)
         const acc = await call('POST', '/access/direct-dates/' + dd.data.id + '/respond',
           { decision: 'accepted', meeting_at: '2027-01-10 15:00' }, tc)
         assert.strictEqual(acc.data.status, 'locked')
         return dd.data.id
       }
-      // A 锁约中全额退还约方
+      // A 锁约中申诉：无预扣资金，资金退还裁决被拒，仅支持维持约定
       const beforeA = await dBal()
       const idA = await newLocked()
       const dpA = await call('POST', '/access/direct-dates/' + idA + '/dispute', { reason: '对方临时失联' }, td)
@@ -478,43 +531,38 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(dpA.data.request.status, 'disputed')
       assert.strictEqual((await call('POST', '/access/direct-dates/' + idA + '/complete', {}, td)).status, 409)
       assert((await call('GET', '/admin/disputes', undefined, tad)).data.items.some(x => x.id === dpA.data.dispute.id))
-      const resA = await call('POST', '/admin/disputes/' + dpA.data.dispute.id + '/resolve', { decision: 'refund_full', note: '核实未见面' }, tad)
-      assert.strictEqual(resA.data.dispute.decision, 'refund_full')
-      assert.strictEqual(resA.data.request.status, 'arbitrated')
-      assert.strictEqual(resA.data.request.refunded_credits, 20)
+      assert.strictEqual((await call('POST', '/admin/disputes/' + dpA.data.dispute.id + '/resolve', { decision: 'refund_full' }, tad)).status, 400)
+      const resA = await call('POST', '/admin/disputes/' + dpA.data.dispute.id + '/resolve', { decision: 'uphold', note: '核实未见面' }, tad)
+      assert.strictEqual(resA.data.dispute.decision, 'uphold')
+      assert.strictEqual(resA.data.request.status, 'completed')
+      assert.strictEqual(resA.data.request.refunded_credits, 0)
       assert.strictEqual(await dBal(), beforeA)
       assert.strictEqual((await call('POST', '/admin/disputes/' + dpA.data.dispute.id + '/resolve', { decision: 'uphold' }, tad)).status, 409)
-      // B 锁约中部分退还：8 退还约方、12 结算被约方
-      const beforeB = await dBal()
+      // B 完成后 7 天窗口内申诉维持约定，不影响已即时结算的礼物
+      const beforeB = await dBal(), cBeforeB = await cBal()
       const idB = await newLocked()
-      const cBeforeB = await cBal()
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + idB + '/complete', {}, td)).data.status, 'completed')
       const dpB = await call('POST', '/access/direct-dates/' + idB + '/dispute', { reason: '约见过程有分歧' }, tc)
-      assert.strictEqual((await call('POST', '/admin/disputes/' + dpB.data.dispute.id + '/resolve',
-        { decision: 'refund_partial', refund_credits: 30 }, tad)).status, 400)
-      const resB = await call('POST', '/admin/disputes/' + dpB.data.dispute.id + '/resolve',
-        { decision: 'refund_partial', refund_credits: 8, note: '双方各担一部分' }, tad)
-      assert.strictEqual(resB.data.request.settled_credits, 12)
-      assert.strictEqual(resB.data.request.refunded_credits, 8)
-      assert.strictEqual(await dBal(), beforeB - 12)
-      assert.strictEqual(await cBal(), cBeforeB + 12)
-      // C 完成后 7 天窗口内申诉：全额追回并退还约方
-      const beforeC = await dBal()
+      assert.strictEqual(dpB.status, 201)
+      assert.strictEqual((await call('POST', '/admin/disputes/' + dpB.data.dispute.id + '/resolve', { decision: 'uphold' }, tad)).data.request.status, 'completed')
+      assert.strictEqual(await dBal(), beforeB); assert.strictEqual(await cBal(), cBeforeB)
+      // C 完成后超过 7 天窗口不可申诉
       const idC = await newLocked()
-      const cBeforeC = await cBal()
-      assert.strictEqual((await call('POST', '/access/direct-dates/' + idC + '/complete', {}, td)).data.status, 'completed')
-      assert.strictEqual(await cBal(), cBeforeC + 20)
-      const dpC = await call('POST', '/access/direct-dates/' + idC + '/dispute', { reason: '未按约到场' }, tc)
-      assert.strictEqual(dpC.status, 201)
-      const resC = await call('POST', '/admin/disputes/' + dpC.data.dispute.id + '/resolve', { decision: 'refund_full' }, tad)
-      assert.strictEqual(resC.data.request.status, 'arbitrated')
-      assert.strictEqual(resC.data.request.settled_credits, 0)
-      assert.strictEqual(await dBal(), beforeC)
-      assert.strictEqual(await cBal(), cBeforeC)
-      // D 完成后超过 7 天窗口不可申诉
-      const idD = await newLocked()
-      await call('POST', '/access/direct-dates/' + idD + '/complete', {}, td)
-      run('UPDATE direct_dates SET dispute_until=? WHERE id=?', [new Date(Date.now() - 1000).toISOString(), idD])
-      assert.strictEqual((await call('POST', '/access/direct-dates/' + idD + '/dispute', { reason: '过期申诉' }, td)).status, 409)
+      await call('POST', '/access/direct-dates/' + idC + '/complete', {}, td)
+      run('UPDATE direct_dates SET dispute_until=? WHERE id=?', [new Date(Date.now() - 1000).toISOString(), idC])
+      assert.strictEqual((await call('POST', '/access/direct-dates/' + idC + '/dispute', { reason: '过期申诉' }, td)).status, 409)
+      // D 存量预扣赠礼约见兼容：退还与账目守恒仍按旧口径执行
+      const beforeD = await dBal()
+      const legacyId = uid('dd_legacy_')
+      run(`INSERT INTO direct_dates(id,from_user,to_user,tier_index,gift_name,gift_credits,note,status,refunded,created_at,updated_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [legacyId, ud, uc, 0, '一杯茶', 20, '', 'locked', 0, now(), now()])
+      credits.change(ud, -20, '赠礼约见·一杯茶', legacyId)
+      const dpD = await call('POST', '/access/direct-dates/' + legacyId + '/dispute', { reason: '存量预扣约见争议' }, td)
+      assert.strictEqual(dpD.status, 201)
+      const resD = await call('POST', '/admin/disputes/' + dpD.data.dispute.id + '/resolve', { decision: 'refund_full' }, tad)
+      assert.strictEqual(resD.data.request.status, 'arbitrated')
+      assert.strictEqual(resD.data.request.refunded_credits, 20)
+      assert.strictEqual(await dBal(), beforeD)
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
       assert((await call('GET', '/admin/risk-logs', undefined, tad)).data.items.some(r => r.kind === 'direct_date_dispute_resolve'))
     })
@@ -536,24 +584,17 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.9' }, tad)).status, 200)
       assert.strictEqual(require('../src/services/fees').giftSettleRate(), 0.5)
       assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.1' }, tad)).status, 200)
-      // 赠礼结算抽佣：20 权益值抽 2，被约方实得 18
+      // 礼物打赏即时结算抽佣：coffee 20 权益值抽 2，对方实得 18，赠送即结算不可退
       const cBefore = await cBal()
-      const dd = await call('POST', '/access/direct-dates', { to_user: uc, tier_index: 0 }, td)
-      assert.strictEqual((await call('POST', '/access/direct-dates/' + dd.data.id + '/respond',
-        { decision: 'accepted', meeting_at: '2027-01-10 15:00' }, tc)).data.status, 'locked')
-      const done = await call('POST', '/access/direct-dates/' + dd.data.id + '/complete', {}, td)
-      assert.strictEqual(done.data.settled_credits, 18)
-      assert.strictEqual(done.data.platform_fee_credits, 2)
+      const dBefore = await dBal()
+      const g = await call('POST', '/gifts/send', { to_user: uc, gift_code: 'coffee' }, td)
+      assert.strictEqual(g.status, 201)
+      assert.strictEqual(g.data.send.credits, 20)
+      assert.strictEqual(g.data.send.platform_fee_credits, 2)
+      assert.strictEqual(g.data.send.net_credits, 18)
+      assert.strictEqual(await dBal(), dBefore - 20)
       assert.strictEqual(await cBal(), cBefore + 18)
-      assert((await call('GET', '/admin/platform-fees?kind=gift_settle', undefined, tad)).data.items.some(x => x.ref_id === dd.data.id && x.amount === 2))
-      assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
-      // 完成后全额退还仲裁：按比例冲正平台抽佣 2，被约方实扣 18
-      const dp = await call('POST', '/access/direct-dates/' + dd.data.id + '/dispute', { reason: '抽佣后全额退还测试' }, tc)
-      const res = await call('POST', '/admin/disputes/' + dp.data.dispute.id + '/resolve', { decision: 'refund_full' }, tad)
-      assert.strictEqual(res.data.request.platform_fee_credits, 0)
-      assert.strictEqual(res.data.request.settled_credits, 0)
-      assert.strictEqual(await cBal(), cBefore)
-      assert((await call('GET', '/admin/platform-fees?kind=gift_settle', undefined, tad)).data.items.some(x => x.ref_id === dd.data.id && x.amount === -2))
+      assert((await call('GET', '/admin/platform-fees?kind=gift_tip', undefined, tad)).data.items.some(x => x.ref_id === g.data.send.id && x.amount === 2))
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
       // 红娘分佣结算抽佣：C 充值 990 分，归属 M1 佣金 198 分，抽 20%=39，净额 159 分
       const beforeM1 = (await call('GET', '/auth/distribution', undefined, tm1)).data.available_cents
@@ -824,9 +865,15 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.strictEqual((await call('POST', '/access/unlock', { target_id: id2 }, t1)).status, 200)
         const fullOther = await call('GET', '/profile/' + id2, undefined, t1)
         assert.strictEqual(fullOther.data.locked, false)
-        assert.strictEqual(fullOther.data.profile.most_highlight, baseProfile.most_highlight)
-        assert.deepStrictEqual(fullOther.data.profile.values_tags, shared)
-        assertNoContact(fullOther.data, '解锁后结构化资料')
+        assert.strictEqual(fullOther.data.deep_profile, null)
+        assert.strictEqual(fullOther.data.profile.most_highlight, undefined)
+        assert.strictEqual(fullOther.data.profile.values_tags, undefined)
+        assertNoContact(fullOther.data, '解锁后基础资料')
+        assert.strictEqual((await call('POST', '/gifts/send', { to_user: id2, gift_code: 'rose' }, t1)).status, 201)
+        const deepOther = await call('GET', '/profile/' + id2, undefined, t1)
+        assert.strictEqual(deepOther.data.deep_profile.most_highlight, baseProfile.most_highlight)
+        assert.deepStrictEqual(deepOther.data.deep_profile.values_tags, shared)
+        assertNoContact(deepOther.data, '礼物开放深度档案')
         // 红娘工作台：精确分 + 逐项明细 + 候选按融合度排序
         const fd = await call('GET', '/match/workbench/fusion?user_a=' + id1 + '&user_b=' + id2, undefined, tm1)
         assert.strictEqual(fd.status, 200, 'fusion detail: ' + JSON.stringify(fd.data))
