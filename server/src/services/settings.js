@@ -54,9 +54,10 @@ const GROUPS = [
   },
   {
     key: 'gifts', label: '礼物打赏与递进权益',
-    hint: '礼物由项目统一设计并在目录维护；有效订阅且已花权益值解锁查看对方资料后可赠送，赠送即扣费、按抽佣比例结算给对方且不可退；对同一对象累计赠送达门槛自动逐级开放深度档案、约见申请资格与红娘优先协调。',
+    hint: '礼物由项目统一设计并在目录维护；有效订阅且已花权益值解锁查看对方资料后可赠送，赠送即扣费、按抽佣比例结算给对方且不可退；对同一对象累计赠送达门槛自动逐级开放深度档案、约见申请资格与红娘优先协调。抽佣比例后台即改即生效，仅影响此后新赠送，向下取整。',
     fields: [
       { key: 'gift_enabled', label: '启用礼物打赏（关闭后停止赠送但保留历史记录与已解锁权益）', type: 'switch' },
+      { key: 'gift_tip_commission_rate', label: '礼物赠送平台抽佣比例（0~0.5，默认 0.1，0=关闭）', type: 'number', hint: '赠送即按此比例抽佣，向下取整；净额入账对方，影响此后新赠送' },
       { key: 'gift_catalog', label: '礼物目录（JSON 数组）', type: 'json', hint: '数组：code/name/icon/credits(权益值)/desc/enabled；按权益值升序展示，代码唯一' },
       { key: 'gift_unlock_levels', label: '累计赠送递进权益档位（JSON 数组）', type: 'json', hint: '数组：level/name/threshold_credits/unlocks/desc；unlocks 可选 deep_profile、date_request、priority' }
     ]
@@ -65,7 +66,7 @@ const GROUPS = [
     key: 'fees', label: '抽佣与手续费',
     hint: '抽佣比例 0~0.5（0=关闭，向下取整）；提现手续费从申请金额内扣，实际到账 = 申请额 − 手续费。',
     fields: [
-      { key: 'gift_settle_commission_rate', label: '礼物打赏结算平台抽佣比例（0~0.5）', type: 'number' },
+      { key: 'gift_settle_commission_rate', label: '存量约见赠礼结算平台抽佣比例（0~0.5）', type: 'number' },
       { key: 'commission_settle_fee_rate', label: '红娘佣金结算平台抽佣比例（0~0.5）', type: 'number' },
       { key: 'withdraw_fee_rate', label: '红娘提现手续费比例（0~1）', type: 'number' },
       { key: 'withdraw_fee_fixed_cents', label: '红娘提现手续费固定额（分）', type: 'number' }

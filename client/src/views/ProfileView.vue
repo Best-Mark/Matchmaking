@@ -112,7 +112,7 @@
         <div class="mask"></div>
         <div class="sheet">
           <div class="row-between" style="margin-bottom:10px"><strong>赠送礼物</strong><button class="btn btn-ghost btn-sm" @click="giftOpen = false">关闭</button></div>
-          <div class="muted" style="margin-bottom:10px">礼物即时结算给对方且不可退；对同一对象累计赠送达档位后自动逐级开放深度档案、约见申请资格与红娘优先协调。</div>
+          <div class="muted" style="margin-bottom:10px">礼物赠送即扣费、平台抽佣后净额入账对方且不可退；对同一对象累计赠送达档位后自动逐级开放深度档案、约见申请资格与红娘优先协调。</div>
           <div class="card" style="margin-bottom:10px">
             <div class="row-between"><span>累计赠送</span><strong>{{ progress.total_credits }} 权益值</strong></div>
             <div class="muted" style="margin-top:4px">{{ progress.current_level ? ('当前档位：' + progress.current_name) : '尚未达档' }}<span v-if="progress.next_level"> · 再赠 {{ progress.next_credits }} 权益值解锁「{{ progress.next_name }}」</span></div>
@@ -129,6 +129,7 @@
               <div v-if="g.desc" class="muted" style="font-size:12px">{{ g.desc }}</div>
             </button>
           </div>
+          <div v-if="selectedGiftItem" class="muted" style="margin-bottom:8px">平台抽佣 {{ Math.round(commissionRate * 100) }}%（{{ selectedFee }} 权益值），对方实得 {{ selectedNet }} 权益值</div>
           <div class="field"><label>赠言（选填）</label><input v-model.trim="giftNote" placeholder="想对 TA 说的话" maxlength="200" /></div>
           <div v-if="!giftEligibility.ok" class="muted" style="margin-bottom:8px">{{ giftEligibility.message }}</div>
           <button class="btn btn-sm" style="width:100%" :disabled="busy || !giftEligibility.ok || !selectedGift" @click="sendGift">
@@ -146,7 +147,7 @@ import { api, requireLogin } from '../api'
 import { getToken } from '../utils/auth'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
 const guest = computed(() => !getToken())
-const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0)
+const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0), commissionRate = ref(0.1)
 const guideOpen = ref(false), giftOpen = ref(false), selectedGift = ref(''), giftNote = ref('')
 const p = computed(() => data.value && !data.value.locked ? data.value.profile : null)
 const deep = computed(() => data.value && !data.value.locked ? data.value.deep_profile : null)
@@ -154,6 +155,8 @@ const giftCatalog = computed(() => (data.value && data.value.gift_catalog) || []
 const progress = computed(() => (data.value && data.value.gift_progress) || { total_credits: 0, current_level: 0, current_name: '', next_level: 0, next_name: '', next_credits: 0, levels: [] })
 const giftEligibility = computed(() => (data.value && data.value.gift_eligible) || { ok: false, message: '请先登录' })
 const selectedGiftItem = computed(() => giftCatalog.value.find(g => g.code === selectedGift.value) || null)
+const selectedFee = computed(() => selectedGiftItem.value ? Math.floor(selectedGiftItem.value.credits * commissionRate.value) : 0)
+const selectedNet = computed(() => selectedGiftItem.value ? selectedGiftItem.value.credits - selectedFee.value : 0)
 const canRequestDate = computed(() => !!(data.value && data.value.can_request_date))
 const vipActive = computed(() => !!(data.value && data.value.vip_active))
 const lockedActionLabel = computed(() => guest.value ? '登录后解锁查看' : (!vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '权益值不足 · 去充值' : '消耗 ' + viewCost.value + ' 权益值查看')))
@@ -183,6 +186,8 @@ async function load() {
   loading.value = true
   try {
     data.value = await api.get('/profile/' + route.params.id)
+    const cat = await api.get('/gifts/catalog', { silentAuth: true })
+    commissionRate.value = cat.commission_rate === undefined ? 0.1 : cat.commission_rate
     if (!guest.value) {
       const m = await api.get('/membership/mine', { silentAuth: true })
       viewCost.value = m.credit_view_cost || data.value.view_cost || 20
@@ -220,7 +225,7 @@ async function sendGift() {
   busy.value = true
   try {
     const r = await api.post('/gifts/send', { to_user: route.params.id, gift_code: selectedGift.value, note: giftNote.value })
-    toast('已赠送「' + r.send.gift_name + '」' + (r.level_up ? ('，解锁「' + r.level_up.name + '」：' + r.level_up.desc) : '，权益值已即时结算给对方'))
+    toast('已赠送「' + r.send.gift_name + '」，平台抽佣 ' + r.send.platform_fee_credits + '、对方实得 ' + r.send.net_credits + ' 权益值' + (r.level_up ? ('，解锁「' + r.level_up.name + '」') : ''))
     giftOpen.value = false; giftNote.value = ''
     await load()
   } catch (e) {

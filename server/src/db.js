@@ -501,6 +501,7 @@ function migrate() {
     ])],
     // 礼物打赏目录与递进权益（项目设计，后台配置中心维护；即时结算不可退）
     ['gift_enabled', '1'],
+    ['gift_tip_commission_rate', '0.1'],
     ['gift_catalog', JSON.stringify([
       { code: 'rose', name: '一束玫瑰', icon: '🌹', credits: 10, desc: '一份心意，开启了解', enabled: true },
       { code: 'coffee', name: '一杯咖啡', icon: '☕', credits: 20, desc: '邀一次轻松的下午茶', enabled: true },

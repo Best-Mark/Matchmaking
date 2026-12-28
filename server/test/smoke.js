@@ -191,6 +191,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
     await test('礼物打赏：项目目录/前置订阅与解锁/即时结算/累计递进解锁深度档案与约见资格', async () => {
       const cat = await call('GET', '/gifts/catalog')
       assert.strictEqual(cat.status, 200); assert.strictEqual(cat.data.enabled, true)
+      assert.strictEqual(cat.data.commission_rate, 0.1)
       assert.strictEqual(cat.data.items.length, 5); assert.strictEqual(cat.data.levels.length, 3)
       assert(cat.data.levels[0].unlocks.includes('deep_profile'))
       assert(cat.data.levels.some(l => l.unlocks.includes('date_request')))
@@ -212,12 +213,13 @@ const server = app.listen(0, '127.0.0.1', async () => {
       // rose 10：即时结算不可退，开放 L1 深度档案
       const g1 = await call('POST', '/gifts/send', { to_user: ub, gift_code: 'rose', note: '认识你很高兴' }, ta)
       assert.strictEqual(g1.status, 201); assert.strictEqual(g1.data.send.gift_code, 'rose')
-      assert.strictEqual(g1.data.send.credits, 10); assert.strictEqual(g1.data.send.net_credits, 10)
+      assert.strictEqual(g1.data.send.credits, 10); assert.strictEqual(g1.data.send.platform_fee_credits, 1)
+      assert.strictEqual(g1.data.send.net_credits, 9)
       assert.strictEqual(g1.data.progress.current_level, 1)
       assert(g1.data.progress.privileges.includes('deep_profile'))
       assert.strictEqual(g1.data.level_up.level, 1)
       assert.strictEqual((await call('GET', '/membership/credits', undefined, ta)).data.balance, aBefore - 10)
-      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore + 10)
+      assert.strictEqual((await call('GET', '/membership/credits', undefined, tb)).data.balance, bBefore + 9)
       const v1 = await call('GET', '/profile/' + ub, undefined, ta)
       assert.strictEqual('values_tags' in v1.data.deep_profile, true)
       assert.strictEqual(v1.data.can_request_date, false)
@@ -233,7 +235,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const hist = await call('GET', '/gifts/history?box=outgoing', undefined, ta)
       assert.strictEqual(hist.data.items.length, 3); assertNoContact(hist.data, '礼物送出记录')
       const rec = await call('GET', '/gifts/received', undefined, tb)
-      assert.strictEqual(rec.data.gross_credits, 80); assert.strictEqual(rec.data.net_credits, 80)
+      assert.strictEqual(rec.data.gross_credits, 80); assert.strictEqual(rec.data.net_credits, 72)
+      assert.strictEqual(rec.data.platform_fee_credits, 8)
       const prog = await call('GET', '/gifts/progress/' + ub, undefined, ta)
       assert.strictEqual(prog.data.progress.total_credits, 80)
       assert.strictEqual((await call('GET', '/gifts/catalog')).data.items[0].code, 'rose')
@@ -378,6 +381,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert(c.data.groups.length >= 8)
       assert(c.data.providers.length >= 8)
       assert(c.data.origin)
+      assert.strictEqual(c.data.groups.flatMap(g => g.fields).find(f => f.key === 'gift_tip_commission_rate').value, '0.1')
       assert.strictEqual((await call('PUT', '/admin/config/credit_view_cost', { value: '30' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/credit_view_cost', { value: '-1' }, tad)).status, 400)
       await call('PUT', '/admin/config/provider_pay_key', { value: 'sec123' }, tad)
@@ -569,22 +573,26 @@ const server = app.listen(0, '127.0.0.1', async () => {
     await test('抽佣与手续费：默认关闭可启用 + 赠礼/分佣抽佣 + 提现手续费参数化 + 台账守恒', async () => {
       const cfg = await call('GET', '/admin/config', undefined, tad)
       const fields = cfg.data.groups.flatMap(g => g.fields)
+      assert.strictEqual(fields.find(f => f.key === 'gift_tip_commission_rate').value, '0.1')
       assert.strictEqual(fields.find(f => f.key === 'gift_settle_commission_rate').value, '0')
       assert.strictEqual(fields.find(f => f.key === 'commission_settle_fee_rate').value, '0')
       assert.strictEqual(fields.find(f => f.key === 'withdraw_fee_rate').value, '0.01')
       assert.strictEqual(fields.find(f => f.key === 'withdraw_fee_fixed_cents').value, '0')
       assert(cfg.data.groups.some(g => g.key === 'fees'))
+      assert(cfg.data.groups.find(g => g.key === 'gifts').fields.some(f => f.key === 'gift_tip_commission_rate'))
       const { run } = require('../src/db')
       const td = (await call('POST', '/auth/login', { phone: '13800005555', password: 'pass123456' })).data.token
       const dBal = async () => (await call('GET', '/membership/credits', undefined, td)).data.balance
       const cBal = async () => (await call('GET', '/membership/credits', undefined, tc)).data.balance
-      // 启用两处抽佣 10% 与 20%
-      assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.1' }, tad)).status, 200)
+      // 礼物赠送专用抽佣：默认 10%，后台可改即时生效，超上限收敛 50%，向下取整；历史流水不受影响
+      assert.strictEqual(require('../src/services/fees').giftTipRate(), 0.1)
+      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.9' }, tad)).status, 200)
+      assert.strictEqual(require('../src/services/fees').giftTipRate(), 0.5)
+      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '-1' }, tad)).status, 400)
+      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.1' }, tad)).status, 200)
+      assert.strictEqual((await call('GET', '/gifts/catalog')).data.commission_rate, 0.1)
       assert.strictEqual((await call('PUT', '/admin/config/commission_settle_fee_rate', { value: '0.2' }, tad)).status, 200)
-      assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.9' }, tad)).status, 200)
-      assert.strictEqual(require('../src/services/fees').giftSettleRate(), 0.5)
-      assert.strictEqual((await call('PUT', '/admin/config/gift_settle_commission_rate', { value: '0.1' }, tad)).status, 200)
-      // 礼物打赏即时结算抽佣：coffee 20 权益值抽 2，对方实得 18，赠送即结算不可退
+      // 礼物赠送即时结算抽佣：coffee 20 权益值抽 2，对方实得 18，赠送即结算不可退
       const cBefore = await cBal()
       const dBefore = await dBal()
       const g = await call('POST', '/gifts/send', { to_user: uc, gift_code: 'coffee' }, td)
@@ -594,7 +602,15 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(g.data.send.net_credits, 18)
       assert.strictEqual(await dBal(), dBefore - 20)
       assert.strictEqual(await cBal(), cBefore + 18)
-      assert((await call('GET', '/admin/platform-fees?kind=gift_tip', undefined, tad)).data.items.some(x => x.ref_id === g.data.send.id && x.amount === 2))
+      assert((await call('GET', '/admin/platform-fees?kind=gift_tip', undefined, tad)).data.items.some(x => x.ref_id === g.data.send.id && x.amount === 2 && x.rate === 0.1))
+      // 后台改抽佣比例至 25% 后仅影响此后新赠送
+      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.25' }, tad)).status, 200)
+      const g2 = await call('POST', '/gifts/send', { to_user: uc, gift_code: 'coffee' }, td)
+      assert.strictEqual(g2.data.send.platform_fee_credits, 5)
+      assert.strictEqual(g2.data.send.net_credits, 15)
+      assert.strictEqual(await cBal(), cBefore + 18 + 15)
+      assert.strictEqual((await call('GET', '/gifts/catalog')).data.commission_rate, 0.25)
+      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.1' }, tad)).status, 200)
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
       // 红娘分佣结算抽佣：C 充值 990 分，归属 M1 佣金 198 分，抽 20%=39，净额 159 分
       const beforeM1 = (await call('GET', '/auth/distribution', undefined, tm1)).data.available_cents

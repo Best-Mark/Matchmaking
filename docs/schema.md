@@ -31,7 +31,7 @@
 | `view_unlocks` | (id, user_id, target_user_id, order_id, created_at) 单次付费查看授权，幂等唯一 |
 | `interests` | (id, from_user, to_user, note, status, matchmaker_a, matchmaker_b) 中意单，自动记录双方归属红娘 |
 | `date_arrangements` | (id, interest_id, matchmaker_a, matchmaker_b, ma_status, mb_status, status, meeting_at, meeting_place, feedback) 单/双红娘面约见；双红娘时 `ma_status`/`mb_status` 均确认后生效 |
-| `gift_sends` | (id, from_user, to_user, gift_code, gift_name, credits, platform_fee_credits, net_credits, note, reached_level, created_at) 礼物打赏流水唯一真相源；赠送即扣权益值并按 `gift_settle_commission_rate` 抽佣、净额入账被约方、不可退；按 `(from_user,to_user)` 累计 `credits` 决定递进权益档位；守恒 `credits = net_credits + platform_fee_credits` |
+| `gift_sends` | (id, from_user, to_user, gift_code, gift_name, credits, platform_fee_credits, net_credits, note, reached_level, created_at) 礼物打赏流水唯一真相源；赠送即扣权益值并按 `gift_tip_commission_rate`（默认 0.1，后台可配，向下取整）抽佣、净额入账被约方、不可退；按 `(from_user,to_user)` 累计 `credits` 决定递进权益档位；守恒 `credits = net_credits + platform_fee_credits` |
 | `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at, locked_at, completed_at, complete_source, complete_due_at, dispute_until, settled_credits, refunded_credits, pre_dispute_status, platform_fee_credits) 凭礼物累计达约见资格后可发起，新记录 `gift_credits=0`；状态 `pending→locked→completed`，拒绝或超时未回应（默认 48h）自动关闭，同意后锁约，约方确认或超默认时限（默认 72h，自见面时间起算）视为完成；`disputed/arbitrated` 仅裁决约定争议。老库 `gift_credits>0` 记录仍按原预扣/退还/抽佣结算口径处理并保持 `settled_credits + refunded_credits + platform_fee_credits = gift_credits` |
 | `direct_date_disputes` | (id, direct_date_id, from_user, reason, status(open/resolved), decision(uphold/refund_full/refund_partial), refund_credits, resolver_id, resolve_note, created_at, resolved_at) 锁约期与完成后 7 天内申诉记录；无预扣资金仅可 `uphold`，存量预扣记录支持全额/部分退还；裁决事务幂等并留风控日志 |
 
@@ -78,9 +78,10 @@
 
 | 项 | 说明 |
 |---|---|
+| `config.gift_tip_commission_rate` | 礼物赠送平台抽佣比例（默认 0.1，范围 0~0.5，0=关闭，向下取整），后台即改即生效且仅影响此后新赠送；`services/fees.js` 的 `giftTipRate()`/`calcGiftTipFee()` 唯一口径，`platform_fees` 记 `kind='gift_tip'`；`gift_settle_commission_rate` 仅用于存量约见赠礼结算 |
 | `config.gift_catalog` | 项目统一设计的礼物目录（`code/name/icon/credits/desc/enabled`），后台 JSON 即改即生效；`services/gifts.catalog()` 清洗脏值并回落默认目录 |
 | `config.gift_unlock_levels` | 累计赠送递进档位（`level/name/threshold_credits/unlocks/desc`），`unlocks` 白名单：`deep_profile`（深度档案）、`date_request`（直接约见资格）、`priority`（红娘优先协调）；高等级累积包含低等级权益 |
-| `services/gifts.js` | 赠送前置 = `gift_enabled` + 有效订阅 + 已花权益值解锁查看；扣费、抽佣（`gift_settle_commission_rate` 向下取整）、净额入账与 `gift_sends` 流水同一事务完成，赠送即结算不可退；跨档写通知并触发 `gift_level_reached` |
+| `services/gifts.js` | 赠送前置 = `gift_enabled` + 有效订阅 + 已花权益值解锁查看；扣费、抽佣（`gift_tip_commission_rate` 向下取整）、净额入账与 `gift_sends` 流水同一事务完成，赠送即结算不可退；跨档写通知并触发 `gift_level_reached` |
 | `services/access.js` | `splitProfile()` 把深度字段从基础清晰资料分离到 `deep_profile`；运营/红娘与达档用户可见，普通用户仅在累计礼物达 `deep_profile` 门槛后可见，零联系信息 |
 
 ## 社区与运营

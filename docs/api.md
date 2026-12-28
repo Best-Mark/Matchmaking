@@ -60,9 +60,9 @@
 ## 礼物打赏与递进权益 `/api/gifts`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | /catalog | 匿名可读：项目设计的礼物目录、累计递进权益档位、权益说明与开关 |
+| GET | /catalog | 匿名可读：项目设计的礼物目录、累计递进权益档位、权益说明、开关与当前 `commission_rate`（礼物赠送抽佣比例） |
 | GET | /progress/:to_user | 我对指定对象的累计赠送额、当前/下一档位与已解锁权益，以及赠送前置校验结果 |
-| POST | /send | 赠送礼物（`to_user`,`gift_code`,`note`）；须有效订阅且已解锁查看对方资料，即时扣权益值、按 `gift_settle_commission_rate` 抽佣、净额入账对方且不可退；累计达档自动解锁深度档案/约见资格/红娘优先协调并通知双方 |
+| POST | /send | 赠送礼物（`to_user`,`gift_code`,`note`）；须有效订阅且已解锁查看对方资料，即时扣权益值、按 `gift_tip_commission_rate`（默认 0.1，后台可配）抽佣、净额入账对方且不可退；累计达档自动解锁深度档案/约见资格/红娘优先协调并通知双方 |
 | GET | /history | 礼物打赏流水（`box=incoming/outgoing`） |
 | GET | /received | 我收到的打赏汇总与送礼榜 |
 

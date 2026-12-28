@@ -7,7 +7,7 @@ const { asyncHandler } = require('../utils/helpers')
 
 // 礼物目录与递进权益档位（游客也可看，零联系信息）
 router.get('/catalog', guestReadable, (req, res) =>
-  res.json({ enabled: gifts.enabled(), items: gifts.catalog(), levels: gifts.levels(), privilege_labels: gifts.PRIVILEGE_LABELS }))
+  res.json({ enabled: gifts.enabled(), commission_rate: gifts.commissionRate(), items: gifts.catalog(), levels: gifts.levels(), privilege_labels: gifts.PRIVILEGE_LABELS }))
 
 // 我对某人的累计赠送进度
 router.get('/progress/:to_user', authRequired, (req, res) =>

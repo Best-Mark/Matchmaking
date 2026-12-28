@@ -27,6 +27,7 @@ const DEFAULT_LEVELS = [
 ]
 
 function enabled() { return settings.giftEnabled() }
+function commissionRate() { return fees.giftTipRate() }
 
 // 后台 JSON 目录清洗：脏值回落默认目录，绝不把非法礼物暴露给前台或直接扣费
 function catalog() {
@@ -141,11 +142,11 @@ function send(fromUser, { to_user, gift_code, note } = {}) {
   tx(() => {
     if (get('SELECT 1 FROM gift_sends WHERE id=?', [id])) return
     const before = progressOf(fromUser.id, to_user)
-    const fee = fees.calcGiftFee(item.credits)
+    const fee = fees.calcGiftTipFee(item.credits)
     const net = item.credits - fee
     credits.change(fromUser.id, -item.credits, '礼物打赏·' + item.name, id)
     if (net > 0) credits.change(to_user, net, '礼物打赏收入·' + item.name, id)
-    fees.ledger({ userId: to_user, kind: 'gift_tip', refId: id, amount: fee, unit: 'credit', rate: fees.giftSettleRate(), note: '礼物打赏结算抽佣' })
+    fees.ledger({ userId: to_user, kind: 'gift_tip', refId: id, amount: fee, unit: 'credit', rate: fees.giftTipRate(), note: '礼物赠送平台抽佣' })
     const afterTotal = before.total_credits + item.credits
     const after = progressOf(fromUser.id, to_user, afterTotal)
     levelUp = after.current_level > before.current_level ? (after.levels.find(l => l.level === after.current_level) || null) : null
@@ -209,6 +210,6 @@ function receivedSummary(userId) {
 }
 
 module.exports = {
-  PRIVILEGE_LABELS, enabled, catalog, levels, totalSent, progressOf, hasPrivilege,
+  PRIVILEGE_LABELS, enabled, commissionRate, catalog, levels, totalSent, progressOf, hasPrivilege,
   checkEligibility, send, history, receivedSummary
 }
