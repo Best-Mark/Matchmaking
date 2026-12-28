@@ -9,19 +9,25 @@ WEB/H5 优先的严肃婚恋相亲平台，核心定位「同城严肃婚恋 + �
 ## 启动
 
 ```bash
-# 安装依赖
-npm --prefix server install
-npm --prefix client install
+# 从仓库安装：postinstall 自动检测并自愈配置环境（Node 与 node:sqlite、server/.env 与随机
+# TOKEN_SECRET、server/client 依赖、sharp、数据目录与 SQLite 迁移/种子、前端构建、端口策略）
+npm install
 
-# 构建前端（服务端会 serve client/dist）
-npm run build
+# 只检测环境（不改动文件）
+npm run setup:check
 
-# 启动服务（默认 3000 端口）
+# 重复自愈配置 / 强制重建前端
+npm run setup
+npm run setup -- --force
+
+# 启动服务（先自检再监听，默认 3000 端口；端口被占用自动识别本项目实例复用或顺延写回 .env）
 npm start
 # 或开发模式分别起前后端
 npm run dev:server
 npm run dev:client
 ```
+
+环境自动检测由 `scripts/lib/env.js`、`scripts/setup.js`、`scripts/start.js` 实现，零第三方依赖；`server/src/config.js` 在绕过安装脚本时亦会兜底生成安全随机密钥并修正 `DATA_DIR` 相对路径。端口策略：检测到 3000 上已是本项目（`/api/health` + `/api/meta.name`）则直接复用，被其它程序占用则顺延至空闲端口并写回 `server/.env`（显式设置环境变量 `PORT` 时不覆盖 `.env`）。源码零写死生产域名，`.env` 不入库。
 
 演示账号：
 - 平台管理员 `13800000000` / `admin123456`（红娘角色 + 运维权限，邀请码 `MM-ADMIN-001`）
@@ -34,13 +40,14 @@ npm run dev:client
 
 - `server/src/` — 自愈 db.js、动态域名 utils/origin.js、services/、routes/、app.js
 - `client/src/` — H5 + PC 桌面壳、BottomSelect 底部弹窗、api 封装、页面
+- `scripts/` — lib/env.js、setup.js、start.js（仓库安装环境自动检测与自愈配置）
 - `docs/` — roadmap.md（里程碑）、schema.md（表结构）、api.md（接口清单）、mvp-pages.md（页面清单）
-- `server/test/smoke.js` — 隔离实例全链路冒烟（临时 `DATA_DIR`，覆盖 28 项核心闭环，含订阅闸门与到期续费、服务端真模糊与原图零泄漏、权益值充值/扣费、通知中心、约见超时关闭、锁约与超时视为完成、纠纷仲裁、结算抽佣与提现手续费、三级分销与相亲者分销开关、风控留痕与账目自检）
+- `server/test/smoke.js` — 隔离实例全链路冒烟（临时 `DATA_DIR`，覆盖 29 项核心闭环，含订阅闸门与到期续费、服务端真模糊与原图零泄漏、权益值充值/扣费、礼物打赏抽佣与递进权益、通知中心、约见超时关闭、锁约与超时视为完成、纠纷仲裁、结算抽佣与提现手续费、三级分销与相亲者分销开关、自动更新与仓库安装环境自愈、风控留痕与账目自检）
 
 ## 工程约定
 
 1. 动态域名唯一真相源 `server/src/utils/origin.js`，禁止写死域名
-2. 自愈健壮：启动幂等迁移、外部调用超时+try/catch、异步主流程成对防重入、可重入事务；自动更新全链路带超时与 busy 释放、本地脏改动暂存、重建失败回滚、网络不可用缓存兜底与「代码已更新待重启」判定
+2. 自愈健壮：安装即自动检测配置环境并可重复运行；启动幂等迁移、外部调用超时+try/catch、异步主流程成对防重入、可重入事务；自动更新全链路带超时与 busy 释放、本地脏改动暂存、重建失败回滚、网络不可用缓存兜底与「代码已更新待重启」判定
 3. 账户资料（users）与婚恋资料（profiles）严格分离；C 端资料白名单脱敏，绝不返回联系信息
 4. 邀请归因零丢失：归属红娘首次绑定后不可覆盖；已有归属不因 CDK 兑换或升级被改写
 5. 移动端下拉一律底部弹窗 `BottomSelect.vue`，禁止原生 `<select>`（Admin.vue 例外）；表单弹层只认按钮关闭，禁止点遮罩关闭

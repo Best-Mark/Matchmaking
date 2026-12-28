@@ -985,6 +985,48 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(updater.compareVersion('0.9.0', '1.0.0'), -1)
       assert.strictEqual((await call('GET', '/admin/audit/self-check', undefined, tad)).data.ok, true)
     })
+    await test('仓库安装环境自愈：密钥生成/弱密钥轮换/依赖检测/版本与构建/实例识别', async () => {
+      const E = require('../../scripts/lib/env')
+      const envDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-env-'))
+      try {
+        fs.copyFileSync(path.join(__dirname, '..', '.env.example'), path.join(envDir, '.env.example'))
+        // 首次生成 .env：自动填入随机强密钥与默认端口/数据目录
+        const first = E.ensureEnvFile(envDir)
+        assert.strictEqual(first.generated, true)
+        assert.strictEqual(first.secret_regenerated, true)
+        assert.strictEqual(E.isWeakSecret(first.values.TOKEN_SECRET), false)
+        assert(first.values.TOKEN_SECRET.length >= 64)
+        assert.strictEqual(first.values.PORT, '3000')
+        assert.strictEqual(first.values.DATA_DIR, './data')
+        // 强密钥绝不覆盖
+        const keep = E.ensureEnvFile(envDir)
+        assert.strictEqual(keep.generated, false)
+        assert.strictEqual(keep.secret_regenerated, false)
+        assert.strictEqual(keep.values.TOKEN_SECRET, first.values.TOKEN_SECRET)
+        // 弱密钥自动轮换
+        E.setEnvKey(path.join(envDir, '.env'), 'TOKEN_SECRET', 'change-me-insecure-value-123456')
+        const rotated = E.ensureEnvFile(envDir)
+        assert.strictEqual(rotated.secret_regenerated, true)
+        assert.strictEqual(E.isWeakSecret(rotated.values.TOKEN_SECRET), false)
+        assert.notStrictEqual(rotated.values.TOKEN_SECRET, 'change-me-insecure-value-123456')
+        assert.strictEqual(E.parseEnv('PORT=3100\nTOKEN_SECRET="abcdefghijklmnopqrstuvwx"').PORT, '3100')
+        assert(E.compareVersion('24.18.0', '22.5.0') > 0)
+        assert.strictEqual(E.compareVersion('23.0.0', '22.5.0'), 1)
+        assert.strictEqual(E.compareVersion('22.5.0', '22.5.0'), 0)
+        // 依赖检测零误判（真实工程依赖齐备）
+        assert.deepStrictEqual(E.checkDeps(E.SERVER_DIR, ['express/package.json', 'sharp/package.json']), [])
+        assert.deepStrictEqual(E.checkDeps(E.CLIENT_DIR, ['vue/package.json', 'vite/package.json', '@vitejs/plugin-vue/package.json']), [])
+        assert.strictEqual(E.checkNodeRuntime().ok, true)
+        assert.strictEqual(E.checkWritableDir(tmp).ok, true)
+        assert.strictEqual(E.isStaleBuild(), false)
+        // 识别当前冒烟实例为本项目（/api/health + /api/meta.name）
+        const health = await E.checkProjectHealth(port)
+        assert.strictEqual(health.isProject, true, JSON.stringify(health))
+        assert.strictEqual(E.npmInvocation(E.SERVER_DIR, ['run', 'test']).shell, false)
+      } finally {
+        try { fs.rmSync(envDir, { recursive: true, force: true }) } catch (e) {}
+      }
+    })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {
     server.close()
