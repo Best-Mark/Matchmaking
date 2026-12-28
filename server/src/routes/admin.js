@@ -12,6 +12,7 @@ const withdrawals = require('../services/withdrawals')
 const riskLog = require('../services/risk-log')
 const directDates = require('../services/direct-dates')
 const fees = require('../services/fees')
+const updater = require('../services/updater')
 
 router.use(authRequired, roleRequired('admin'))
 
@@ -58,5 +59,19 @@ router.post('/users/:id/status', (req, res) => {
   run('UPDATE users SET status=?, updated_at=? WHERE id=?', [status, now(), req.params.id])
   res.json({ ok: true })
 })
+
+// 自动更新与自愈：异步启动并轮询进度，避免长任务超时误判
+router.get('/update/status', (req, res) => res.json({
+  current: updater.currentVersion(), commit: updater.currentCommit(),
+  runningCommit: updater.runningCommit(), needsRestart: updater.needsRestart(),
+  config: updater.getConfig(), busy: updater.isBusy(), progress: updater.getProgress()
+}))
+router.post('/update/check', (req, res) => res.json(updater.startCheck()))
+router.post('/update/apply', (req, res) => res.json(updater.startApply()))
+router.post('/update/restart', (req, res) => {
+  const scheduled = updater.scheduleRestart()
+  res.json({ scheduled: true, message: '服务将在 1 秒后重启，页面会短暂断连后自动恢复' })
+})
+router.put('/update/config', (req, res) => res.json(updater.updateConfig(req.body || {})))
 
 module.exports = router

@@ -148,10 +148,43 @@
         </div>
       </div>
     </template>
+
+    <template v-else-if="tab === 'update'">
+      <div class="card">
+        <div class="row-between"><h3 class="title" style="font-size:16px">版本与自动更新</h3><span class="tag">v{{ updInfo.current || '0.0.0' }}</span></div>
+        <div class="muted" style="margin:8px 0">运行 commit：{{ updInfo.runningCommit || '—' }} · 磁盘 commit：{{ updInfo.commit || '—' }}</div>
+        <div v-if="updInfo.needsRestart" class="tag" style="margin-bottom:10px">代码已更新，需重启服务生效</div>
+        <div v-if="updResult && updResult.hasUpdate" class="muted" style="margin-bottom:10px">发现新版本 v{{ updResult.latest }}（远端 {{ updResult.remoteCommit || '—' }}）· 来源 {{ updResult.source }}</div>
+        <div v-if="updProgress && (updProgress.kind || updBusy)" style="margin-bottom:10px">
+          <div class="row-between muted" style="font-size:12px"><span>{{ updProgress.step }}</span><span>{{ updProgress.pct || 0 }}%</span></div>
+          <div style="height:8px;background:#f1eeec;border-radius:999px;overflow:hidden;margin-top:4px"><div :style="{ width: (updProgress.pct || 0) + '%', height: '100%', background: 'var(--t-accent)' }"></div></div>
+          <div v-if="updProgress.detail" class="muted" style="margin-top:4px">{{ updProgress.detail }}</div>
+          <div v-if="updProgress.error" style="color:var(--t-accent);margin-top:4px">{{ updProgress.error }}</div>
+        </div>
+        <div class="row" style="flex-wrap:wrap;margin-top:10px">
+          <button class="btn btn-sm" :disabled="updBusy" @click="checkUpdate">{{ updBusy ? '处理中…' : '检查更新' }}</button>
+          <button class="btn btn-sm btn-ghost" :disabled="updBusy" @click="applyUpdate">立即更新</button>
+          <button class="btn btn-sm btn-ghost" :disabled="updBusy || restartBusy" @click="restartService">重启服务</button>
+        </div>
+        <div class="muted" style="margin-top:8px">服务器需由 pm2 托管方可自动重启；更新含依赖或前端变更时自动安装并重建，失败自动回滚。</div>
+      </div>
+      <div class="card">
+        <h3 class="title" style="font-size:16px">更新设置</h3>
+        <div class="row-between" style="padding:8px 0"><span>定时自动检查</span><button class="btn btn-sm" :class="updCfg.autoCheck ? '' : 'btn-ghost'" @click="toggleUpd('autoCheck')">{{ updCfg.autoCheck ? '已开启' : '已关闭' }}</button></div>
+        <div class="row-between" style="padding:8px 0"><span>发现新版本自动应用</span><button class="btn btn-sm" :class="updCfg.autoApply ? '' : 'btn-ghost'" @click="toggleUpd('autoApply')">{{ updCfg.autoApply ? '已开启' : '已关闭' }}</button></div>
+        <div class="field" style="margin-top:8px"><label>检查间隔（小时，1~720）</label><div class="row"><input v-model.number="updCfg.intervalHours" class="input" type="number" min="1" max="720" style="width:120px" /><button class="btn btn-sm" :disabled="updBusy" @click="saveUpdCfg">保存</button></div></div>
+        <div class="muted">仓库：{{ updCfg.repo || 'Best-Mark/Matchmaking' }} · 分支：{{ updCfg.branch || 'main' }} · 上次检查：{{ (updCfg.lastCheck || '').slice(0, 19).replace('T', ' ') || '从未' }}</div>
+        <div v-if="updCfg.lastResult" class="muted" style="margin-top:8px">
+          {{ updCfg.lastResult.stale ? '网络不可用，显示上次结果：' : '' }}
+          {{ updCfg.lastResult.kind === 'apply' ? (updCfg.lastResult.updated ? `已更新至 ${updCfg.lastResult.to}` : '已是最新版本') : `最新版本 v${updCfg.lastResult.latest}` }}
+          <span v-if="updCfg.lastResult.error"> · {{ updCfg.lastResult.error }}</span>
+        </div>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
-import { ref, onMounted, inject } from 'vue'
+import { ref, onMounted, onUnmounted, inject } from 'vue'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
@@ -159,7 +192,8 @@ const tabs = [
   { k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' },
   { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' },
   { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' },
-  { k: 'disputes', label: '纠纷仲裁' }, { k: 'fees', label: '抽佣与手续费台账' }
+  { k: 'disputes', label: '纠纷仲裁' }, { k: 'fees', label: '抽佣与手续费台账' },
+  { k: 'update', label: '自动更新' }
 ]
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
@@ -167,6 +201,9 @@ const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]),
 function feeKindLabel(k) { return { gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
 const decisionOptions = [{ value: 'uphold', label: '维持结算（赠礼归被约方）' }, { value: 'refund_full', label: '全额退还约方' }, { value: 'refund_partial', label: '部分退还约方' }]
 const resolveDecision = ref('uphold'), refundCredits = ref(1), resolveNote = ref('')
+const updInfo = ref({}), updCfg = ref({}), updResult = ref(null), updProgress = ref(null)
+const updBusy = ref(false), restartBusy = ref(false)
+let pollTimer = null
 async function load() {
   try {
     if (tab.value === 'stats') {
@@ -187,6 +224,8 @@ async function load() {
       disputes.value = (await api.get('/admin/disputes')).items || []
     } else if (tab.value === 'fees') {
       platformFees.value = (await api.get('/admin/platform-fees')).items || []
+    } else if (tab.value === 'update') {
+      await loadUpdate()
     }
   } catch (e) { toast(e.message) }
 }
@@ -264,5 +303,113 @@ async function resolveDispute(dp) {
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
+async function loadUpdate() {
+  const d = await api.get('/admin/update/status')
+  updInfo.value = d
+  updCfg.value = Object.assign({}, d.config || {})
+  updProgress.value = d.progress || null
+  updResult.value = (d.config && d.config.lastResult) || null
+}
+// 异步任务进度轮询：重启窗口期短暂 502 属预期，连续失败 30 次才判失联
+function startPolling(onDone) {
+  clearInterval(pollTimer)
+  let misses = 0, doneCalled = false
+  const tick = async () => {
+    try {
+      misses = 0
+      await loadUpdate()
+      const p = updProgress.value
+      if (p && p.done) {
+        if (doneCalled) return
+        doneCalled = true
+        clearInterval(pollTimer)
+        if (onDone(p) !== true) {
+          updBusy.value = false
+          setTimeout(() => { if (tab.value === 'update') loadUpdate().catch(() => {}) }, 1500)
+        }
+      }
+    } catch (e) {
+      if (++misses >= 30) {
+        clearInterval(pollTimer); updBusy.value = false
+        updProgress.value = Object.assign({}, updProgress.value, { done: true, error: '更新服务失联，请刷新页面查看结果' })
+      }
+    }
+  }
+  pollTimer = setInterval(tick, 1000)
+  tick()
+}
+function waitAfterRestart(doneMsg) {
+  let retried = 0
+  const recheck = setInterval(async () => {
+    try {
+      await loadUpdate()
+      const p = updProgress.value
+      if (!updInfo.value.needsRestart && !(p && p.restartScheduled)) {
+        clearInterval(recheck); updBusy.value = false; toast(doneMsg)
+      }
+    } catch (e) { if (++retried > 40) { clearInterval(recheck); updBusy.value = false; toast('服务重启较慢，请刷新页面确认') } }
+  }, 1500)
+}
+async function checkUpdate() {
+  if (updBusy.value) return
+  updBusy.value = true
+  updProgress.value = { kind: 'check', step: '正在启动检查…', pct: 2, done: false, error: '' }
+  try {
+    await api.post('/admin/update/check')
+    startPolling(p => {
+      if (p.error) toast('检查失败：' + p.error)
+      else if (updResult.value && updResult.value.stale) toast('远端不可用，已显示上次检查结果')
+      else toast(updResult.value && updResult.value.hasUpdate ? '发现新版本 v' + updResult.value.latest : '已是最新版本')
+    })
+  } catch (e) { updBusy.value = false; toast(e.message) }
+}
+async function applyUpdate() {
+  if (updBusy.value) return
+  updBusy.value = true
+  updProgress.value = { kind: 'apply', step: '正在启动更新…', pct: 2, done: false, error: '' }
+  try {
+    await api.post('/admin/update/apply')
+    startPolling(p => {
+      if (p.error) toast('更新失败：' + p.error)
+      else if (p.restartScheduled) {
+        toast('更新完成，服务正在重启，请稍候…')
+        waitAfterRestart('服务已重启，新代码已生效')
+        return true
+      } else toast('更新完成，新代码已生效')
+    })
+  } catch (e) { updBusy.value = false; toast(e.message) }
+}
+async function restartService() {
+  if (restartBusy.value || updBusy.value) return
+  restartBusy.value = true
+  try {
+    await api.post('/admin/update/restart')
+    toast('正在重启服务，页面会短暂断连…')
+    let retried = 0
+    const recheck = setInterval(async () => {
+      try {
+        await loadUpdate()
+        if (!updInfo.value.needsRestart) {
+          clearInterval(recheck); restartBusy.value = false; toast('服务已重启，新代码已生效')
+        }
+      } catch (e) { if (++retried > 30) { clearInterval(recheck); restartBusy.value = false; toast('重启超时，请刷新页面确认') } }
+    }, 1500)
+  } catch (e) { restartBusy.value = false; toast(e.message) }
+}
+async function toggleUpd(key) {
+  if (updBusy.value) return
+  updBusy.value = true
+  try { await api.put('/admin/update/config', { [key]: !updCfg.value[key] }); await loadUpdate(); toast('更新设置已保存') }
+  catch (e) { toast(e.message) }
+  finally { updBusy.value = false }
+}
+async function saveUpdCfg() {
+  if (updBusy.value) return
+  updBusy.value = true
+  try { await api.put('/admin/update/config', { intervalHours: updCfg.value.intervalHours }); await loadUpdate(); toast('更新设置已保存') }
+  catch (e) { toast(e.message) }
+  finally { updBusy.value = false }
+}
 onMounted(load)
+onUnmounted(() => clearInterval(pollTimer))
 </script>

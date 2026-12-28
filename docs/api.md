@@ -116,3 +116,12 @@
 
 ## 后台 `/api/admin`（`is_admin`）
 GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+
+## 后台自动更新 `/api/admin/update`（`is_admin`）
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | /status | 当前版本、运行/磁盘 commit、`needsRestart`、更新配置与异步任务进度 |
+| POST | /check | 异步启动版本检查（立即返回，轮询 `/status` 取进度） |
+| POST | /apply | 异步执行更新：git fetch + stash + ff-only pull + 依赖/前端重建 + 失败回滚 + pm2 自动重启 |
+| POST | /restart | 主动重启（需 pm2 托管，否则 400 提示手动重启） |
+| PUT | /config | 修改 `repo`/`branch`/`autoCheck`/`autoApply`/`intervalHours`（校验仓库与分支格式，防路径穿越） |

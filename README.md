@@ -35,18 +35,18 @@ npm run dev:client
 - `server/src/` — 自愈 db.js、动态域名 utils/origin.js、services/、routes/、app.js
 - `client/src/` — H5 + PC 桌面壳、BottomSelect 底部弹窗、api 封装、页面
 - `docs/` — roadmap.md（里程碑）、schema.md（表结构）、api.md（接口清单）、mvp-pages.md（页面清单）
-- `server/test/smoke.js` — 隔离实例全链路冒烟（临时 `DATA_DIR`，覆盖 27 项核心闭环，含订阅闸门与到期续费、服务端真模糊与原图零泄漏、权益值充值/扣费、通知中心、超时退款、锁约与超时视为完成、纠纷仲裁、结算抽佣与提现手续费、三级分销与相亲者分销开关、风控留痕与账目自检）
+- `server/test/smoke.js` — 隔离实例全链路冒烟（临时 `DATA_DIR`，覆盖 28 项核心闭环，含订阅闸门与到期续费、服务端真模糊与原图零泄漏、权益值充值/扣费、通知中心、超时退款、锁约与超时视为完成、纠纷仲裁、结算抽佣与提现手续费、三级分销与相亲者分销开关、风控留痕与账目自检）
 
 ## 工程约定
 
 1. 动态域名唯一真相源 `server/src/utils/origin.js`，禁止写死域名
-2. 自愈健壮：启动幂等迁移、外部调用超时+try/catch、异步主流程成对防重入、可重入事务
+2. 自愈健壮：启动幂等迁移、外部调用超时+try/catch、异步主流程成对防重入、可重入事务；自动更新全链路带超时与 busy 释放、本地脏改动暂存、重建失败回滚、网络不可用缓存兜底与「代码已更新待重启」判定
 3. 账户资料（users）与婚恋资料（profiles）严格分离；C 端资料白名单脱敏，绝不返回联系信息
 4. 邀请归因零丢失：归属红娘首次绑定后不可覆盖；已有归属不因 CDK 兑换或升级被改写
 5. 移动端下拉一律底部弹窗 `BottomSelect.vue`，禁止原生 `<select>`（Admin.vue 例外）；表单弹层只认按钮关闭，禁止点遮罩关闭
 6. 信息展示区只放信息，操作按钮收进底部 dock，指引只在弹层
 7. 资金类写操作事务幂等 + `risk_logs` 留痕；账目自检只读，发现不一致只告警绝不自动改账；写失败必提示
-7. 先 H5 后 APP；改动完成自动 git commit + push
+8. 先 H5 后 APP；改动完成自动 git commit + push
 
 ## 配置中心与第三方服务
 
@@ -59,3 +59,9 @@ npm run dev:client
 审核以 `services/local-audit.js` 为主：身份证 GB11643 校验位、出生日期/年龄/性别一致性、资料完整性、联系方式外泄、敏感词均可本地自动判定，全量写 `local_audit_logs`；明文身份证不落库（仅存掩码）。
 
 第三方服务按「功能先落地 + 可插拔配置 + 兜底不阻塞」原则：实名/活体、学历核验、支付、短信、虚拟号码、自动内容风控均已有功能入口与接口；未配置时自动走本地审核/人工复核/内置桩（如模拟支付、手机号密码登录），后台「第三方服务」页签可查看接入状态；确定服务商后在「配置中心 → 第三方服务接入」填服务地址、启用开关即可切换，敏感密钥只写不回显。也可用环境变量 `PROVIDER_<KEY>_ENABLED/URL` 兜底注入。
+
+## 自动更新与自愈
+
+管理后台「自动更新」页签对接 `server/src/services/updater.js`（参照 MCard 成熟实现），支持检查更新、立即更新、重启服务与定时自动检查/应用（默认自动检查开、自动应用关，间隔 6 小时）。检查优先读 GitHub Release，失败回退 `git fetch origin <branch>`，再失败使用上次检查缓存并标注过期；执行时按变更范围自动安装 server/client 依赖并重建前端，server 有变更且由 pm2 托管时 2 秒后自动重启。
+
+自愈措施：子进程 180s 超时防死锁、busy 异常必释放、本地脏改动先 stash 后 ff-only pull、重建失败 `git reset --hard` 回滚到旧 commit、pull 失败还原 stash、启动即做账目守恒只读自检并检测「磁盘 commit 已更新但运行进程仍是旧 commit」提醒重启。生产部署需将进程交由 pm2 托管并命名 `matchmaking`（`pm2 start server/src/app.js --name matchmaking`），否则自动重启按钮会提示手动执行 `pm2 restart matchmaking`。

@@ -81,7 +81,7 @@
 | `crm_profiles` | 红娘内部标签、生命周期 stage(registered→active→paid→matched→met→deal/lost)、归属红娘 `matchmaker_id`、备注 |
 | `activities` / `activity_signups` | 线下相亲局与报名 |
 | `point_logs` / `visit_logs` / `blocks` | 积分流水、谁看过我、双向屏蔽 |
-| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣比例、本地审核词典与开关、LBS、积分、第三方接入），后台可改 |
+| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣比例、本地审核词典与开关、LBS、积分、第三方接入、游客模式、融合度权重），后台可改；另存 `update_*` 键供 `services/updater.js` 记录自动更新配置、上次检查时间与结果 |
 
 ## 兼容保留表
 

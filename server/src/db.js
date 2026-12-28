@@ -522,6 +522,14 @@ function migrate() {
     ['fusion_level_mid', '60'],
     // 游客模式
     ['guest_mode_enabled', '1'],
+    // 自动更新（config 表存 JSON/字符串，由 services/updater.js 唯一读写）
+    ['update_repo', 'Best-Mark/Matchmaking'],
+    ['update_branch', 'main'],
+    ['update_auto_check', '1'],
+    ['update_auto_apply', '0'],
+    ['update_interval_hours', '6'],
+    ['update_last_check', ''],
+    ['update_last_result', ''],
     // 红娘入驻 / 分销 / CDK
     ['matchmaker_fee_cents', '19900'],
     ['view_unlock_cents', '1990'],

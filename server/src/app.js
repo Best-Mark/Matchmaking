@@ -87,8 +87,17 @@ if (require.main === module || process.env.START_SERVER === '1') {
   expireJob()
   const timer = setInterval(expireJob, 5 * 60 * 1000)
   if (typeof timer.unref === 'function') timer.unref()
+  // 启动自愈：只读账目守恒自检（异常只记风险日志，绝不自动改账）
+  try {
+    const check = require('./services/risk-log').selfCheck()
+    if (!check.ok) console.warn('[matchmaking] 账目自检发现异常:', JSON.stringify(check).slice(0, 300))
+  } catch (e) { console.error('[matchmaking] 账目自检失败:', e.message) }
   app.listen(config.PORT, '0.0.0.0', () => {
-    console.log('[matchmaking] listening on http://localhost:' + config.PORT + ' DATA_DIR=' + config.DATA_DIR)
+    const updater = require('./services/updater')
+    console.log('[matchmaking] listening on http://localhost:' + config.PORT + ' DATA_DIR=' + config.DATA_DIR +
+      ' commit=' + updater.runningCommit() + ' v' + updater.currentVersion())
+    if (updater.needsRestart()) console.warn('[matchmaking] 磁盘代码已更新但运行进程仍是旧 commit，请在后台重启服务或执行 pm2 restart matchmaking')
+    updater.startAutoUpdateLoop()
   })
 }
 
