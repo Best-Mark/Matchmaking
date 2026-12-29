@@ -10,6 +10,7 @@ const config = require('../config')
 const { authRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 const settings = require('../services/settings')
+const ossService = require('../services/oss')
 
 const router = express.Router()
 const DATA_URL_RE = /^data:image\/(png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=\s]+)$/
@@ -25,7 +26,7 @@ router.post('/', authRequired, asyncHandler(async (req, res) => {
   const dataUrl = String((req.body || {}).dataUrl || '')
   const m = dataUrl.match(DATA_URL_RE)
   if (!m) throw Object.assign(new Error('仅支持 JPG / PNG / WebP 图片'), { status: 400 })
-  const maxMb = Math.min(20, Math.max(1, settings.num('profile_photo_max_mb', 8)))
+  const maxMb = settings.ossConfig().maxMb
   const buf = Buffer.from(m[2].replace(/\s+/g, ''), 'base64')
   if (!buf.length || buf.length > maxMb * 1024 * 1024) {
     throw Object.assign(new Error('图片大小不能超过 ' + maxMb + 'MB'), { status: 400 })
@@ -43,7 +44,9 @@ router.post('/', authRequired, asyncHandler(async (req, res) => {
   fs.mkdirSync(dir, { recursive: true })
   const name = Date.now() + '-' + crypto.randomBytes(6).toString('hex') + '.webp'
   fs.writeFileSync(path.join(dir, name), out, { mode: 0o644 })
-  res.status(201).json({ url: '/uploads/' + name, width: meta.width, height: meta.height, size: out.length })
+  // 本地落盘成功后异步同步 OSS；云端失败绝不阻断上传，/uploads 自动回落本地
+  const synced = await ossService.put(name, out)
+  res.status(201).json({ url: '/uploads/' + name, width: meta.width, height: meta.height, size: out.length, oss: synced.ok })
 }))
 
 module.exports = router

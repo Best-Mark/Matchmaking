@@ -139,6 +139,16 @@ function verifyOcr(serverDir = SERVER_DIR) {
   }
 }
 
+function verifyOss(serverDir = SERVER_DIR) {
+  try {
+    require(path.join(serverDir, 'node_modules', 'ali-oss'))
+    require(path.join(serverDir, 'node_modules', 'cos-nodejs-sdk-v5'))
+    return { ok: true }
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+}
+
 function verifyDatabase(dataDir) {
   try {
     process.env.DATA_DIR = dataDir
@@ -275,7 +285,7 @@ function setEnvKey(envPath, key, value) {
 module.exports = {
   ROOT, SERVER_DIR, CLIENT_DIR, ENV_PATH, ENV_EXAMPLE, DIST_INDEX,
   parseEnv, randomSecret, isWeakSecret, ensureEnvFile, readEnvValues, compareVersion,
-  checkNodeRuntime, checkWritableDir, checkDeps, verifySharp, verifyOcr, verifyDatabase,
+  checkNodeRuntime, checkWritableDir, checkDeps, verifySharp, verifyOcr, verifyOss, verifyDatabase,
   probeTcpPort, httpGetJson, checkProjectHealth, findFreePort, resolvePort,
   isStaleBuild, npmCmd, npmInvocation, cleanNpmEnv, runCommand, setEnvKey
 }

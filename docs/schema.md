@@ -92,7 +92,16 @@
 | `crm_profiles` | 红娘内部标签、生命周期 stage(registered→active→paid→matched→met→deal/lost)、归属红娘 `matchmaker_id`、备注 |
 | `activities` / `activity_signups` | 线下相亲局与报名 |
 | `point_logs` / `visit_logs` / `blocks` | 积分流水、谁看过我、双向屏蔽 |
-| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣与抽佣比例、礼物目录与递进档位、本地审核词典与开关、LBS 与地图定位、积分、第三方接入、游客模式、融合度权重），后台可改；`amap_key` 只写不回显；另存 `update_*` 键供 `services/updater.js` 记录自动更新配置、上次检查时间与结果、`geo_cities_seed_v1` 一次性城市种子标记 |
+| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣与抽佣比例、礼物目录与递进档位、本地审核词典与开关、LBS 与地图定位、积分、第三方接入、游客模式、融合度权重），后台可改；`amap_key`/`tencent_map_key`/`oss_access_key`/`oss_secret_key` 及全部 `provider_*_key`/`provider_*_access_key_secret` 只写不回显；另存 `update_*` 键供 `services/updater.js` 记录自动更新配置、上次检查时间与结果、`geo_cities_seed_v1` 一次性城市种子标记与 `oss_sync_state` 存量同步标记 |
+
+## 对象存储与第三方服务参数
+
+| 服务 | 配置键 | 实现与降级 |
+|---|---|---|
+| 对象存储 | `oss_provider`(local/aliyun/tencent)、`oss_region`、`oss_bucket`、`oss_access_key`、`oss_secret_key`、`oss_custom_domain`、`oss_path_prefix`、`oss_max_mb`、`oss_sync_state` | `services/oss.js` 配置仅读 DB；`ali-oss` / `cos-nodejs-sdk-v5` 懒加载单例，缺凭据或 SDK 异常降级本地；新图先落 `DATA_DIR/uploads` 再传云端，`/uploads` 四级降级（OSS 302 优先 → 本地直出 → 本地缺失再 302 OSS → 404）；存量同步仅零失败才开 OSS 优先 |
+| 短信 | `provider_sms_enabled`、`provider_sms_provider`(aliyun/tencent/custom)、`provider_sms_url`、`provider_sms_access_key_id`、`provider_sms_access_key_secret`、`provider_sms_sign_name`、`provider_sms_template_code`、`provider_sms_sdk_app_id`、`provider_sms_region` | `services/sms.js` 内置阿里云 HMAC-SHA1 与腾讯云 TC3-HMAC-SHA256 签名发送，custom 走 `withProvider` 超时封装；未启用返回 `available:false` 走手机号密码登录；后台只读查询探测凭据不发送真短信 |
+| 地图 | `map_provider`(amap/tencent/osm)、`amap_key`、`tencent_map_key`、`geo_enabled`、`map_default_city` | `services/geo.js` 腾讯位置服务 Web API 与高德 Web 服务可切换，全败回落免费 IP API + 后台城市中心坐标；Key 仅服务端持有，前台零精确坐标 |
+| 其它第三方 | `provider_{realname,ocr,education,pay,virtual_phone,content_audit,photo_ai}_*` | 服务商枚举、端点、密钥均在配置中心管理，`settings.providerStatus()` 输出缺参诊断；OCR 默认 `local` 走 tesseract.js 中文离线识别，其余未配置走本地审核引擎/人工复核/功能入口，绝不阻断主链路 |
 | `geo_cities` | 后台可维护的城市/区划中心坐标（`code,name,province,lat,lng,py,level,sort,enabled`，GCJ-02，346 城一次性幂等种子），驱动城市选择、四级定位兜底与距离粗排；坐标转换见 `utils/geoCoord.js`，外部地理编码见 `services/geo.js` |
 
 ## 兼容保留表

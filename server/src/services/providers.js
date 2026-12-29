@@ -8,8 +8,11 @@ async function requestVirtualPhone(userId, { peer_id }) {
   if (!settings.flag('provider_virtual_phone_enabled', 'PROVIDER_VIRTUAL_PHONE_ENABLED') || !url) {
     return { available: false, feature: 'virtual_phone', message: '线下见面虚拟号码功能已预留，待确定服务商后启用' }
   }
+  const key = settings.cfg('provider_virtual_phone_key', '')
   const r = await withProvider(url, '/number/issue', {
-    method: 'POST', body: { user_id: userId, peer_id }
+    method: 'POST',
+    headers: key ? { 'X-Api-Key': key } : {},
+    body: { user_id: userId, peer_id, provider: settings.providerOf('virtual_phone', 'custom') }
   })
   if (r.error) throw Object.assign(new Error('虚拟号码服务暂时不可用：' + r.error), { status: 502 })
   return { available: true, feature: 'virtual_phone', data: r.data }

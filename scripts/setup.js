@@ -54,7 +54,7 @@ async function main() {
   if (writable.ok) log('✓', '数据目录可写：' + dataDir)
   else { ok = false; log('✗', '数据目录不可写：' + writable.error) }
 
-  const serverMissing = E.checkDeps(E.SERVER_DIR, ['express/package.json', 'sharp/package.json', 'tesseract.js/package.json', '@tesseract.js-data/chi_sim/package.json'])
+  const serverMissing = E.checkDeps(E.SERVER_DIR, ['express/package.json', 'sharp/package.json', 'tesseract.js/package.json', '@tesseract.js-data/chi_sim/package.json', 'ali-oss/package.json', 'cos-nodejs-sdk-v5/package.json'])
   const clientMissing = E.checkDeps(E.CLIENT_DIR, ['vue/package.json', 'vue-router/package.json', 'vite/package.json', '@vitejs/plugin-vue/package.json'])
   if (checkOnly) {
     log(serverMissing.length ? '!' : '✓', serverMissing.length ? ('服务端依赖缺失：' + serverMissing.join('、')) : '服务端依赖已安装')
@@ -75,6 +75,10 @@ async function main() {
   const ocr = E.verifyOcr()
   if (ocr.ok) log('✓', '本地中文 OCR 可用（认证材料离线识别）')
   else { ok = false; log('✗', '本地 OCR 不可用：' + ocr.error) }
+
+  const oss = E.verifyOss()
+  if (oss.ok) log('✓', '对象存储 SDK 可用（阿里云 OSS / 腾讯云 COS）')
+  else { ok = false; log('✗', '对象存储 SDK 不可用：' + oss.error) }
 
   if (writable.ok && !checkOnly) {
     const db = E.verifyDatabase(dataDir)

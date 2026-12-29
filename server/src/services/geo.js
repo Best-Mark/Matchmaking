@@ -61,6 +61,40 @@ function centerFromRectangle(rect) {
 
 function normCity(name) { return String(name || '').replace(/市$/, '').trim() }
 
+// 腾讯位置服务 Web API：返回 GCJ-02 坐标；status=0 为成功
+async function tencentJson(pathAndQuery) {
+  const conf = settings.mapConfig()
+  if (!conf.tencentKey) return null
+  const sep = pathAndQuery.includes('?') ? '&' : '?'
+  return httpGetJson('https://apis.map.qq.com' + pathAndQuery + sep + 'key=' + encodeURIComponent(conf.tencentKey))
+}
+async function tencentIp(ip) {
+  const d = await tencentJson('/ws/location/v1/ip?ip=' + encodeURIComponent(ip))
+  if (!d || d.status !== 0 || !d.result) return null
+  const loc = d.result.location || {}, ad = d.result.ad_info || {}
+  const city = normCity(ad.city)
+  const coord = validCoords(loc.lat, loc.lng) ? { lat: Number(loc.lat), lng: Number(loc.lng) } : cityCenter(city)
+  if (!city && !validCoords(loc.lat, loc.lng)) return null
+  return { city: city || coord.city, province: String(ad.province || '').slice(0, 30),
+    lat: coord.lat, lng: coord.lng, source: 'tencent_ip', quality: 'ip' }
+}
+async function tencentGeocode(address, hintCity = '') {
+  const d = await tencentJson('/ws/geocoder/v1/?address=' + encodeURIComponent(address) +
+    (hintCity ? '&city=' + encodeURIComponent(normCity(hintCity)) : ''))
+  if (!d || d.status !== 0 || !d.result || !d.result.location) return null
+  const loc = d.result.location, ac = d.result.address_component || {}
+  if (!validCoords(loc.lat, loc.lng)) return null
+  return { lat: Number(loc.lat), lng: Number(loc.lng),
+    city: normCity(ac.city) || normCity(hintCity), source: 'tencent' }
+}
+async function tencentRegeo(lat, lng) {
+  const d = await tencentJson('/ws/geocoder/v1/?location=' + Number(lat).toFixed(6) + ',' + Number(lng).toFixed(6))
+  if (!d || d.status !== 0 || !d.result) return null
+  const ac = d.result.address_component || {}
+  return { city: normCity(ac.city) || normCity(ac.province), province: String(ac.province || ''),
+    district: String(ac.district || ''), source: 'tencent' }
+}
+
 // 城市中心坐标（GCJ-02）：优先按名称/编码查后台 geo_cities，再回落兜底城市
 function cityCenter(name) {
   const conf = settings.mapConfig()
@@ -136,7 +170,10 @@ async function ipLocate(req) {
   const ip = clientIp(req)
   if (!conf.geoEnabled || !ip) return cityCenter(conf.defaultCity)
   const tasks = []
-  if (conf.amapKey && conf.provider !== 'osm') {
+  if (conf.provider === 'tencent' && conf.tencentKey) {
+    tasks.push(() => tencentIp(ip))
+  }
+  if (conf.amapKey && conf.provider === 'amap') {
     tasks.push(async () => {
       const u = 'https://restapi.amap.com/v3/ip?key=' + encodeURIComponent(conf.amapKey) + '&ip=' + encodeURIComponent(ip)
       const d = await httpGetJson(u)
@@ -160,7 +197,10 @@ async function probeExternal() {
   const conf = settings.mapConfig()
   if (!conf.geoEnabled) return cityCenter(conf.defaultCity)
   const tasks = []
-  if (conf.amapKey && conf.provider !== 'osm') {
+  if (conf.provider === 'tencent' && conf.tencentKey) {
+    tasks.push(() => tencentIp(''))
+  }
+  if (conf.amapKey && conf.provider === 'amap') {
     tasks.push(async () => {
       const d = await httpGetJson('https://restapi.amap.com/v3/ip?key=' + encodeURIComponent(conf.amapKey))
       if (!d || d.status !== '1') return null
@@ -178,7 +218,11 @@ async function probeExternal() {
 async function reverseGeocode(lat, lng) {
   if (!validCoords(lat, lng)) return null
   const conf = settings.mapConfig()
-  if (conf.geoEnabled && conf.amapKey && conf.provider !== 'osm') {
+  if (conf.geoEnabled && conf.provider === 'tencent' && conf.tencentKey) {
+    const t = await tencentRegeo(lat, lng)
+    if (t) return t
+  }
+  if (conf.geoEnabled && conf.amapKey && conf.provider === 'amap') {
     const u = 'https://restapi.amap.com/v3/geocode/regeo?key=' + encodeURIComponent(conf.amapKey) +
       '&location=' + Number(lng).toFixed(6) + ',' + Number(lat).toFixed(6)
     const d = await httpGetJson(u)
@@ -207,7 +251,11 @@ async function geocode(address, hintCity = '') {
   const addr = String(address || '').trim().slice(0, 120)
   if (!addr) return null
   const conf = settings.mapConfig()
-  if (conf.geoEnabled && conf.amapKey && conf.provider !== 'osm') {
+  if (conf.geoEnabled && conf.provider === 'tencent' && conf.tencentKey) {
+    const t = await tencentGeocode(addr, hintCity)
+    if (t) return t
+  }
+  if (conf.geoEnabled && conf.amapKey && conf.provider === 'amap') {
     const u = 'https://restapi.amap.com/v3/geocode/geo?key=' + encodeURIComponent(conf.amapKey) +
       '&address=' + encodeURIComponent(addr) + (hintCity ? '&city=' + encodeURIComponent(normCity(hintCity)) : '')
     const d = await httpGetJson(u)
@@ -240,7 +288,7 @@ async function testConnectivity() {
   const geo = await geocode(conf.defaultCity)
   return {
     provider: conf.provider,
-    key_configured: !!conf.amapKey,
+    key_configured: conf.provider === 'tencent' ? !!conf.tencentKey : !!conf.amapKey,
     geo_enabled: conf.geoEnabled,
     default_city: conf.defaultCity,
     cities_count: get('SELECT COUNT(*) AS n FROM geo_cities WHERE enabled=1').n,

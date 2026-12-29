@@ -641,16 +641,25 @@ function migrate() {
     ['local_audit_contact_leak', '1'],
     ['local_audit_sensitive_words', '1'],
     ['local_audit_sensitive_dict', JSON.stringify(['婚托','诈骗','裸聊','色情','刷单','办证','加微信','加V','私下联系','站外交易','兼职日结'])],
-    // 第三方服务接入（默认全关，走内置桩/人工复核）
-    ['provider_realname_enabled', '0'], ['provider_realname_url', ''], ['provider_realname_key', ''],
+    // 对象存储 OSS（默认本地，配置后自动切换阿里云/腾讯云，密钥只写不回显）
+    ['oss_provider', 'local'], ['oss_region', ''], ['oss_bucket', ''],
+    ['oss_access_key', ''], ['oss_secret_key', ''], ['oss_custom_domain', ''],
+    ['oss_path_prefix', 'matchmaking'], ['oss_max_mb', '8'], ['oss_sync_state', ''],
+    // 地图服务商：高德 / 腾讯 / OSM，Key 仅服务端持有
+    ['tencent_map_key', ''],
+    // 第三方服务接入（默认全关，走内置实现/人工复核；服务商与密钥全部后台化管理）
+    ['provider_realname_enabled', '0'], ['provider_realname_provider', 'custom'], ['provider_realname_url', ''], ['provider_realname_key', ''],
     // 认证材料 OCR：默认启用本地离线中文识别，配置外部端点后自动切换高精度服务商
-    ['provider_ocr_enabled', '1'], ['provider_ocr_url', ''], ['provider_ocr_key', ''],
-    ['provider_education_enabled', '0'], ['provider_education_url', ''],
-    ['provider_pay_enabled', '0'], ['provider_pay_url', ''], ['provider_pay_key', ''],
-    ['provider_sms_enabled', '0'], ['provider_sms_url', ''],
-    ['provider_virtual_phone_enabled', '0'], ['provider_virtual_phone_url', ''],
-    ['provider_content_audit_enabled', '0'], ['provider_content_audit_url', ''],
-    ['provider_photo_ai_enabled', '0'], ['provider_photo_ai_url', ''], ['provider_photo_ai_key', '']
+    ['provider_ocr_enabled', '1'], ['provider_ocr_provider', 'local'], ['provider_ocr_url', ''], ['provider_ocr_key', ''],
+    ['provider_education_enabled', '0'], ['provider_education_provider', 'custom'], ['provider_education_url', ''],
+    ['provider_pay_enabled', '0'], ['provider_pay_provider', 'custom'], ['provider_pay_url', ''], ['provider_pay_key', ''],
+    ['provider_pay_app_id', ''], ['provider_pay_mch_id', ''],
+    ['provider_sms_enabled', '0'], ['provider_sms_provider', 'custom'], ['provider_sms_url', ''],
+    ['provider_sms_access_key_id', ''], ['provider_sms_access_key_secret', ''], ['provider_sms_sign_name', ''],
+    ['provider_sms_template_code', ''], ['provider_sms_sdk_app_id', ''], ['provider_sms_region', 'ap-guangzhou'],
+    ['provider_virtual_phone_enabled', '0'], ['provider_virtual_phone_provider', 'custom'], ['provider_virtual_phone_url', ''], ['provider_virtual_phone_key', ''],
+    ['provider_content_audit_enabled', '0'], ['provider_content_audit_provider', 'local'], ['provider_content_audit_url', ''], ['provider_content_audit_key', ''],
+    ['provider_photo_ai_enabled', '0'], ['provider_photo_ai_provider', 'custom'], ['provider_photo_ai_url', ''], ['provider_photo_ai_key', '']
   ]
   for (const [k, v] of seeds) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [k, v, ts])
   // 一次性城市种子：按城市名作 code，WGS84 中心转 GCJ-02 落库；仅首次执行，后台删除的城市不会被 resurrect

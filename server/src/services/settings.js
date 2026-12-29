@@ -96,13 +96,28 @@ const GROUPS = [
     hint: '地图 Key 仅服务端持有，绝不下发前端；未配置或外部服务不可用时自动降级到免费 IP 定位 API 与「定位兜底城市」中心坐标，并按分级模糊距离展示，不暴露精确坐标。城市坐标与启停在「LBS 与地图定位」页签管理。',
     fields: [
       { key: 'amap_key', label: '高德地图 Web 服务 Key（IP 定位/逆地理/地理编码，只写不回显）', type: 'password' },
-      { key: 'map_provider', label: '地图服务商（amap / osm）', type: 'text', hint: 'amap=高德 Web 服务；osm=OpenStreetMap 免费兜底；留空按 amap' },
+      { key: 'tencent_map_key', label: '腾讯地图 Web 服务 Key（IP 定位/逆地理/地理编码，只写不回显）', type: 'password' },
+      { key: 'map_provider', label: '地图服务商（amap / tencent / osm）', type: 'text', hint: 'amap=高德 Web 服务；tencent=腾讯位置服务；osm=OpenStreetMap 免费兜底；留空按 amap' },
       { key: 'map_default_city', label: '定位兜底城市（定位失败时回落的城市中心）', type: 'text', hint: '须为「LBS 与地图定位」城市列表中已启用的城市' },
       { key: 'geo_enabled', label: '启用 IP 定位与地理编码兜底', type: 'switch' },
       { key: 'nearby_default_km', label: '附近的人默认半径（公里）', type: 'number' },
       { key: 'nearby_max_km', label: '附近的人最大半径（公里）', type: 'number' },
       { key: 'nearby_radius_options', label: '前端可选半径档位（JSON 数字数组）', type: 'json', hint: '如 [1,3,5,10,50]，超出最大半径的档位不会显示' },
       { key: 'encounter_days', label: '相遇轨迹回溯天数', type: 'number' }
+    ]
+  },
+  {
+    key: 'oss', label: '对象存储 OSS',
+    hint: '图片默认存本地 DATA_DIR/uploads；切换阿里云 OSS / 腾讯云 COS 后，新图先落本地再传云端，/uploads 自动优先 302 到 OSS/CDN，云端异常即回落本地。密钥只写不回显，保存后可在「对象存储 OSS」页签测试连接并同步存量图片。',
+    fields: [
+      { key: 'oss_provider', label: '存储方式（local / aliyun / tencent）', type: 'text', hint: 'local=本地存储；aliyun=阿里云 OSS；tencent=腾讯云 COS' },
+      { key: 'oss_region', label: '地域 Region', type: 'text', hint: '阿里云如 oss-cn-hangzhou；腾讯云如 ap-guangzhou；留空按厂商默认值' },
+      { key: 'oss_bucket', label: 'Bucket 名称', type: 'text' },
+      { key: 'oss_access_key', label: 'AccessKey ID / SecretId（只写不回显）', type: 'password' },
+      { key: 'oss_secret_key', label: 'AccessKey Secret / SecretKey（只写不回显）', type: 'password' },
+      { key: 'oss_custom_domain', label: '自定义 CDN 域名（选填）', type: 'url', hint: '留空时阿里云生成长期签名 URL，腾讯云使用 COS 公开直链' },
+      { key: 'oss_path_prefix', label: '存储路径前缀（多项目共用 Bucket 隔离）', type: 'text', hint: '如 matchmaking；代码自动拼 uploads/<文件名>' },
+      { key: 'oss_max_mb', label: '单图上传大小上限（MB，1~20）', type: 'number' }
     ]
   },
   {
@@ -143,26 +158,44 @@ const GROUPS = [
   },
   {
     key: 'providers', label: '第三方服务接入',
-    hint: '未配置端点时自动走内置桩/人工复核，主链路不受影响；填入服务商端点与密钥后即时切换。',
+    hint: '全部第三方服务的服务商、端点与密钥均在此管理，未配置或外部异常时自动走内置实现/人工复核/功能入口，主链路不受影响。密钥类字段只写不回显；「第三方服务」页签可看缺参诊断与连通检测。',
     fields: [
       { key: 'provider_realname_enabled', label: '启用实名/活体核验', type: 'switch' },
-      { key: 'provider_realname_url', label: '实名核验服务地址', type: 'url' },
+      { key: 'provider_realname_provider', label: '实名核验服务商（custom / aliyun / tencent）', type: 'text' },
+      { key: 'provider_realname_url', label: '实名核验服务地址（custom 时填写）', type: 'url' },
       { key: 'provider_realname_key', label: '实名核验密钥（只写不回显）', type: 'password' },
       { key: 'provider_ocr_enabled', label: '启用认证材料 OCR 识别', type: 'switch', hint: '关闭后认证材料仅走人工复核，不自动抽取证件字段' },
+      { key: 'provider_ocr_provider', label: 'OCR 服务商（local / custom / aliyun / tencent）', type: 'text', hint: 'local=内置中文离线识别；custom=自定义端点；留空按 local' },
       { key: 'provider_ocr_url', label: '第三方 OCR 服务地址（留空走本地离线识别）', type: 'url' },
       { key: 'provider_ocr_key', label: '第三方 OCR 密钥（只写不回显）', type: 'password' },
       { key: 'provider_education_enabled', label: '启用学历在线核验', type: 'switch' },
+      { key: 'provider_education_provider', label: '学历核验服务商（custom / local）', type: 'text' },
       { key: 'provider_education_url', label: '学历核验服务地址', type: 'url' },
       { key: 'provider_pay_enabled', label: '启用真实支付网关', type: 'switch' },
-      { key: 'provider_pay_url', label: '支付网关地址', type: 'url' },
+      { key: 'provider_pay_provider', label: '支付服务商（custom / wechat / alipay）', type: 'text' },
+      { key: 'provider_pay_url', label: '支付网关地址（custom 时填写）', type: 'url' },
       { key: 'provider_pay_key', label: '支付商户密钥（只写不回显）', type: 'password' },
+      { key: 'provider_pay_app_id', label: '支付 AppID / 支付宝 AppID', type: 'text' },
+      { key: 'provider_pay_mch_id', label: '微信支付商户号 MchID', type: 'text' },
       { key: 'provider_sms_enabled', label: '启用短信验证码', type: 'switch' },
-      { key: 'provider_sms_url', label: '短信服务地址', type: 'url' },
+      { key: 'provider_sms_provider', label: '短信服务商（aliyun / tencent / custom）', type: 'text', hint: 'aliyun=阿里云短信；tencent=腾讯云短信；custom=自定义端点；留空按 custom' },
+      { key: 'provider_sms_url', label: '短信服务地址（custom 时填写）', type: 'url' },
+      { key: 'provider_sms_access_key_id', label: '短信 AccessKey ID / SecretId', type: 'text' },
+      { key: 'provider_sms_access_key_secret', label: '短信 AccessKey Secret / SecretKey（只写不回显）', type: 'password' },
+      { key: 'provider_sms_sign_name', label: '短信签名', type: 'text' },
+      { key: 'provider_sms_template_code', label: '短信模板 CODE / 模板 ID', type: 'text' },
+      { key: 'provider_sms_sdk_app_id', label: '腾讯云短信 SDK AppID', type: 'text' },
+      { key: 'provider_sms_region', label: '腾讯云短信地域 Region', type: 'text', hint: '默认 ap-guangzhou' },
       { key: 'provider_virtual_phone_enabled', label: '启用虚拟号码保护', type: 'switch' },
+      { key: 'provider_virtual_phone_provider', label: '虚拟号码服务商（custom / aliyun / tencent）', type: 'text' },
       { key: 'provider_virtual_phone_url', label: '虚拟号码服务地址', type: 'url' },
+      { key: 'provider_virtual_phone_key', label: '虚拟号码密钥（只写不回显）', type: 'password' },
       { key: 'provider_content_audit_enabled', label: '启用自动内容风控', type: 'switch' },
+      { key: 'provider_content_audit_provider', label: '内容风控服务商（local / custom / aliyun / tencent）', type: 'text' },
       { key: 'provider_content_audit_url', label: '内容风控服务地址', type: 'url' },
+      { key: 'provider_content_audit_key', label: '内容风控密钥（只写不回显）', type: 'password' },
       { key: 'provider_photo_ai_enabled', label: '启用人像视觉识别（近身/半身/全身/场景）', type: 'switch' },
+      { key: 'provider_photo_ai_provider', label: '人像识别服务商（custom / aliyun / tencent）', type: 'text' },
       { key: 'provider_photo_ai_url', label: '人像识别服务地址', type: 'url' },
       { key: 'provider_photo_ai_key', label: '人像识别密钥（只写不回显）', type: 'password' }
     ]
@@ -204,14 +237,40 @@ function giftEnabled() {
   return v === '' ? true : v === '1'
 }
 
-// 定位与地图：高德 Key 由后台独占，服务端按需读取并自动降级
+// 定位与地图：高德/腾讯 Key 由后台独占，服务端按需读取并自动降级
 function mapConfig() {
   return {
+    provider: ['amap', 'tencent', 'osm'].includes(cfg('map_provider', 'amap')) ? cfg('map_provider', 'amap') : 'amap',
     amapKey: String(cfg('amap_key', '') || '').trim(),
-    provider: ['amap', 'osm'].includes(cfg('map_provider', 'amap')) ? cfg('map_provider', 'amap') : 'amap',
+    tencentKey: String(cfg('tencent_map_key', '') || '').trim(),
     defaultCity: String(cfg('map_default_city', '') || '成都').trim() || '成都',
     geoEnabled: cfg('geo_enabled', '') === '' ? true : cfg('geo_enabled') === '1'
   }
+}
+
+// 对象存储：后台为唯一真相源，密钥只写不回显；路径前缀归一为纯项目目录
+function normPathPrefix(raw) {
+  return String(raw || '').trim().replace(/^https?:\/\/[^/]+\/?/i, '')
+    .replace(/^\/+|\/+$/g, '').replace(/^uploads\/?/i, '').replace(/\/+$/g, '')
+    .split('/').filter(s => s && s !== '.' && s !== '..').slice(0, 6).join('/')
+}
+function ossConfig() {
+  const raw = String(cfg('oss_provider', 'local') || 'local').trim().toLowerCase()
+  const provider = ({ aliyun: 'aliyun', 'aliyun-oss': 'aliyun', tencent: 'tencent', cos: 'tencent' })[raw] || 'local'
+  const region = String(cfg('oss_region', '') || '').trim().slice(0, 40)
+  return {
+    provider,
+    region: region || (provider === 'aliyun' ? 'oss-cn-hangzhou' : 'ap-guangzhou'),
+    bucket: String(cfg('oss_bucket', '') || '').trim().slice(0, 100),
+    accessKey: String(cfg('oss_access_key', '') || '').trim(),
+    secretKey: String(cfg('oss_secret_key', '') || '').trim(),
+    customDomain: String(cfg('oss_custom_domain', '') || '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, ''),
+    pathPrefix: normPathPrefix(cfg('oss_path_prefix', '') || ''),
+    maxMb: Math.min(20, Math.max(1, num('oss_max_mb', 8)))
+  }
+}
+function providerOf(key, fallback) {
+  return String(cfg('provider_' + key + '_provider', '') || fallback).trim().toLowerCase()
 }
 
 // 前端半径档位：按后台 max_km 过滤，脏值回落默认档位
@@ -224,33 +283,95 @@ function radiusOptions() {
   return clean.length ? clean : (fallback.length ? fallback : [Math.min(5, max)])
 }
 
-// 第三方服务接入状态（后台展示）
-function providerStatus(origin) {
+// 第三方服务接入状态与缺参诊断（后台展示，密钥绝不回显）
+function providerStatus() {
+  const mc = mapConfig(), oc = ossConfig()
   const svc = [
-    { key: 'realname', label: '实名核验 + 人脸识别活体', fallback: '人工复核认证材料', group: '认证' },
-    { key: 'ocr', label: '证件材料 OCR 识别', fallback: '本地 tesseract.js 中文离线识别 + 人工复核', group: '认证' },
-    { key: 'education', label: '学历在线核验（学信网）', fallback: '人工复核学历材料', group: '认证' },
-    { key: 'occupation', label: '职业/在职证明核验', fallback: '人工复核工牌/在职证明', group: '认证' },
-    { key: 'asset', label: '房产/车产核验', fallback: '人工复核房产证/行驶证', group: '认证' },
-    { key: 'pay', label: '微信/支付宝支付', fallback: '内置模拟支付桩（下单→确认即时生效）', group: '商业化' },
-    { key: 'sms', label: '短信验证码', fallback: '手机号密码注册登录（无需短信）', group: '账户' },
-    { key: 'virtual_phone', label: '线下见面虚拟号码', fallback: '功能入口已预留，待服务商确定', group: '安全' },
-    { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '红娘人工审核 + 风控日志', group: '风控' },
-    { key: 'photo_ai', label: '照片近身/远身视觉识别', fallback: '用户自标 + sharp 尺寸/清晰度校验', group: '资料' },
-    { key: 'map', label: '高德地图 Web 服务（IP 定位/逆地理/地理编码）', fallback: '免费 IP API + 后台城市中心坐标兜底', group: 'LBS' }
+    { key: 'oss', label: '对象存储 OSS（本地 / 阿里云 / 腾讯云）', fallback: '本地 DATA_DIR/uploads', group: '存储', required: '服务地址与密钥' },
+    { key: 'realname', label: '实名核验 + 人脸识别活体', fallback: '人工复核认证材料', group: '认证', required: '实名核验服务地址' },
+    { key: 'ocr', label: '证件材料 OCR 识别', fallback: '本地 tesseract.js 中文离线识别 + 人工复核', group: '认证', required: '第三方 OCR 服务地址' },
+    { key: 'education', label: '学历在线核验（学信网）', fallback: '人工复核学历材料', group: '认证', required: '学历核验服务地址' },
+    { key: 'occupation', label: '职业/在职证明核验', fallback: '人工复核工牌/在职证明', group: '认证', required: '职业核验服务地址' },
+    { key: 'asset', label: '房产/车产核验', fallback: '人工复核房产证/行驶证', group: '认证', required: '资产核验服务地址' },
+    { key: 'pay', label: '微信/支付宝支付', fallback: '内置模拟支付桩（下单→确认即时生效）', group: '商业化', required: '支付网关地址与商户密钥' },
+    { key: 'sms', label: '短信验证码', fallback: '手机号密码注册登录（无需短信）', group: '账户', required: '短信服务地址与签名模板' },
+    { key: 'virtual_phone', label: '线下见面虚拟号码', fallback: '功能入口已预留，待服务商确定', group: '安全', required: '虚拟号码服务地址' },
+    { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '本地审核引擎 + 红娘人工审核 + 风控日志', group: '风控', required: '内容风控服务地址' },
+    { key: 'photo_ai', label: '照片近身/远身视觉识别', fallback: '用户自标 + sharp 尺寸/清晰度校验', group: '资料', required: '人像识别服务地址' },
+    { key: 'map', label: '地图 Web 服务（IP 定位/逆地理/地理编码）', fallback: '免费 IP API + 后台城市中心坐标兜底', group: 'LBS', required: '地图 Web 服务 Key' }
   ]
+  const needFields = pairs => pairs.filter(([k]) => !String(cfg(k, '') || '').trim()).map(([, label]) => label)
   return svc.map(s => {
-    const enabled = s.key === 'map' ? mapConfig().geoEnabled : flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)
-    const url = s.key === 'map' ? (mapConfig().amapKey ? 'amap://web-service-key-configured' : '')
-      : providerUrl(`provider_${s.key}_url`, `PROVIDER_${s.key.toUpperCase()}_URL`) ||
+    let enabled = true, provider = '', url = '', missing = [], configured = false, local = false, modeLabel = ''
+    if (s.key === 'oss') {
+      provider = oc.provider
+      if (provider === 'aliyun') {
+        missing = needFields([['oss_bucket', 'Bucket'], ['oss_access_key', 'AccessKey ID'], ['oss_secret_key', 'AccessKey Secret']])
+        url = oc.customDomain ? 'https://' + oc.customDomain : 'https://' + oc.region + '.aliyuncs.com'
+        modeLabel = '阿里云 OSS'
+      } else if (provider === 'tencent') {
+        missing = needFields([['oss_bucket', 'Bucket'], ['oss_access_key', 'SecretId'], ['oss_secret_key', 'SecretKey']])
+        url = oc.customDomain ? 'https://' + oc.customDomain : 'https://' + oc.bucket + '.cos.' + oc.region + '.myqcloud.com'
+        modeLabel = '腾讯云 COS'
+      } else {
+        url = ''; local = true
+        modeLabel = '本地存储'
+      }
+      configured = local || !missing.length
+    } else if (s.key === 'map') {
+      enabled = mc.geoEnabled
+      provider = mc.provider
+      if (provider === 'amap') {
+        missing = needFields([['amap_key', '高德 Web 服务 Key']])
+        url = 'https://restapi.amap.com'
+        modeLabel = '高德地图'
+      } else if (provider === 'tencent') {
+        missing = needFields([['tencent_map_key', '腾讯位置服务 Key']])
+        url = 'https://apis.map.qq.com'
+        modeLabel = '腾讯地图'
+      } else { modeLabel = 'OpenStreetMap 免费' }
+      configured = enabled && !missing.length
+    } else if (s.key === 'sms') {
+      enabled = flag('provider_sms_enabled', 'PROVIDER_SMS_ENABLED')
+      provider = providerOf('sms', 'custom') || 'custom'
+      if (provider === 'aliyun') {
+        missing = needFields([['provider_sms_access_key_id', 'AccessKey ID'], ['provider_sms_access_key_secret', 'AccessKey Secret'], ['provider_sms_sign_name', '短信签名'], ['provider_sms_template_code', '模板 CODE']])
+        url = 'https://dysmsapi.aliyuncs.com'
+        modeLabel = '阿里云短信'
+      } else if (provider === 'tencent') {
+        missing = needFields([['provider_sms_access_key_id', 'SecretId'], ['provider_sms_access_key_secret', 'SecretKey'], ['provider_sms_sign_name', '短信签名'], ['provider_sms_template_code', '模板 ID'], ['provider_sms_sdk_app_id', 'SDK AppID']])
+        url = 'https://sms.tencentcloudapi.com'
+        modeLabel = '腾讯云短信'
+      } else {
+        url = providerUrl('provider_sms_url', 'PROVIDER_SMS_URL')
+        if (!url) missing = ['短信服务地址']
+        modeLabel = '自定义短信服务'
+      }
+      configured = enabled && !missing.length
+    } else if (s.key === 'ocr') {
+      enabled = flag('provider_ocr_enabled', 'PROVIDER_OCR_ENABLED')
+      provider = providerOf('ocr', 'local') || 'local'
+      if (provider === 'local') { local = true; configured = enabled; modeLabel = '内置本地 OCR' }
+      else {
+        url = providerUrl('provider_ocr_url', 'PROVIDER_OCR_URL')
+        if (!url) missing = ['第三方 OCR 服务地址']
+        configured = enabled && !missing.length
+        modeLabel = '第三方 OCR'
+      }
+    } else {
+      enabled = flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)
+      provider = providerOf(s.key, 'custom') || 'custom'
+      url = providerUrl(`provider_${s.key}_url`, `PROVIDER_${s.key.toUpperCase()}_URL`) ||
         (s.key === 'realname' ? process.env.VERIFY_PROVIDER_URL || '' : (s.key === 'pay' ? process.env.PAY_PROVIDER_URL || '' : ''))
-    const configured = enabled && !!url
-    const localOcr = s.key === 'ocr' && enabled && !url
+      if (!url) missing = [s.required]
+      configured = enabled && !missing.length
+      modeLabel = '已接入第三方'
+    }
     return Object.assign({}, s, {
-      mode: configured ? 'external' : (localOcr ? 'local' : 'fallback'),
-      mode_label: configured ? '已接入第三方' : (localOcr ? '内置本地 OCR' : '内置/人工兜底'),
-      url: configured ? url : '',
-      fallback: s.fallback
+      provider, enabled, configured, ready: configured, missing,
+      mode: configured ? (local ? 'local' : 'external') : 'fallback',
+      mode_label: configured ? modeLabel : '内置/人工兜底',
+      url: configured ? url : ''
     })
   })
 }
@@ -298,9 +419,41 @@ function set(key, rawValue, { allowNew = false } = {}) {
     } else {
       v = String(v == null ? '' : v).slice(0, 20000)
     }
-    // LBS 字段语义校验（避免脏值导致定位链路失效）
-    if (key === 'map_provider' && !['amap', 'osm', ''].includes(String(v).trim())) {
-      throw Object.assign(new Error('地图服务商只能是 amap 或 osm'), { status: 400 })
+    // LBS / OSS / 第三方服务商枚举与路径语义校验（避免脏值导致链路失效）
+    if (key === 'map_provider' && !['amap', 'tencent', 'osm', ''].includes(String(v).trim())) {
+      throw Object.assign(new Error('地图服务商只能是 amap、tencent 或 osm'), { status: 400 })
+    }
+    if (key === 'oss_provider' && !['local', 'aliyun', 'aliyun-oss', 'tencent', 'cos', ''].includes(String(v).trim().toLowerCase())) {
+      throw Object.assign(new Error('存储方式只能是 local、aliyun 或 tencent'), { status: 400 })
+    }
+    if (key === 'oss_path_prefix') {
+      const p = String(v || '').trim()
+      if (p && (/[\\<>?"'\r\n]/.test(p) || p.includes('..') || p.length > 120)) {
+        throw Object.assign(new Error('存储路径前缀无效'), { status: 400 })
+      }
+      v = normPathPrefix(p)
+    }
+    if (key === 'oss_bucket' && v && !/^[A-Za-z0-9._-]{1,100}$/.test(v)) {
+      throw Object.assign(new Error('Bucket 名称无效'), { status: 400 })
+    }
+    if (key === 'oss_region' && v && !/^[A-Za-z0-9-]{1,40}$/.test(v)) {
+      throw Object.assign(new Error('地域 Region 无效'), { status: 400 })
+    }
+    if (FIELD_MAP[key] && key.endsWith('_provider')) {
+      const allowed = {
+        provider_realname_provider: ['custom', 'aliyun', 'tencent', ''],
+        provider_ocr_provider: ['local', 'custom', 'aliyun', 'tencent', ''],
+        provider_education_provider: ['custom', 'local', ''],
+        provider_pay_provider: ['custom', 'wechat', 'alipay', ''],
+        provider_sms_provider: ['custom', 'aliyun', 'tencent', ''],
+        provider_virtual_phone_provider: ['custom', 'aliyun', 'tencent', ''],
+        provider_content_audit_provider: ['local', 'custom', 'aliyun', 'tencent', ''],
+        provider_photo_ai_provider: ['custom', 'aliyun', 'tencent', '']
+      }[key]
+      if (allowed && !allowed.includes(String(v).trim().toLowerCase())) {
+        throw Object.assign(new Error('服务商无效，可选：' + allowed.filter(Boolean).join(' / ')), { status: 400 })
+      }
+      v = String(v).trim().toLowerCase()
     }
     if (key === 'map_default_city') {
       const city = String(v).trim()
@@ -332,4 +485,4 @@ function bulkSave(items) {
   return list()
 }
 
-module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, guestMode, giftEnabled, mapConfig, radiusOptions, providerUrl, list, set, bulkSave, providerStatus }
+module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, guestMode, giftEnabled, mapConfig, ossConfig, normPathPrefix, providerOf, radiusOptions, providerUrl, list, set, bulkSave, providerStatus }

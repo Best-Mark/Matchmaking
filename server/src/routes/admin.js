@@ -14,14 +14,42 @@ const directDates = require('../services/direct-dates')
 const fees = require('../services/fees')
 const updater = require('../services/updater')
 const geo = require('../services/geo')
+const oss = require('../services/oss')
+const sms = require('../services/sms')
 
 router.use(authRequired, roleRequired('admin'))
 
-// 配置中心唯一真相源：GROUPS schema 自动渲染 + 第三方服务接入状态
+// 配置中心唯一真相源：GROUPS schema 自动渲染 + 第三方服务接入状态；改 OSS/地图/短信参数即时失效客户端缓存
 router.get('/config', (req, res) => res.json(Object.assign(settings.list(), { origin: requestOrigin(req) })))
-router.put('/config/:key', asyncHandler((req, res) => res.json(settings.set(req.params.key, req.body.value))))
-router.post('/config/bulk', asyncHandler((req, res) => res.json(settings.bulkSave(req.body.items))))
-router.get('/providers', (req, res) => res.json({ items: settings.providerStatus() }))
+router.put('/config/:key', asyncHandler((req, res) => {
+  const key = String(req.params.key || '')
+  const r = settings.set(key, req.body.value)
+  if (key.startsWith('oss_') || key.startsWith('provider_sms_') || key.startsWith('tencent_map_key') || key === 'map_provider' || key === 'amap_key') {
+    oss.clearCache()
+    if (key.startsWith('oss_') && key !== 'oss_sync_state') oss.clearOssSynced()
+  }
+  res.json(r)
+}))
+router.post('/config/bulk', asyncHandler((req, res) => {
+  const r = settings.bulkSave(req.body.items)
+  oss.clearCache()
+  return res.json(r)
+}))
+router.get('/providers', (req, res) => res.json({ items: settings.providerStatus(), oss: oss.status() }))
+router.post('/providers/probe/:key', asyncHandler(async (req, res) => {
+  const key = String(req.params.key || '')
+  if (key === 'oss') return res.json(await oss.probe())
+  if (key === 'sms') return res.json(await sms.probe())
+  if (key === 'map') return res.json(Object.assign({ ok: true }, await geo.testConnectivity()))
+  const p = settings.providerStatus().find(x => x.key === key)
+  if (!p) return res.status(404).json({ error: '第三方服务不存在' })
+  return res.json({ ok: p.ready, provider: p.provider, missing: p.missing || [],
+    message: p.ready ? '参数已配齐，连通结果在业务调用时体现' : ('缺少参数：' + (p.missing || []).join('、')) })
+}))
+router.get('/oss/status', (req, res) => res.json(oss.status()))
+router.post('/oss/probe', asyncHandler(async (req, res) => res.json(await oss.probe())))
+router.post('/oss/sync', asyncHandler(async (req, res) => res.json(await oss.syncLocal())))
+router.post('/oss/sync/stop', (req, res) => res.json(oss.stopSync()))
 router.get('/cdks', (req, res) => res.json({ items: commissions.listCdks() }))
 router.post('/cdks', asyncHandler((req, res) => res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
 router.get('/audit-logs', (req, res) => res.json({ items: localAudit.allAuditLogs(100) }))

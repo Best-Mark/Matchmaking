@@ -130,7 +130,7 @@ async function recognizeMaterial({ url, type = 'realname' }) {
     const r = await withProvider(extUrl, '/ocr/' + encodeURIComponent(type), {
       method: 'POST',
       headers: key ? { 'X-Api-Key': key } : {},
-      body: { image_url: src, type, mode: 'idcard' },
+      body: { image_url: src, type, mode: 'idcard', provider: settings.providerOf('ocr', 'custom') },
       timeout: OCR_TIMEOUT_MS
     })
     engine = 'external'

@@ -13,9 +13,29 @@ app.disable('x-powered-by')
 app.use(express.json({ limit: '12mb' })) // 本地图片上传为 base64 JSON，按单图上限放宽并逐路由校验体积
 app.use(express.urlencoded({ extended: false }))
 const uploadRoute = require('./routes/upload')
+const oss = require('./services/oss')
 fs.mkdirSync(uploadRoute.uploadDir(), { recursive: true }) // 启动自愈：上传目录缺失自动补
-app.use('/uploads', express.static(uploadRoute.uploadDir(), { maxAge: '7d', fallthrough: false }))
-app.use('/uploads', (err, req, res, next) => res.status(404).json({ error: '图片不存在' }))
+oss.initOssSynced()
+// /uploads 四级降级：OSS 优先 302 → 本地直出 → 本地缺失再跳 OSS → 404；云端异常绝不拖垮静态服务
+app.use('/uploads', (req, res, next) => {
+  try {
+    const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : ''
+    const target = oss.redirectUrl(req, query)
+    if (target) return res.redirect(302, target)
+  } catch (e) { /* 降级本地 */ }
+  next()
+})
+app.use('/uploads', express.static(uploadRoute.uploadDir(), { maxAge: '7d', fallthrough: true }))
+app.use('/uploads', async (req, res, next) => {
+  try {
+    const target = await oss.existsInOss(req)
+    if (target) {
+      const query = req.url.includes('?') ? req.url.slice(req.url.indexOf('?') + 1) : ''
+      return res.redirect(302, target + (query ? (target.includes('?') ? '&' : '?') + query : ''))
+    }
+  } catch (e) { /* 降级 404 */ }
+  res.status(404).json({ error: '图片不存在' })
+})
 
 // 自愈种子：幂等创建初始平台管理员与红娘账号（业务角色仅 matchmaker；is_admin 为运维权限）
 function seedAccounts() {

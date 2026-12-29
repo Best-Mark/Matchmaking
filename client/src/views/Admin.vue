@@ -65,11 +65,38 @@
     </template>
 
     <template v-else-if="tab === 'providers'">
-      <div class="muted" style="margin-bottom:12px">第三方服务先以功能入口 + 内置桩/人工复核兜底运行；确定服务商后在「配置中心 → 第三方服务接入」填地址并启用即自动切换，未配置不影响主流程。</div>
+      <div class="muted" style="margin-bottom:12px">全部第三方服务商、端点与密钥均在「配置中心」参数化管理；未配置或外部异常时自动走内置实现/人工复核，主链路不受影响。密钥只写不回显。</div>
       <div class="card">
         <div v-for="p in providers" :key="p.key" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ p.group }} · {{ p.label }}</strong><span class="tag" :class="p.mode === 'external' ? '' : 'tag-gray'">{{ p.mode_label }}</span></div>
-          <div class="muted" style="margin-top:4px">{{ p.mode === 'external' ? ('服务地址：' + p.url) : ('当前兜底：' + p.fallback) }}</div>
+          <div class="muted" style="margin-top:4px">{{ p.provider ? ('服务商：' + p.provider + ' · ') : '' }}{{ p.mode === 'external' ? ('服务地址：' + p.url) : ('当前兜底：' + p.fallback) }}</div>
+          <div v-if="(p.missing || []).length" class="muted" style="color:var(--t-accent);margin-top:4px">待补参数：{{ p.missing.join('、') }}</div>
+          <div v-if="probeKeys.includes(p.key)" style="margin-top:6px">
+            <button class="btn btn-sm btn-ghost" :disabled="probeBusy" @click="probeProvider(p.key)">{{ probeBusy ? '检测中…' : '连通检测' }}</button>
+            <span v-if="probeResults[p.key]" class="muted" style="margin-left:8px">{{ probeResults[p.key] }}</span>
+          </div>
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'oss'">
+      <div class="muted" style="margin-bottom:12px">图片默认存本地 DATA_DIR/uploads；切换阿里云 OSS / 腾讯云 COS 后，新图先落本地再同步云端，/uploads 自动优先 302 到 OSS/CDN，云端异常即回落本地。密钥在「配置中心 → 对象存储 OSS」只写不回显。</div>
+      <div class="card">
+        <div class="row-between"><h3 class="title" style="font-size:16px">存储状态</h3><span class="tag" :class="ossInfo.configured ? '' : 'tag-gray'">{{ ossModeLabel }}</span></div>
+        <div class="muted" style="margin-top:8px;line-height:1.8">
+          存储方式：{{ ossProviderLabel }} · 地域：{{ ossInfo.region || '—' }} · Bucket：{{ ossInfo.bucket || '—' }}<br />
+          CDN 域名：{{ ossInfo.custom_domain || '默认云端地址' }} · 路径前缀：{{ ossInfo.path_prefix || '（根目录）' }} · 单图上限：{{ ossInfo.max_mb || 8 }}MB<br />
+          对象键示例：{{ ossInfo.object_key_example || '—' }} · 存量同步：{{ ossInfo.synced ? '已开启 OSS 优先' : '未开启（本地直出）' }}
+        </div>
+        <div v-if="(ossInfo.diagnostics && ossInfo.diagnostics.missing || []).length" class="muted" style="color:var(--t-accent);margin-top:8px">待补参数：{{ ossInfo.diagnostics.missing.join('、') }}</div>
+        <div class="row" style="flex-wrap:wrap;margin-top:10px">
+          <button class="btn btn-sm" :disabled="ossBusy" @click="ossProbe">{{ ossBusy ? '处理中…' : '测试连接' }}</button>
+          <button class="btn btn-sm btn-ghost" :disabled="ossBusy || !ossInfo.configured" @click="ossSync">同步存量图片</button>
+          <button class="btn btn-sm btn-ghost" @click="tab = 'config'; load()">前往配置中心 ›</button>
+        </div>
+        <div v-if="ossProbeResult" class="muted" style="margin-top:8px">{{ ossProbeResult.ok ? '连接正常' : '连接不可用' }} · {{ ossProbeResult.message || ossProbeResult.error || '' }}<span v-if="ossProbeResult.elapsed_ms"> · {{ ossProbeResult.elapsed_ms }}ms</span></div>
+        <div v-if="ossInfo.migration && (ossInfo.migration.running || ossInfo.migration.total)" class="muted" style="margin-top:8px">
+          同步进度：{{ ossInfo.migration.done || 0 }}/{{ ossInfo.migration.total || 0 }} · 失败 {{ ossInfo.migration.failed || 0 }} · 跳过 {{ ossInfo.migration.skipped || 0 }}<span v-if="ossInfo.migration.lastError"> · {{ ossInfo.migration.lastError }}</span>
         </div>
       </div>
     </template>
@@ -230,13 +257,13 @@
   </div>
 </template>
 <script setup>
-import { ref, onMounted, onUnmounted, inject } from 'vue'
+import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
 const tabs = [
   { k: 'stats', label: '概览与风控' }, { k: 'config', label: '配置中心' },
-  { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' },
+  { k: 'providers', label: '第三方服务' }, { k: 'oss', label: '对象存储 OSS' }, { k: 'cdks', label: 'CDK 管理' },
   { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' },
   { k: 'disputes', label: '纠纷仲裁' }, { k: 'fees', label: '抽佣与手续费台账' },
   { k: 'lbs', label: 'LBS 与地图定位' }, { k: 'update', label: '自动更新' }
@@ -250,6 +277,10 @@ const resolveDecision = ref('uphold'), refundCredits = ref(1), resolveNote = ref
 const updInfo = ref({}), updCfg = ref({}), updResult = ref(null), updProgress = ref(null)
 const updBusy = ref(false), restartBusy = ref(false)
 const lbsBusy = ref(false), lbsCities = ref([]), lbsTest = ref(null), cityQ = ref(''), citySheet = ref(false)
+const ossInfo = ref({}), ossBusy = ref(false), ossProbeResult = ref(null)
+const probeBusy = ref(false), probeResults = ref({}), probeKeys = ['oss', 'sms', 'map']
+const ossProviderLabel = computed(() => ({ local: '本地存储', aliyun: '阿里云 OSS', tencent: '腾讯云 COS' }[ossInfo.value.provider] || ossInfo.value.provider || '—'))
+const ossModeLabel = computed(() => ossInfo.value.configured ? (ossInfo.value.synced ? 'OSS 优先已开启' : '云端已配置') : '本地存储兜底')
 const cityForm = ref({ code: '', name: '', province: '', py: '', lat: 30.57, lng: 104.07, level: 2, sort: 0, _new: true })
 let pollTimer = null
 async function load() {
@@ -261,7 +292,11 @@ async function load() {
       const r = await api.get('/admin/config')
       groups.value = r.groups || []; origin.value = r.origin
     } else if (tab.value === 'providers') {
-      providers.value = (await api.get('/admin/providers')).items || []
+      const r = await api.get('/admin/providers')
+      providers.value = r.items || []
+      ossInfo.value = r.oss || {}
+    } else if (tab.value === 'oss') {
+      ossInfo.value = await api.get('/admin/oss/status')
     } else if (tab.value === 'cdks') {
       cdks.value = (await api.get('/admin/cdks')).items || []
     } else if (tab.value === 'audit') {
@@ -290,6 +325,32 @@ async function testLbs() {
   try { lbsTest.value = await api.get('/admin/geo/test'); toast('定位链路检测完成') }
   catch (e) { toast(e.message) }
   finally { lbsBusy.value = false }
+}
+async function ossProbe() {
+  if (ossBusy.value) return
+  ossBusy.value = true
+  try { ossProbeResult.value = await api.post('/admin/oss/probe', {}); toast(ossProbeResult.value.ok ? '对象存储连接正常' : '对象存储连接不可用') }
+  catch (e) { toast(e.message) }
+  finally { ossBusy.value = false }
+}
+async function ossSync() {
+  if (ossBusy.value) return
+  ossBusy.value = true
+  try {
+    const r = await api.post('/admin/oss/sync', {})
+    ossInfo.value = r
+    toast(r.ok ? ('存量同步完成，成功 ' + ((r.migration && r.migration.done) || 0) + ' 张') : '同步未完成，仍使用本地存储')
+  } catch (e) { toast(e.message) }
+  finally { ossBusy.value = false }
+}
+async function probeProvider(key) {
+  if (probeBusy.value) return
+  probeBusy.value = true
+  try {
+    const r = await api.post('/admin/providers/probe/' + key, {})
+    probeResults.value = Object.assign({}, probeResults.value, { [key]: (r.ok ? '✓ ' : '✗ ') + (r.message || r.error || '') })
+  } catch (e) { toast(e.message) }
+  finally { probeBusy.value = false }
 }
 function newCity() {
   cityForm.value = { code: '', name: '', province: '', py: '', lat: 30.57, lng: 104.07, level: 2, sort: lbsCities.value.length, _new: true }
