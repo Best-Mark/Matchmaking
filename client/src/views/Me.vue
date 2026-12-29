@@ -19,13 +19,26 @@
       <router-link to="/me/membership" class="btn btn-sm">会员</router-link>
     </div>
     <div v-if="acc.agent" class="card muted">归属红娘：{{ acc.agent.nickname }}（{{ acc.agent.invite_code }}）</div>
+    <div v-if="acc.role === 'seeker'" class="card">
+      <div class="row-between" style="flex-wrap:wrap;gap:10px">
+        <div>
+          <div class="muted">我的礼遇值</div>
+          <strong style="font-size:26px;color:var(--t-accent)">{{ acc.credit_balance || 0 }}</strong>
+          <div class="muted" style="margin-top:4px">查看一位相亲者资料消耗 {{ viewCost }} 礼遇值 · 会员订阅另赠礼遇值</div>
+        </div>
+        <div class="row">
+          <button class="btn btn-sm" :disabled="payBusy" @click="openRecharge">立即充值</button>
+          <router-link to="/me/credits" class="btn btn-sm btn-ghost">明细</router-link>
+        </div>
+      </div>
+    </div>
     <div class="card">
       <router-link class="row-between" to="/me/profile" style="padding:10px 0;color:inherit"><span>编辑婚恋资料</span><span class="muted">›</span></router-link>
       <router-link class="row-between" to="/me/account" style="padding:10px 0;color:inherit"><span>账户资料（昵称/头像）</span><span class="muted">›</span></router-link>
       <router-link class="row-between" to="/notifications" style="padding:10px 0;color:inherit"><span>通知中心</span><span class="muted">{{ unread > 0 ? unread + ' 条未读 ›' : '›' }}</span></router-link>
       <router-link class="row-between" to="/arrangements" style="padding:10px 0;color:inherit"><span>中意与面约见</span><span class="muted">›</span></router-link>
       <router-link class="row-between" to="/me/membership" style="padding:10px 0;color:inherit"><span>会员与订单</span><span class="muted">›</span></router-link>
-      <router-link v-if="acc.role === 'seeker'" class="row-between" to="/me/credits" style="padding:10px 0;color:inherit"><span>权益值与充值</span><span class="muted">{{ acc.credit_balance || 0 }} ›</span></router-link>
+      <router-link v-if="acc.role === 'seeker'" class="row-between" to="/me/credits" style="padding:10px 0;color:inherit"><span>礼遇值明细</span><span class="muted">›</span></router-link>
       <div class="row-between" style="padding:10px 0;cursor:pointer" @click="signin"><span>每日签到</span><span class="muted">+5 积分 ›</span></div>
       <router-link v-if="acc.role === 'seeker'" class="row-between" to="/me/become-matchmaker" style="padding:10px 0;color:inherit"><span>成为红娘（付费 / CDK 兑换）</span><span class="muted">›</span></router-link>
       <router-link v-if="acc.role === 'matchmaker'" class="row-between" to="/workbench" style="padding:10px 0;color:inherit"><span>红娘工作台</span><span class="muted">›</span></router-link>
@@ -34,20 +47,64 @@
       <div class="row-between" style="padding:10px 0;cursor:pointer" @click="logout"><span style="color:var(--t-accent)">退出登录</span><span class="muted">›</span></div>
     </div>
   </div>
+  <template v-if="rechargeOpen">
+    <div class="mask"></div>
+    <div class="sheet">
+      <div class="row-between" style="margin-bottom:8px"><strong>充值礼遇值</strong><button class="btn btn-ghost btn-sm" @click="rechargeOpen = false">关闭</button></div>
+      <div class="muted" style="margin-bottom:10px">当前 {{ acc.credit_balance || 0 }} 礼遇值 · 查看资料按次消耗，会员订阅另赠礼遇值</div>
+      <div v-if="!packs.length" class="muted">暂无可充值档位，可在管理后台配置</div>
+      <div v-for="p in packs" :key="p.code" class="row-between" style="padding:12px 6px;border-bottom:1px solid var(--t-line);cursor:pointer"
+        :style="selected === p.code ? 'background:rgba(166,43,43,.06)' : ''" @click="selected = p.code">
+        <div><strong>{{ p.name }}</strong><div class="muted">¥{{ (p.amount_cents / 100).toFixed(2) }}</div></div>
+        <span class="tag" :class="selected === p.code ? '' : 'tag-gray'">{{ selected === p.code ? '已选择' : '选择' }}</span>
+      </div>
+      <button class="btn btn-sm" style="margin-top:12px;width:100%" :disabled="payBusy || !selected" @click="recharge">{{ payBusy ? '充值中…' : '立即充值' }}</button>
+    </div>
+  </template>
 </template>
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRouter, useRoute } from 'vue-router'
 import { api } from '../api'
 import { clearToken, saveUser, getToken } from '../utils/auth'
 import { unread } from '../utils/notifications'
-const router = useRouter(), toast = inject('toast')
+const router = useRouter(), route = useRoute(), toast = inject('toast')
 const acc = ref({}), signing = ref(false), token = ref(getToken())
+const packs = ref([]), selected = ref(''), rechargeOpen = ref(false), payBusy = ref(false), viewCost = ref(20)
 const roleLine = computed(() => {
   const vip = acc.value.vip_level >= 2 ? 'SVIP 会员' : (acc.value.vip_level === 1 ? 'VIP 会员' : '免费会员')
   return (acc.value.is_admin ? '平台运营 · ' : '') + vip
 })
-async function load() { try { acc.value = (await api.get('/auth/me')).user; saveUser(acc.value) } catch (e) { toast(e.message) } }
+async function load() {
+  try {
+    acc.value = (await api.get('/auth/me')).user
+    saveUser(acc.value)
+    if (acc.value.role === 'seeker') {
+      const c = await api.get('/membership/credits')
+      packs.value = c.packs || []
+      if (c.view_cost) viewCost.value = c.view_cost
+      if (typeof c.balance === 'number') acc.value = Object.assign({}, acc.value, { credit_balance: c.balance })
+    }
+  } catch (e) { toast(e.message) }
+}
+async function openRecharge() {
+  if (payBusy.value) return
+  if (!packs.value.length) await load()
+  if (!selected.value && packs.value.length) selected.value = packs.value[0].code
+  rechargeOpen.value = true
+}
+async function recharge() {
+  if (payBusy.value || !selected.value) return
+  payBusy.value = true
+  try {
+    const o = await api.post('/membership/orders/credits', { pack_code: selected.value })
+    await api.post('/membership/orders/' + o.id + '/pay', {})
+    toast('充值成功，到账 ' + o.credits + ' 礼遇值')
+    rechargeOpen.value = false
+    await load()
+  } catch (e) { toast(e.message) }
+  finally { payBusy.value = false }
+}
 async function signin() {
   if (signing.value) return
   signing.value = true
@@ -56,5 +113,8 @@ async function signin() {
   finally { signing.value = false }
 }
 function logout() { clearToken(); saveUser(null); token.value = false; router.push('/discover') }
-onMounted(() => { if (token.value) load() })
+onMounted(async () => {
+  if (token.value) await load()
+  if (route.query.recharge === '1' && acc.value.role === 'seeker') await openRecharge()
+})
 </script>

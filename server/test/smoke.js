@@ -127,7 +127,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(it.status, 403); assert.strictEqual(it.data.code, 'VIEW_LOCKED')
     })
     let rechargeOrder
-    await test('充值获得权益值 + 订阅后按次扣费查看 + 幂等 + 归属红娘分佣 + 无联系信息', async () => {
+    await test('充值获得礼遇值 + 订阅后按次扣费查看 + 幂等 + 归属红娘分佣 + 无联系信息', async () => {
       const o = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, ta)
       assert.strictEqual(o.status, 201); assert.strictEqual(o.data.order_type, 'credit_recharge')
       assert.strictEqual(o.data.credits, 100); rechargeOrder = o.data
@@ -135,7 +135,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const cr = await call('GET', '/membership/credits', undefined, ta)
       assert.strictEqual(cr.data.balance, 100)
       assert(cr.data.items.some(l => l.delta === 100 && l.reason.includes('充值')))
-      // 有权益值但未订阅仍不可解锁
+      // 有礼遇值但未订阅仍不可解锁
       assert.strictEqual((await call('POST', '/access/unlock', { target_id: ub }, ta)).data.code, 'MEMBERSHIP_REQUIRED')
       const sub = await call('POST', '/membership/orders', { plan_code: 'month' }, ta)
       assert.strictEqual((await call('POST', '/membership/orders/' + sub.data.id + '/pay', {}, ta)).data.status, 'paid')
@@ -368,7 +368,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(m.data.credit_balance, 280) // 充值 100 + 首次订阅赠送 100 - 查看 20 + 续费赠送 100
       const cr = await call('GET', '/membership/credits', undefined, tc)
       assert(cr.data.items.some(l => l.delta === 100 && l.reason.includes('订阅')))
-      // 订阅后查看另一位相亲者仍需消耗权益值
+      // 订阅后查看另一位相亲者仍需消耗礼遇值
       const d = await call('POST', '/auth/register', { phone: '13800004444', password: 'pass123456', nickname: '小陈', agent_code: 'MM-AGENT-001' })
       assert.strictEqual(d.status, 200)
       const u = await call('POST', '/access/unlock', { target_id: d.data.user.id }, tc)
@@ -592,7 +592,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.1' }, tad)).status, 200)
       assert.strictEqual((await call('GET', '/gifts/catalog')).data.commission_rate, 0.1)
       assert.strictEqual((await call('PUT', '/admin/config/commission_settle_fee_rate', { value: '0.2' }, tad)).status, 200)
-      // 礼物赠送即时结算抽佣：coffee 20 权益值抽 2，对方实得 18，赠送即结算不可退
+      // 礼物赠送即时结算抽佣：coffee 20 礼遇值抽 2，对方实得 18，赠送即结算不可退
       const cBefore = await cBal()
       const dBefore = await dBal()
       const g = await call('POST', '/gifts/send', { to_user: uc, gift_code: 'coffee' }, td)
@@ -785,7 +785,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         const origVar = (await sharp(png).stats()).channels[0].stdev
         const blurVar = (await sharp(bbuf).stats()).channels[0].stdev
         assert(blurVar < origVar * 0.5, '模糊后方差未显著下降 ' + blurVar + ' vs ' + origVar)
-        // 订阅后按次扣权益值解锁，解锁后可见原图与完整资料
+        // 订阅后按次扣礼遇值解锁，解锁后可见原图与完整资料
         const fs = await call('POST', '/membership/orders', { plan_code: 'month' }, f.data.token)
         assert.strictEqual((await call('POST', '/membership/orders/' + fs.data.id + '/pay', {}, f.data.token)).data.status, 'paid')
         const u = await call('POST', '/access/unlock', { target_id: e.data.user.id }, f.data.token)

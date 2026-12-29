@@ -40,13 +40,13 @@ const GROUPS = [
     ]
   },
   {
-    key: 'credits', label: '权益值与充值',
-    hint: '相亲者充值获得权益值，订阅赠送权益值；查看对方相亲者资料按次消耗权益值（不含联系信息）。',
+    key: 'credits', label: '礼遇值与充值',
+    hint: '相亲者充值获得礼遇值，订阅赠送礼遇值；查看对方相亲者资料按次消耗礼遇值（不含联系信息）。',
     fields: [
-      { key: 'credit_view_cost', label: '查看一位相亲者资料消耗权益值', type: 'number' },
-      { key: 'credit_vip_grant', label: '订阅 VIP 赠送权益值', type: 'number' },
-      { key: 'credit_svip_grant', label: '订阅 SVIP 赠送权益值', type: 'number' },
-      { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(权益值)/amount_cents(分)' },
+      { key: 'credit_view_cost', label: '查看一位相亲者资料消耗礼遇值', type: 'number' },
+      { key: 'credit_vip_grant', label: '订阅 VIP 赠送礼遇值', type: 'number' },
+      { key: 'credit_svip_grant', label: '订阅 SVIP 赠送礼遇值', type: 'number' },
+      { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(礼遇值)/amount_cents(分)' },
       { key: 'direct_date_timeout_hours', label: '直接约见申请超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超过时限对方未回应自动关闭约见申请' },
       { key: 'direct_date_complete_timeout_hours', label: '锁约后默认完成确认时限（小时，0=不自动视为完成）', type: 'number', hint: '自约定见面时间起算；未填见面时间则自同意起算，超时视为约见完成' },
       { key: 'direct_date_dispute_window_days', label: '完成后可申请平台介入天数（0=仅锁约期内可申诉）', type: 'number', hint: '约见约定争议由平台仲裁，不涉及已即时结算的礼物打赏' }
@@ -54,11 +54,11 @@ const GROUPS = [
   },
   {
     key: 'gifts', label: '礼物打赏与递进权益',
-    hint: '礼物由项目统一设计并在目录维护；有效订阅且已花权益值解锁查看对方资料后可赠送，赠送即扣费、按抽佣比例结算给对方且不可退；对同一对象累计赠送达门槛自动逐级开放深度档案、约见申请资格与红娘优先协调。抽佣比例后台即改即生效，仅影响此后新赠送，向下取整。',
+    hint: '礼物由项目统一设计并在目录维护；有效订阅且已花礼遇值解锁查看对方资料后可赠送，赠送即扣费、按抽佣比例结算给对方且不可退；对同一对象累计赠送达门槛自动逐级开放深度档案、约见申请资格与红娘优先协调。抽佣比例后台即改即生效，仅影响此后新赠送，向下取整。',
     fields: [
       { key: 'gift_enabled', label: '启用礼物打赏（关闭后停止赠送但保留历史记录与已解锁权益）', type: 'switch' },
       { key: 'gift_tip_commission_rate', label: '礼物赠送平台抽佣比例（0~0.5，默认 0.1，0=关闭）', type: 'number', hint: '赠送即按此比例抽佣，向下取整；净额入账对方，影响此后新赠送' },
-      { key: 'gift_catalog', label: '礼物目录（JSON 数组）', type: 'json', hint: '数组：code/name/icon/credits(权益值)/desc/enabled；按权益值升序展示，代码唯一' },
+      { key: 'gift_catalog', label: '礼物目录（JSON 数组）', type: 'json', hint: '数组：code/name/icon/credits(礼遇值)/desc/enabled；按礼遇值升序展示，代码唯一' },
       { key: 'gift_unlock_levels', label: '累计赠送递进权益档位（JSON 数组）', type: 'json', hint: '数组：level/name/threshold_credits/unlocks/desc；unlocks 可选 deep_profile、date_request、priority' }
     ]
   },

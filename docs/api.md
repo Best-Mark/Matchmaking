@@ -55,7 +55,7 @@
 ## 付费解锁、中意与约见 `/api/access`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| POST | /unlock | 须有效订阅（未订阅或到期 403 `MEMBERSHIP_REQUIRED`），按次消耗权益值解锁查看一位相亲者资料（已解锁幂等不重复扣；权益值不足返回 `CREDIT_NOT_ENOUGH`） |
+| POST | /unlock | 须有效订阅（未订阅或到期 403 `MEMBERSHIP_REQUIRED`），按次消耗礼遇值解锁查看一位相亲者资料（已解锁幂等不重复扣；礼遇值不足返回 `CREDIT_NOT_ENOUGH`） |
 | POST | /interests | 表达中意（须先解锁或会员；记录双方红娘） |
 | GET | /interests | 我的中意单 |
 | POST | /interests/:id/decline | 婉拒中意 |
@@ -66,14 +66,14 @@
 | POST | /direct-dates/:id/complete | 约方确认约见完成，解除锁约（`completed`）；超时未确认自动视为完成，不重复结算礼物 |
 | POST | /direct-dates/:id/dispute | 双方发起平台介入（`reason`）；锁约期与完成后 7 天窗口内可申诉，无预扣资金仅裁决约定，存量预扣记录支持退还 |
 | POST | /direct-dates/:id/schedule | 锁约中双方调整时间地点，并据此重算完成确认时限 |
-| GET | /direct-dates/:id/peer-profile | 仅被约方查看约方基础清晰资料（不扣权益值，无联系信息） |
+| GET | /direct-dates/:id/peer-profile | 仅被约方查看约方基础清晰资料（不扣礼遇值，无联系信息） |
 
 ## 礼物打赏与递进权益 `/api/gifts`
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | /catalog | 匿名可读：项目设计的礼物目录、累计递进权益档位、权益说明、开关与当前 `commission_rate`（礼物赠送抽佣比例） |
 | GET | /progress/:to_user | 我对指定对象的累计赠送额、当前/下一档位与已解锁权益，以及赠送前置校验结果 |
-| POST | /send | 赠送礼物（`to_user`,`gift_code`,`note`）；须有效订阅且已解锁查看对方资料，即时扣权益值、按 `gift_tip_commission_rate`（默认 0.1，后台可配）抽佣、净额入账对方且不可退；累计达档自动解锁深度档案/约见资格/红娘优先协调并通知双方 |
+| POST | /send | 赠送礼物（`to_user`,`gift_code`,`note`）；须有效订阅且已解锁查看对方资料，即时扣礼遇值、按 `gift_tip_commission_rate`（默认 0.1，后台可配）抽佣、净额入账对方且不可退；累计达档自动解锁深度档案/约见资格/红娘优先协调并通知双方 |
 | GET | /history | 礼物打赏流水（`box=incoming/outgoing`） |
 | GET | /received | 我收到的打赏汇总与送礼榜 |
 
@@ -106,9 +106,9 @@
 | GET | /mine | 我的会员状态与解锁/入驻定价 |
 | GET | /orders | 我的订单 |
 | POST | /orders | 创建会员订阅订单 |
-| GET | /credits | 权益值余额、流水、充值档位与查看消耗 |
-| POST | /orders/credits | 创建充值权益值订单（`pack_code`，`order_type='credit_recharge'`） |
-| POST | /orders/view-unlock | 历史单次现金解锁订单（兼容保留，当前查看走权益值扣费） |
+| GET | /credits | 礼遇值余额、流水、充值档位与查看消耗 |
+| POST | /orders/credits | 创建充值礼遇值订单（`pack_code`，`order_type='credit_recharge'`） |
+| POST | /orders/view-unlock | 历史单次现金解锁订单（兼容保留，当前查看走礼遇值扣费） |
 | POST | /orders/matchmaker | 红娘入驻订单 |
 | POST | /orders/:id/pay | 支付确认（幂等激活并结算分佣） |
 | POST | /redeem-points | 积分兑换时长 |

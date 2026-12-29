@@ -32,7 +32,7 @@ function canViewFullInfo(viewer, targetId) {
   if (viewer.role === 'matchmaker' || viewer.is_admin) return true
   // 被约方可免费查看约方完整资料（与 /direct-dates/:id/peer-profile 同口径，锁约/完成/纠纷期一致放行）
   if (get('SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=?', [targetId, viewer.id])) return true
-  // 订阅用户同样按次消耗权益值查看资料，订阅赠送权益值但不免除查看消耗
+  // 订阅用户同样按次消耗礼遇值查看资料，订阅赠送礼遇值但不免除查看消耗
   return !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [viewer.id, targetId])
 }
 
@@ -66,7 +66,7 @@ function viewProfile(viewer, targetId) {
       locked: true, guest: true, brief: briefProfile(targetId, null),
       gift_catalog, gift_progress: null, deep_profile: null, can_request_date: false,
       fusion: null, vip_active: false, view_cost: credits.viewCost(), credit_balance: 0,
-      tip: '登录后开通会员并消耗权益值可查看清晰照片与资料（不含联系方式）'
+      tip: '登录后开通会员并消耗礼遇值可查看清晰照片与资料（不含联系方式）'
     }
   }
   const gift_progress = gifts.progressOf(viewer.id, targetId)
@@ -78,7 +78,7 @@ function viewProfile(viewer, targetId) {
       gift_catalog, gift_progress, deep_profile: null, can_request_date: false, gift_eligible,
       fusion: fusion.brief(viewer.id, targetId),
       vip_active: vipActive, view_cost: credits.viewCost(), credit_balance: credits.balanceOf(viewer.id),
-      tip: vipActive ? '消耗权益值后可查看清晰照片与资料（不含联系方式）' : '开通会员后可用权益值查看清晰照片与资料（不含联系方式）'
+      tip: vipActive ? '消耗礼遇值后可查看清晰照片与资料（不含联系方式）' : '开通会员后可用礼遇值查看清晰照片与资料（不含联系方式）'
     }
   }
   const full = publicProfile(targetId, viewer.id)
@@ -93,7 +93,7 @@ function viewProfile(viewer, targetId) {
   }
 }
 
-// 消耗权益值解锁查看一位相亲者资料（不含联系信息）：须有效订阅 + 权益值充足；已解锁幂等不重复扣
+// 消耗礼遇值解锁查看一位相亲者资料（不含联系信息）：须有效订阅 + 礼遇值充足；已解锁幂等不重复扣
 function unlockWithCredits(viewer, targetId) {
   if (!targetId || targetId === viewer.id) throw Object.assign(new Error('解锁对象无效'), { status: 400 })
   const target = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [targetId])
@@ -104,7 +104,7 @@ function unlockWithCredits(viewer, targetId) {
   }
   const me = get('SELECT * FROM users WHERE id=?', [viewer.id])
   if (!isVipActive(me)) {
-    throw Object.assign(new Error('请先开通会员，会员有效期内可用权益值查看对方资料'), { status: 403, code: 'MEMBERSHIP_REQUIRED' })
+    throw Object.assign(new Error('请先开通会员，会员有效期内可用礼遇值查看对方资料'), { status: 403, code: 'MEMBERSHIP_REQUIRED' })
   }
   let balance = 0
   tx(() => {
@@ -138,7 +138,7 @@ function expressInterest(fromUser, { to_user, note }) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [to_user])
   if (!target || target.status !== 'active' || target.role !== 'seeker') throw Object.assign(new Error('只能中意已注册的相亲者'), { status: 400 })
   if (!canViewFullInfo(fromUser, to_user)) {
-    throw Object.assign(new Error('请先消耗权益值查看对方资料'), { status: 403, code: 'VIEW_LOCKED' })
+    throw Object.assign(new Error('请先消耗礼遇值查看对方资料'), { status: 403, code: 'VIEW_LOCKED' })
   }
   const dup = get('SELECT * FROM interests WHERE from_user=? AND to_user=?', [fromUser.id, to_user])
   if (dup && dup.status !== 'declined') throw Object.assign(new Error('已表达中意，等待红娘安排'), { status: 409 })

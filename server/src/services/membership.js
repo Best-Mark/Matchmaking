@@ -28,7 +28,7 @@ function myMembership(userId) {
   }
 }
 
-// 充值获得权益值：下单金额与权益值数量均来自后台配置档位
+// 充值获得礼遇值：下单金额与礼遇值数量均来自后台配置档位
 function createCreditOrder(userId, { pack_code } = {}) {
   const pack = credits.packs().find(p => p.code === pack_code)
   if (!pack) throw Object.assign(new Error('充值档位不存在'), { status: 400 })
@@ -84,9 +84,9 @@ function activateOrder(orderId, trade_no = '') {
     if (o.order_type === 'matchmaker') {
       commissions.activateMatchmaker(o.user_id, null)
     } else if (o.order_type === 'credit_recharge') {
-      credits.change(o.user_id, Number(o.credit_amount) || 0, '充值获得权益值', o.id)
+      credits.change(o.user_id, Number(o.credit_amount) || 0, '充值获得礼遇值', o.id)
     } else if (o.order_type === 'view_unlock') {
-      // 兼容历史现金单次解锁订单；当前查看资料由权益值扣费
+      // 兼容历史现金单次解锁订单；当前查看资料由礼遇值扣费
       run('INSERT OR IGNORE INTO view_unlocks(id,viewer_id,target_id,order_id,created_at) VALUES(?,?,?,?,?)',
         [uid('vu_'), o.user_id, o.target_id, o.id, now()])
     } else {
@@ -99,7 +99,7 @@ function activateOrder(orderId, trade_no = '') {
         [Math.max(level, Number(u.vip_level) || 0), expires, now(), o.user_id])
       if (level >= 2) run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [o.user_id, 'svip', now()])
       const grant = level >= 2 ? settings.num('credit_svip_grant', 300) : settings.num('credit_vip_grant', 100)
-      if (grant > 0) credits.change(o.user_id, grant, '会员订阅赠送权益值', o.id)
+      if (grant > 0) credits.change(o.user_id, grant, '会员订阅赠送礼遇值', o.id)
     }
     run("UPDATE crm_profiles SET stage='paid', updated_at=? WHERE user_id=?", [now(), o.user_id])
   })
@@ -107,7 +107,7 @@ function activateOrder(orderId, trade_no = '') {
   try { commissions.settleForOrder(get('SELECT * FROM orders WHERE id=?', [orderId])) } catch (e) { console.error('[commission error]', e.message) }
   require('./notifications').push(o.user_id, {
     type: 'order_activated', title: '订单已生效',
-    body: o.plan_name + (o.order_type === 'credit_recharge' ? ('，已到账 ' + o.credit_amount + ' 权益值') : ''),
+    body: o.plan_name + (o.order_type === 'credit_recharge' ? ('，已到账 ' + o.credit_amount + ' 礼遇值') : ''),
     link: o.order_type === 'credit_recharge' ? '/me/credits' : '/me/membership', ref_id: o.id
   })
   return get('SELECT * FROM orders WHERE id=?', [orderId])

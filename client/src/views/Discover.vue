@@ -45,7 +45,7 @@
           <span v-for="b in (p.badges || []).slice(0, 3)" :key="b.type" class="tag">{{ b.label }}</span>
         </div>
         <div v-if="p.occupation" class="muted" style="margin-top:8px">{{ p.occupation }}{{ p.locked ? '' : ' · ' + (p.income || '收入未填') }}</div>
-        <div v-else-if="p.locked" class="muted" style="margin-top:8px">{{ guest ? '登录后开通会员可用权益值查看完整资料' : '开通会员后可用权益值查看完整资料' }}</div>
+        <div v-else-if="p.locked" class="muted" style="margin-top:8px">{{ guest ? '登录后开通会员可用礼遇值查看完整资料' : '开通会员后可用礼遇值查看完整资料' }}</div>
       </div>
     </div>
     <CityPicker v-model:open="cityOpen" :cities="meta.cities || []" :current="selectedCity" @pick="onCityPick" />

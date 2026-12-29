@@ -14,7 +14,7 @@ function log(userId, kind, detail = '') {
   }
 }
 
-// 只读自检：权益值余额 = 权益值流水累计；拒绝/超时退款与退款标记一致
+// 只读自检：礼遇值余额 = 礼遇值流水累计；拒绝/超时退款与退款标记一致
 function selfCheck() {
   const issues = []
   const rows = all('SELECT id, credit_balance FROM users')
@@ -22,7 +22,7 @@ function selfCheck() {
     const sum = all('SELECT COALESCE(SUM(delta),0) AS n FROM credit_logs WHERE user_id=?', [u.id])[0].n
     if ((Number(u.credit_balance) || 0) !== sum) {
       issues.push({ kind: 'credit_balance_mismatch', user_id: u.id, balance: u.credit_balance, ledger_sum: sum })
-      log(u.id, 'self_check_mismatch', '权益值余额=' + u.credit_balance + ' 流水累计=' + sum)
+      log(u.id, 'self_check_mismatch', '礼遇值余额=' + u.credit_balance + ' 流水累计=' + sum)
     }
   }
   // 仅存量预扣赠礼约见需校验退款标记；新约见无预扣资金，refunded 恒为 0

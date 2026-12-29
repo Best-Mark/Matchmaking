@@ -604,14 +604,14 @@ function migrate() {
     ['commission_settle_fee_rate', '0'],
     ['withdraw_fee_rate', '0.01'],
     ['withdraw_fee_fixed_cents', '0'],
-    // 权益值与充值
+    // 礼遇值与充值
     ['credit_view_cost', '20'],
     ['credit_vip_grant', '100'],
     ['credit_svip_grant', '300'],
     ['credit_recharge_packs', JSON.stringify([
-      { code: 'c100', name: '100 权益值', credits: 100, amount_cents: 990 },
-      { code: 'c500', name: '500 权益值', credits: 500, amount_cents: 3990 },
-      { code: 'c1200', name: '1200 权益值', credits: 1200, amount_cents: 8900 }
+      { code: 'c100', name: '100 礼遇值', credits: 100, amount_cents: 990 },
+      { code: 'c500', name: '500 礼遇值', credits: 500, amount_cents: 3990 },
+      { code: 'c1200', name: '1200 礼遇值', credits: 1200, amount_cents: 8900 }
     ])],
     // 本地审核规则
     ['local_audit_idcard', '1'],
@@ -641,6 +641,18 @@ function migrate() {
       })
       run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['geo_cities_seed_v1', '1', ts])
     })
+  }
+  // 一次性存量档位文案自愈：仅替换「权益值」为「礼遇值」，保留后台自定义档位与价格
+  if (!cfg('credit_pack_renamed_v1', '')) {
+    try {
+      const packs = JSON.parse(cfg('credit_recharge_packs', '[]'))
+      if (Array.isArray(packs) && packs.length) {
+        const next = packs.map(p => Object.assign({}, p, { name: String(p.name || '').replace(/权益值/g, '礼遇值') }))
+        run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
+          ['credit_recharge_packs', JSON.stringify(next), ts])
+      }
+    } catch (e) {} // 脏 JSON 保留给后台修正，不阻断启动
+    run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['credit_pack_renamed_v1', '1', ts])
   }
 }
 migrate()

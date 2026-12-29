@@ -6,7 +6,7 @@ const directDates = require('../services/direct-dates')
 const { authRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 
-// 消耗权益值解锁查看（不含联系信息）
+// 消耗礼遇值解锁查看（不含联系信息）
 router.post('/unlock', authRequired, asyncHandler((req, res) =>
   res.json(access.unlockWithCredits(req.user, req.body.target_id))))
 // 中意

@@ -46,7 +46,7 @@
         <div v-if="!outgoing.length" class="empty">暂无发出的约见申请，累计赠送礼物达约见档位后可申请</div>
         <div v-for="d in outgoing" :key="d.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ d.peer?.nickname || '相亲者' }}</strong><span class="tag">{{ d.status_label }}</span></div>
-          <div v-if="d.gift_credits > 0" class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 权益值{{ d.refunded ? '（已退还 ' + d.refunded_credits + '）' : '' }}{{ d.settled_credits ? '（已结算 ' + d.settled_credits + '）' : '' }}</div>
+          <div v-if="d.gift_credits > 0" class="muted" style="margin:4px 0">{{ d.gift_name }} · {{ d.gift_credits }} 礼遇值{{ d.refunded ? '（已退还 ' + d.refunded_credits + '）' : '' }}{{ d.settled_credits ? '（已结算 ' + d.settled_credits + '）' : '' }}</div>
           <div v-if="d.meeting_at" class="muted">时间：{{ d.meeting_at }} · 地点：{{ d.meeting_place }}</div>
           <div v-if="d.status === 'locked'" class="row" style="flex-wrap:wrap;margin-top:8px">
             <button class="btn btn-sm" :disabled="busy" @click="complete(d)">{{ busy ? '提交中…' : '确认约见完成' }}</button>
@@ -62,12 +62,12 @@
 
     <div v-else-if="tab === 'gifts'" class="card">
       <div class="row-between"><h3 class="title" style="font-size:16px">礼物打赏记录</h3><span class="muted">赠送即结算，不可退</span></div>
-      <div class="muted" style="margin:6px 0 10px">收到 {{ received.count }} 件 · 累计 {{ received.gross_credits }} 权益值 · 实入 {{ received.net_credits }} 权益值（抽佣 {{ received.platform_fee_credits }}）</div>
+      <div class="muted" style="margin:6px 0 10px">收到 {{ received.count }} 件 · 累计 {{ received.gross_credits }} 礼遇值 · 实入 {{ received.net_credits }} 礼遇值（抽佣 {{ received.platform_fee_credits }}）</div>
       <div v-if="!giftItems.length" class="empty">暂无礼物打赏记录</div>
       <div v-for="g in giftItems" :key="g.id" class="row-between" style="padding:10px 0;border-bottom:1px solid var(--t-line)">
         <div>
           <strong>{{ g.direction === 'outgoing' ? '送出' : '收到' }}「{{ g.gift_name }}」</strong>
-          <div class="muted">{{ g.peer?.nickname || '用户' }} · {{ g.credits }} 权益值{{ g.direction === 'incoming' ? (' · 实入 ' + g.net_credits) : '' }}{{ g.note ? ' · ' + g.note : '' }}</div>
+          <div class="muted">{{ g.peer?.nickname || '用户' }} · {{ g.credits }} 礼遇值{{ g.direction === 'incoming' ? (' · 实入 ' + g.net_credits) : '' }}{{ g.note ? ' · ' + g.note : '' }}</div>
         </div>
         <span class="muted">{{ g.created_at.slice(0, 10) }}</span>
       </div>

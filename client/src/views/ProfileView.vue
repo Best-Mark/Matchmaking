@@ -103,7 +103,7 @@
         <div class="mask"></div>
         <div class="sheet">
           <div class="row-between" style="margin-bottom:10px"><strong>查看清晰照片与资料</strong><button class="btn btn-ghost btn-sm" @click="guideOpen = false">关闭</button></div>
-          <div class="muted" style="margin-bottom:12px">{{ data.tip }}；每次查看消耗 {{ viewCost }} 权益值（不含联系方式），开通会员时赠送权益值，会员到期后可续费。</div>
+          <div class="muted" style="margin-bottom:12px">{{ data.tip }}；每次查看消耗 {{ viewCost }} 礼遇值（不含联系方式），开通会员时赠送礼遇值，会员到期后可续费。</div>
           <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="guideOpen = false; lockedAction()">{{ lockedActionLabel }}</button>
         </div>
       </template>
@@ -114,8 +114,8 @@
           <div class="row-between" style="margin-bottom:10px"><strong>赠送礼物</strong><button class="btn btn-ghost btn-sm" @click="giftOpen = false">关闭</button></div>
           <div class="muted" style="margin-bottom:10px">礼物赠送即扣费、平台抽佣后净额入账对方且不可退；对同一对象累计赠送达档位后自动逐级开放深度档案、约见申请资格与红娘优先协调。</div>
           <div class="card" style="margin-bottom:10px">
-            <div class="row-between"><span>累计赠送</span><strong>{{ progress.total_credits }} 权益值</strong></div>
-            <div class="muted" style="margin-top:4px">{{ progress.current_level ? ('当前档位：' + progress.current_name) : '尚未达档' }}<span v-if="progress.next_level"> · 再赠 {{ progress.next_credits }} 权益值解锁「{{ progress.next_name }}」</span></div>
+            <div class="row-between"><span>累计赠送</span><strong>{{ progress.total_credits }} 礼遇值</strong></div>
+            <div class="muted" style="margin-top:4px">{{ progress.current_level ? ('当前档位：' + progress.current_name) : '尚未达档' }}<span v-if="progress.next_level"> · 再赠 {{ progress.next_credits }} 礼遇值解锁「{{ progress.next_name }}」</span></div>
             <div v-for="l in progress.levels" :key="l.level" class="muted" style="margin-top:4px">
               <span :class="l.reached ? '' : 'muted'">{{ l.reached ? '✓' : '○' }} {{ l.name }}（{{ l.threshold_credits }}）：{{ l.desc }}</span>
             </div>
@@ -125,15 +125,15 @@
               :class="{ active: selectedGift === g.code }" :disabled="busy" @click="selectedGift = g.code">
               <div class="gift-icon">{{ g.icon || '🎁' }}</div>
               <div class="gift-name">{{ g.name }}</div>
-              <div class="muted">{{ g.credits }} 权益值</div>
+              <div class="muted">{{ g.credits }} 礼遇值</div>
               <div v-if="g.desc" class="muted" style="font-size:12px">{{ g.desc }}</div>
             </button>
           </div>
-          <div v-if="selectedGiftItem" class="muted" style="margin-bottom:8px">平台抽佣 {{ Math.round(commissionRate * 100) }}%（{{ selectedFee }} 权益值），对方实得 {{ selectedNet }} 权益值</div>
+          <div v-if="selectedGiftItem" class="muted" style="margin-bottom:8px">平台抽佣 {{ Math.round(commissionRate * 100) }}%（{{ selectedFee }} 礼遇值），对方实得 {{ selectedNet }} 礼遇值</div>
           <div class="field"><label>赠言（选填）</label><input v-model.trim="giftNote" placeholder="想对 TA 说的话" maxlength="200" /></div>
           <div v-if="!giftEligibility.ok" class="muted" style="margin-bottom:8px">{{ giftEligibility.message }}</div>
           <button class="btn btn-sm" style="width:100%" :disabled="busy || !giftEligibility.ok || !selectedGift" @click="sendGift">
-            {{ busy ? '赠送中…' : ('赠送' + (selectedGiftItem ? '「' + selectedGiftItem.name + '」' : '礼物') + (selectedGiftItem ? ' · ' + selectedGiftItem.credits + ' 权益值' : '')) }}
+            {{ busy ? '赠送中…' : ('赠送' + (selectedGiftItem ? '「' + selectedGiftItem.name + '」' : '礼物') + (selectedGiftItem ? ' · ' + selectedGiftItem.credits + ' 礼遇值' : '')) }}
           </button>
         </div>
       </template>
@@ -159,15 +159,15 @@ const selectedFee = computed(() => selectedGiftItem.value ? Math.floor(selectedG
 const selectedNet = computed(() => selectedGiftItem.value ? selectedGiftItem.value.credits - selectedFee.value : 0)
 const canRequestDate = computed(() => !!(data.value && data.value.can_request_date))
 const vipActive = computed(() => !!(data.value && data.value.vip_active))
-const lockedActionLabel = computed(() => guest.value ? '登录后解锁查看' : (!vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '权益值不足 · 去充值' : '消耗 ' + viewCost.value + ' 权益值查看')))
+const lockedActionLabel = computed(() => guest.value ? '登录后解锁查看' : (!vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '礼遇值不足 · 去充值' : '消耗 ' + viewCost.value + ' 礼遇值查看')))
 function genderLabel(g) { return g === 1 ? '男' : (g === 2 ? '女' : '性别未填') }
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
 function isShared(t) { return !!(p.value && p.value.fusion && (p.value.fusion.shared || []).includes(t)) }
 function photoTypeLabel(t) { return { closeup: '近身照', half: '半身照', full: '全身照', scene: '场景照' }[t] || '' }
-function goCredits() { router.push('/me/credits') }
+function goCredits() { router.push('/me?recharge=1') }
 function goMembership() { router.push('/me/membership') }
 function lockedAction() {
-  if (guest.value) return requireLogin('登录后可开通会员并消耗权益值查看清晰照片与资料')
+  if (guest.value) return requireLogin('登录后可开通会员并消耗礼遇值查看清晰照片与资料')
   if (!vipActive.value) return goMembership()
   if (creditBalance.value < viewCost.value) return goCredits()
   return unlock()
@@ -201,7 +201,7 @@ async function unlock() {
   busy.value = true
   try {
     const r = await api.post('/access/unlock', { target_id: route.params.id })
-    toast('已解锁，可查看清晰照片与资料（不含联系方式）· 剩余 ' + r.balance + ' 权益值')
+    toast('已解锁，可查看清晰照片与资料（不含联系方式）· 剩余 ' + r.balance + ' 礼遇值')
     await load()
   } catch (e) {
     toast(e.message)
@@ -225,7 +225,7 @@ async function sendGift() {
   busy.value = true
   try {
     const r = await api.post('/gifts/send', { to_user: route.params.id, gift_code: selectedGift.value, note: giftNote.value })
-    toast('已赠送「' + r.send.gift_name + '」，平台抽佣 ' + r.send.platform_fee_credits + '、对方实得 ' + r.send.net_credits + ' 权益值' + (r.level_up ? ('，解锁「' + r.level_up.name + '」') : ''))
+    toast('已赠送「' + r.send.gift_name + '」，平台抽佣 ' + r.send.platform_fee_credits + '、对方实得 ' + r.send.net_credits + ' 礼遇值' + (r.level_up ? ('，解锁「' + r.level_up.name + '」') : ''))
     giftOpen.value = false; giftNote.value = ''
     await load()
   } catch (e) {

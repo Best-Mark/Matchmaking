@@ -31,7 +31,7 @@ function ledger({ userId = null, kind, refId = '', amount, unit = 'cent', rate: 
 function list({ kind } = {}) {
   const rows = kind ? all('SELECT * FROM platform_fees WHERE kind=? ORDER BY created_at DESC LIMIT 100', [kind])
     : all('SELECT * FROM platform_fees ORDER BY created_at DESC LIMIT 100')
-  return rows.map(r => Object.assign({}, r, { rate: Number(r.rate), fee_label: (r.unit === 'credit' ? (r.amount + ' 权益值') : ('¥' + (r.amount / 100).toFixed(2))) }))
+  return rows.map(r => Object.assign({}, r, { rate: Number(r.rate), fee_label: (r.unit === 'credit' ? (r.amount + ' 礼遇值') : ('¥' + (r.amount / 100).toFixed(2))) }))
 }
 
 module.exports = {

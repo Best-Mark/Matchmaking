@@ -113,7 +113,7 @@ function hasPrivilege(fromUserId, toUserId, privilege) {
   return progressOf(fromUserId, toUserId).privileges.includes(privilege)
 }
 
-// 赠送前置：开关开 + 有效订阅 + 已花权益值解锁查看对方资料（不含联系信息的白名单资料）
+// 赠送前置：开关开 + 有效订阅 + 已花礼遇值解锁查看对方资料（不含联系信息的白名单资料）
 function checkEligibility(fromUser, toUserId) {
   if (!enabled()) return { ok: false, code: 'GIFT_DISABLED', message: '礼物打赏暂未开放' }
   if (!toUserId || toUserId === fromUser.id) return { ok: false, code: 'INVALID_TARGET', message: '赠送对象无效' }
@@ -126,7 +126,7 @@ function checkEligibility(fromUser, toUserId) {
   const unlocked = !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [fromUser.id, toUserId])
   const legacy = !!get('SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=?', [fromUser.id, toUserId])
   if (!unlocked && !legacy) {
-    return { ok: false, code: 'VIEW_LOCKED', message: '请先消耗权益值解锁查看对方资料，再赠送礼物' }
+    return { ok: false, code: 'VIEW_LOCKED', message: '请先消耗礼遇值解锁查看对方资料，再赠送礼物' }
   }
   return { ok: true }
 }
@@ -159,10 +159,10 @@ function send(fromUser, { to_user, gift_code, note } = {}) {
   })
   if (!sendRow) throw Object.assign(new Error('礼物赠送未生效，请重试'), { status: 409 })
   const fromName = (fromUser.nickname || '一位相亲者')
-  riskLog.log(fromUser.id, 'gift_send', '向 ' + to_user + ' 赠送「' + item.name + '」' + item.credits + ' 权益值（抽佣 ' + sendRow.platform_fee_credits + '，实入 ' + sendRow.net_credits + '）')
+  riskLog.log(fromUser.id, 'gift_send', '向 ' + to_user + ' 赠送「' + item.name + '」' + item.credits + ' 礼遇值（抽佣 ' + sendRow.platform_fee_credits + '，实入 ' + sendRow.net_credits + '）')
   notifications.push(to_user, {
     type: 'gift_received', title: '收到礼物',
-    body: fromName + ' 赠送了「' + item.name + '」+' + sendRow.net_credits + ' 权益值',
+    body: fromName + ' 赠送了「' + item.name + '」+' + sendRow.net_credits + ' 礼遇值',
     link: '/profile/' + fromUser.id, ref_id: id
   })
   if (levelUp) {

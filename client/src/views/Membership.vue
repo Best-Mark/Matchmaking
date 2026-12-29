@@ -3,17 +3,17 @@
     <h2 class="title">会员订阅</h2>
     <div class="card">
       <div class="row-between"><strong>当前身份</strong><span class="tag">{{ m.active ? (m.vip_level >= 2 ? 'SVIP 红娘会员' : 'VIP 尊享会员') : '免费会员' }}</span></div>
-      <div class="muted" style="margin-top:6px">有效期至：{{ m.vip_expires_at ? m.vip_expires_at.slice(0, 10) : '—' }} · 积分 {{ m.points || 0 }} · 权益值 {{ m.credit_balance || 0 }}</div>
+      <div class="muted" style="margin-top:6px">有效期至：{{ m.vip_expires_at ? m.vip_expires_at.slice(0, 10) : '—' }} · 积分 {{ m.points || 0 }} · 礼遇值 {{ m.credit_balance || 0 }}</div>
       <div class="row" style="margin-top:10px;flex-wrap:wrap">
-        <router-link to="/me/credits" class="btn btn-ghost btn-sm">权益值充值 ›</router-link>
+        <router-link to="/me?recharge=1" class="btn btn-ghost btn-sm">礼遇值充值 ›</router-link>
         <button class="btn btn-ghost btn-sm" :disabled="busy" @click="redeem">{{ m.redeem_cost || 500 }} 积分兑换 {{ m.redeem_days || 1 }} 天会员</button>
       </div>
     </div>
     <div class="card">
       <h3 class="title" style="font-size:16px">分层权益</h3>
-      <div class="muted">未订阅：查看基础条件、认证勋章与模糊照片，可充值获取权益值</div>
-      <div class="muted">VIP：订阅有效期内可消耗 {{ m.credit_view_cost || 20 }} 权益值查看一位相亲者完整资料（不含联系方式），订阅赠送 {{ m.credit_vip_grant || 100 }} 权益值、谁看过我、隐身访问</div>
-      <div class="muted">SVIP：订阅赠送 {{ m.credit_svip_grant || 300 }} 权益值 + VIP 全部权益 + 专属红娘 1v1 推荐、线下活动优先权</div>
+      <div class="muted">未订阅：查看基础条件、认证勋章与模糊照片，可充值获取礼遇值</div>
+      <div class="muted">VIP：订阅有效期内可消耗 {{ m.credit_view_cost || 20 }} 礼遇值查看一位相亲者完整资料（不含联系方式），订阅赠送 {{ m.credit_vip_grant || 100 }} 礼遇值、谁看过我、隐身访问</div>
+      <div class="muted">SVIP：订阅赠送 {{ m.credit_svip_grant || 300 }} 礼遇值 + VIP 全部权益 + 专属红娘 1v1 推荐、线下活动优先权</div>
       <div class="muted" style="margin-top:6px">原则：花钱买效率与特权，不买匹配排序。</div>
     </div>
     <div class="grid2">
