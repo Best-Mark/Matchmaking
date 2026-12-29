@@ -1,5 +1,6 @@
 'use strict'
 // 运营参数与第三方服务配置唯一真相源：GROUPS 驱动后台自动渲染 + cfg() 驱动业务读取
+const crypto = require('crypto')
 const { get, all, run, cfg } = require('../db')
 const { now } = require('../utils/helpers')
 
@@ -7,7 +8,7 @@ const GROUPS = [
   {
     key: 'membership', label: '会员与定价',
     fields: [
-      { key: 'plans', label: '会员套餐', type: 'json', hint: '代码唯一，价格按元填写、保存自动换算为分；等级 1=VIP、2=SVIP' },
+      { key: 'plans', label: '会员套餐', type: 'json', hint: '价格按元填写、保存自动换算为分；等级 1=VIP、2=SVIP' },
       { key: 'point_redeem_cost', label: '积分兑换会员所需积分', type: 'number' },
       { key: 'point_redeem_days', label: '积分兑换会员时长（天）', type: 'number' },
       { key: 'svip_weekly_recommend', label: 'SVIP 每周红娘推荐人数', type: 'number' }
@@ -46,7 +47,7 @@ const GROUPS = [
       { key: 'credit_view_cost', label: '查看一位相亲者资料消耗礼遇值', type: 'number' },
       { key: 'credit_vip_grant', label: '订阅 VIP 赠送礼遇值', type: 'number' },
       { key: 'credit_svip_grant', label: '订阅 SVIP 赠送礼遇值', type: 'number' },
-      { key: 'credit_recharge_packs', label: '礼遇值充值档位', type: 'json', hint: '代码唯一，价格按元填写、保存自动换算为分' },
+      { key: 'credit_recharge_packs', label: '礼遇值充值档位', type: 'json', hint: '价格按元填写、保存自动换算为分' },
       { key: 'direct_date_timeout_hours', label: '直接约见申请超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超过时限对方未回应自动关闭约见申请' },
       { key: 'direct_date_complete_timeout_hours', label: '锁约后默认完成确认时限（小时，0=不自动视为完成）', type: 'number', hint: '自约定见面时间起算；未填见面时间则自同意起算，超时视为约见完成' },
       { key: 'direct_date_dispute_window_days', label: '完成后可申请平台介入天数（0=仅锁约期内可申诉）', type: 'number', hint: '约见约定争议由平台仲裁，不涉及已即时结算的礼物打赏' }
@@ -58,7 +59,7 @@ const GROUPS = [
     fields: [
       { key: 'gift_enabled', label: '启用礼物打赏（关闭后停止赠送但保留历史记录与已解锁权益）', type: 'switch' },
       { key: 'gift_tip_commission_rate', label: '礼物赠送平台抽佣比例（0~0.5，默认 0.1，0=关闭）', type: 'number', hint: '赠送即按此比例抽佣，向下取整；净额入账对方，影响此后新赠送' },
-      { key: 'gift_catalog', label: '礼物目录', type: 'json', hint: '按礼遇值价格升序展示，代码唯一；可单独上架或停用' },
+      { key: 'gift_catalog', label: '礼物目录', type: 'json', hint: '按礼遇值价格升序展示；可单独上架或停用' },
       { key: 'gift_unlock_levels', label: '累计赠送递进权益档位', type: 'json', hint: '按累计赠送门槛逐级开放深度档案、直接约见资格与红娘优先协调' }
     ]
   },
@@ -398,6 +399,28 @@ function prettyJson(s) {
   try { return JSON.stringify(JSON.parse(s), null, 2) } catch (e) { return s }
 }
 
+// 套餐/充值档位/礼物目录的 code 是订单与流水关联的内部主键，由服务端自动生成并保留存量值，后台不暴露手填
+const CODE_PREFIX = { plans: 'plan', credit_recharge_packs: 'pack', gift_catalog: 'gift' }
+function normalizeCodes(key, rawJson) {
+  const prefix = CODE_PREFIX[key]
+  if (!prefix) return rawJson
+  let arr
+  try { arr = JSON.parse(rawJson) } catch (e) { return rawJson }
+  if (!Array.isArray(arr)) return rawJson
+  const used = new Set()
+  const out = arr.map(it => {
+    const row = Object.assign({}, it)
+    let code = String(row.code || '').trim()
+    if (!code || used.has(code)) {
+      do { code = prefix + '_' + crypto.randomBytes(4).toString('hex') } while (used.has(code))
+    }
+    used.add(code)
+    row.code = code
+    return row
+  })
+  return JSON.stringify(out)
+}
+
 function set(key, rawValue, { allowNew = false, clear = false } = {}) {
   const f = FIELD_MAP[key]
   if (!f) {
@@ -412,7 +435,7 @@ function set(key, rawValue, { allowNew = false, clear = false } = {}) {
       v = (v === true || v === '1' || v === 1 || v === 'true') ? '1' : '0'
     } else if (f.type === 'json') {
       try { JSON.parse(v) } catch (e) { throw Object.assign(new Error(f.label + '须为合法 JSON'), { status: 400 }) }
-      v = JSON.stringify(JSON.parse(v))
+      v = normalizeCodes(key, JSON.stringify(JSON.parse(v)))
     } else if (f.type === 'url') {
       v = String(v || '').trim().slice(0, 500)
       if (v && !/^https?:\/\//.test(v)) throw Object.assign(new Error('服务地址须以 http:// 或 https:// 开头'), { status: 400 })

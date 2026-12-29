@@ -397,6 +397,21 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const s = await call('GET', '/admin/stats', undefined, tad)
       assert.strictEqual(s.data.users, 7)
       assert(s.data.arrangements >= 2)
+      // 套餐代码为内部主键：运营表单不填 code，服务端自动生成且存量订单关联 code 不变
+      const plansField = c2.data.groups.flatMap(g => g.fields).find(f => f.key === 'plans')
+      const originalPlans = plansField.value
+      const plansArr = JSON.parse(originalPlans)
+      const added = await call('PUT', '/admin/config/plans', {
+        value: JSON.stringify(plansArr.concat([{ name: '自动编码年卡', days: 365, amount_cents: 69900, level: 1 }]))
+      }, tad)
+      assert.strictEqual(added.status, 200)
+      const after = JSON.parse((await call('GET', '/admin/config', undefined, tad)).data.groups.flatMap(g => g.fields).find(f => f.key === 'plans').value)
+      assert.strictEqual(after.length, plansArr.length + 1)
+      assert.strictEqual(after.find(p => p.name === 'VIP 月卡').code, 'month', '存量套餐代码不得变化')
+      const auto = after.find(p => p.name === '自动编码年卡')
+      assert(/^plan_[0-9a-f]{8}$/.test(auto.code), '新增套餐应自动生成唯一代码')
+      assert.strictEqual(new Set(after.map(p => p.code)).size, after.length)
+      assert.strictEqual((await call('PUT', '/admin/config/plans', { value: originalPlans }, tad)).status, 200)
     })
     await test('第三方服务桩不阻塞 + 支付回调幂等', async () => {
       const sms = await call('POST', '/auth/sms-code', { phone: '13800001111' })

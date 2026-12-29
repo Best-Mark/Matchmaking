@@ -1,11 +1,11 @@
 <template>
   <div class="cje">
-    <!-- 结构化数组：每条记录一张行卡，代码自动生成，杜绝手写 JSON -->
+    <!-- 结构化数组：每条记录一张行卡，内部代码由服务端自动生成，运营只填业务字段 -->
     <template v-if="schema.kind === 'rows'">
       <div v-if="!rows.length" class="muted" style="margin-bottom:8px">{{ schema.empty || '暂无数据，点击下方添加' }}</div>
       <div v-for="(row, i) in rows" :key="i" class="cje-row">
         <div class="row-between" style="margin-bottom:6px">
-          <strong>{{ schema.rowLabel || '第' + (i + 1) + '项' }} {{ row.name || row.code || '' }}</strong>
+          <strong>{{ schema.rowLabel || '第' + (i + 1) + '项' }}{{ row.name ? ' ' + row.name : '' }}</strong>
           <button type="button" class="btn btn-ghost btn-sm" @click="removeRow(i)">删除</button>
         </div>
         <div class="cje-grid">
@@ -90,30 +90,27 @@ const UNLOCK_OPTIONS = [
   { value: 'priority', label: '红娘优先协调' }
 ]
 const SCHEMAS = {
-  plans: { kind: 'rows', addLabel: '套餐', columns: [
-    { key: 'code', label: '套餐代码', type: 'text', required: true },
+  plans: { kind: 'rows', addLabel: '套餐', hiddenKeys: ['code'], columns: [
     { key: 'name', label: '套餐名称', type: 'text', required: true },
     { key: 'days', label: '有效天数', type: 'number', min: 1 },
     { key: 'amount_cents', label: '价格（元）', type: 'yuan', min: 0 },
     { key: 'level', label: '等级（0体验 / 1VIP / 2SVIP）', type: 'number', min: 0 }
-  ], unique: ['code'], defaults: () => ({ code: '', name: '', days: 30, amount_cents: 99, level: 1 }),
-    hint: '代码唯一；价格以元填写，保存自动换算为分。' },
-  credit_recharge_packs: { kind: 'rows', addLabel: '充值档位', columns: [
-    { key: 'code', label: '档位代码', type: 'text', required: true },
+  ], defaults: () => ({ name: '', days: 30, amount_cents: 99, level: 1 }),
+    hint: '价格以元填写，保存自动换算为分。' },
+  credit_recharge_packs: { kind: 'rows', addLabel: '充值档位', hiddenKeys: ['code'], columns: [
     { key: 'name', label: '档位名称', type: 'text', required: true },
     { key: 'credits', label: '礼遇值', type: 'number', min: 1 },
     { key: 'amount_cents', label: '价格（元）', type: 'yuan', min: 0.01 }
-  ], unique: ['code'], defaults: () => ({ code: '', name: '', credits: 100, amount_cents: 9.9 }),
-    hint: '代码唯一；价格以元填写，保存自动换算为分。' },
-  gift_catalog: { kind: 'rows', addLabel: '礼物', columns: [
-    { key: 'code', label: '礼物代码', type: 'text', required: true },
+  ], defaults: () => ({ name: '', credits: 100, amount_cents: 9.9 }),
+    hint: '价格以元填写，保存自动换算为分。' },
+  gift_catalog: { kind: 'rows', addLabel: '礼物', hiddenKeys: ['code'], columns: [
     { key: 'name', label: '礼物名称', type: 'text', required: true },
     { key: 'icon', label: '图标（emoji）', type: 'text' },
     { key: 'credits', label: '礼遇值价格', type: 'number', min: 1 },
     { key: 'desc', label: '说明', type: 'text' },
     { key: 'enabled', label: '上架状态', type: 'bool' }
-  ], unique: ['code'], defaults: () => ({ code: '', name: '', icon: '🎁', credits: 10, desc: '', enabled: true }),
-    hint: '代码唯一；按礼遇值价格升序展示。' },
+  ], defaults: () => ({ name: '', icon: '🎁', credits: 10, desc: '', enabled: true }),
+    hint: '按礼遇值价格升序展示。' },
   gift_unlock_levels: { kind: 'rows', addLabel: '权益档位', columns: [
     { key: 'level', label: '档位序号', type: 'number', min: 1 },
     { key: 'name', label: '档位名称', type: 'text', required: true },
@@ -179,6 +176,7 @@ const serialized = computed(() => {
         else v = String(v == null ? '' : v).trim()
         out[col.key] = v
       }
+      for (const k of schema.value.hiddenKeys || []) if (r[k]) out[k] = r[k]
       return out
     }), null, 2)
   }
@@ -235,10 +233,6 @@ function save() {
       if (col.type === 'number' && rows.value.some(r => !Number.isFinite(Number(r[col.key])) || Number(r[col.key]) < (col.min || 0))) {
         emit('invalid', '「' + col.label + '」须为不小于 ' + (col.min || 0) + ' 的数字'); return
       }
-    }
-    for (const uk of schema.value.unique || []) {
-      const vals = rows.value.map(r => String(r[uk] || '').trim()).filter(Boolean)
-      if (new Set(vals).size !== vals.length) { emit('invalid', '代码不能重复'); return }
     }
   }
   emit('save', { key: props.field.key, value: serialized.value })
