@@ -139,6 +139,18 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(block.status, 400)
       const ok = await call('POST', '/feed', { content: '周末爬山，记录生活' }, ta)
       assert.strictEqual(ok.status, 201)
+      // 动态图片审核：非法外链拒绝、上传图规格校验通过、后台动态复核可下架/恢复
+      const badImg = await call('POST', '/feed', { content: '图片动态', images: ['https://x/not-allowed.jpg'] }, ta)
+      assert.strictEqual(badImg.status, 400)
+      assert.strictEqual((badImg.data.error || '').includes('无效'), true)
+      const goodImg = await uploadMaterial(ta)
+      const withImg = await call('POST', '/feed', { content: '上传图片动态', images: [goodImg] }, ta)
+      assert.strictEqual(withImg.status, 201, JSON.stringify(withImg.data))
+      assert.strictEqual(withImg.data.review_status, 'published')
+      const adminMoments = await call('GET', '/admin/moments', undefined, tad)
+      assert(adminMoments.data.items.some(m => m.id === withImg.data.id))
+      assert.strictEqual((await call('POST', '/admin/moments/' + withImg.data.id + '/moderate', { status: 'hidden' }, tad)).data.status, 'hidden')
+      assert.strictEqual((await call('POST', '/admin/moments/' + withImg.data.id + '/moderate', { status: 'published' }, tad)).data.status, 'published')
     })
     await test('查看资料闸门：未订阅仅基础摘要+模糊照片、无权解锁、中意被拦', async () => {
       const v = await call('GET', '/profile/' + ub, undefined, ta)
@@ -462,8 +474,42 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const settings = require('../src/services/settings')
       const crypto = require('crypto')
       const cfgSecret = require('../src/config')
+      const http = require('http')
+      let capturedNotify = ''
+      const payGateway = http.createServer((req, res) => {
+        let raw = ''
+        req.on('data', c => { raw += c })
+        req.on('end', () => {
+          try { capturedNotify = JSON.parse(raw).notify_url || '' } catch (e) {}
+          res.writeHead(200, { 'Content-Type': 'application/json' })
+          res.end(JSON.stringify({ pay_url: 'https://pay.example.test/checkout' }))
+        })
+      })
+      await new Promise(r => payGateway.listen(0, '127.0.0.1', r))
       settings.set('provider_pay_enabled', '1')
-      settings.set('provider_pay_url', 'https://pay.example.test')
+      settings.set('provider_pay_url', 'http://127.0.0.1:' + payGateway.address().port)
+      // 真实网关：连点复用同一 pending 单，pay 明确要求支付而非误报成功
+      const fresh = await call('POST', '/auth/register', { phone: '13800007777', password: 'pass123456', nickname: '支付测试', agent_code: 'MM-AGENT-001' })
+      assert.strictEqual(fresh.status, 200)
+      const o1 = await call('POST', '/membership/orders', { plan_code: 'month' }, fresh.data.token)
+      const o2 = await call('POST', '/membership/orders', { plan_code: 'month' }, fresh.data.token)
+      assert.strictEqual(o1.data.id, o2.data.id, '重复下单应复用 pending 订单')
+      const payRes = await call('POST', '/membership/orders/' + o1.data.id + '/pay', {}, fresh.data.token)
+      assert.strictEqual(payRes.data.payment_required, true)
+      assert.strictEqual(payRes.data.status, 'pending')
+      assert(capturedNotify.endsWith('/api/membership/notify'), '回调地址必须透出 notify 路径')
+      const dynUrl = require('../src/utils/origin').requestUrl({ headers: { host: 'card.example.com' } }, '/api/membership/notify')
+      assert(dynUrl.includes('card.example.com/api/membership/notify') && !dynUrl.includes('localhost'), '公网域名须动态推导: ' + dynUrl)
+      process.env.TRUST_PROXY = '1'
+      try {
+        const proxyUrl = require('../src/utils/origin').requestUrl({ headers: { host: 'card.example.com', 'x-forwarded-proto': 'https' } }, '/api/membership/notify')
+        assert.strictEqual(proxyUrl, 'https://card.example.com/api/membership/notify')
+      } finally { delete process.env.TRUST_PROXY }
+      const tsPay = Date.now()
+      const signPay = crypto.createHmac('sha256', String(settings.cfg('provider_pay_notify_secret', '') || cfgSecret.TOKEN_SECRET))
+        .update([o1.data.id, 'GW2', tsPay].join('|')).digest('hex')
+      const paidNotify = await call('POST', '/membership/notify', { order_id: o1.data.id, trade_no: 'GW2' }, undefined, { 'x-pay-timestamp': String(tsPay), 'x-pay-sign': signPay })
+      assert.strictEqual(paidNotify.data.status, 'paid')
       const ts = Date.now()
       const secret = String(settings.cfg('provider_pay_notify_secret', '') || cfgSecret.TOKEN_SECRET)
       const sign = crypto.createHmac('sha256', secret).update([rechargeOrder.id, 'GW1', ts].join('|')).digest('hex')
@@ -473,6 +519,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(notify.status, 200); assert.strictEqual(notify.data.status, 'paid')
       settings.set('provider_pay_enabled', '0')
       settings.set('provider_pay_url', '')
+      await new Promise(r => payGateway.close(r))
     })
     await test('全局通知中心：事件触达 + 未读角标 + 已读标记', async () => {
       const na = await call('GET', '/notifications', undefined, ta)

@@ -122,7 +122,7 @@
 | POST | /orders/credits | 创建充值礼遇值订单（`pack_code`，`order_type='credit_recharge'`） |
 | POST | /orders/view-unlock | 历史单次现金解锁订单（兼容保留，当前查看走礼遇值扣费） |
 | POST | /orders/matchmaker | 红娘入驻订单 |
-| POST | /orders/:id/pay | 支付确认（幂等激活并结算分佣） |
+| POST | /orders/:id/pay | 支付确认（幂等激活并结算分佣；真实支付网关返回 `status='pending', payment_required=true`，不误报成功） |
 | POST | /redeem-points | 积分兑换时长 |
 | POST | /notify | 第三方支付网关异步回调入口：仅启用真实支付网关时开放，须带 `X-Pay-Timestamp`（±5 分钟）与 `X-Pay-Sign`（HMAC-SHA256(`order_id|trade_no|timestamp`, `provider_pay_notify_secret` 或站点密钥)），验签后幂等激活 |
 
@@ -141,12 +141,12 @@
 |---|---|---|
 | GET | / | 圈层广场 |
 | GET | /mine | 我的动态 |
-| POST | / | 发布动态（本地审核拦截联系方式外泄与敏感词） |
+| POST | / | 发布动态（文本敏感词/联系方式 + 图片规格与图中文字 OCR 审核；待人工复核返回 `status='pending'`） |
 | POST | /:id/like | 点赞 |
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
 
 ## 后台自动更新 `/api/admin/update`（`is_admin`）
 | 方法 | 路径 | 说明 |

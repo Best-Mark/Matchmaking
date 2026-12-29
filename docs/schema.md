@@ -88,7 +88,7 @@
 
 | 表 | 说明 |
 |---|---|
-| `moments` / `moment_likes` | 圈层广场动态与点赞，本地审核拦截联系方式外泄与敏感词 |
+| `moments` / `moment_likes` | 圈层广场动态与点赞，本地审核拦截文本联系方式外泄与敏感词，并校验图片规格与图中文字 OCR（`services/image-audit.js`，第三方内容风控可插拔）；待人工复核内容以 `status='pending'` 落库并由后台复核 |
 | `crm_profiles` | 红娘内部标签、生命周期 stage(registered→active→paid→matched→met→deal/lost)、归属红娘 `matchmaker_id`、备注 |
 | `activities` / `activity_signups` | 线下相亲局与报名 |
 | `point_logs` / `visit_logs` / `blocks` | 积分流水、谁看过我、双向屏蔽 |

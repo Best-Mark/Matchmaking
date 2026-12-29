@@ -122,13 +122,23 @@ function auditVerification(profile, v) {
   return { decision: 'manual', reasons: ['待人工复核'] }
 }
 
-// 动态内容本地审核：敏感词/联系信息外泄自动拦截，其余放行
-function auditMoment(userId, momentId, text, images) {
+// 动态内容本地审核：文本敏感词/联系方式外泄 + 图片规格与图中文字 OCR 检测，其余放行或转人工
+async function auditMoment(userId, momentId, text, images) {
   const reasons = checkText(String(text || ''))
     .concat((images || []).length > settings.num('moment_max_images', 9) ? ['图片数量超限'] : [])
   if (reasons.length) {
     logAudit(userId, 'moment', momentId, 'rejected', reasons)
     return { decision: 'hidden', reasons }
+  }
+  const imageAudit = require('./image-audit')
+  const imgRes = await imageAudit.auditImages(images || [])
+  if (imgRes.decision === 'hidden') {
+    logAudit(userId, 'moment', momentId, 'rejected', imgRes.reasons)
+    return { decision: 'hidden', reasons: imgRes.reasons }
+  }
+  if (imgRes.decision === 'manual') {
+    logAudit(userId, 'moment', momentId, 'manual', imgRes.reasons)
+    return { decision: 'manual', reasons: ['图片待人工复核'] }
   }
   logAudit(userId, 'moment', momentId, 'approved', [])
   return { decision: 'published', reasons: [] }

@@ -53,6 +53,9 @@ router.post('/oss/sync/stop', (req, res) => res.json(oss.stopSync()))
 router.get('/cdks', (req, res) => res.json({ items: commissions.listCdks() }))
 router.post('/cdks', asyncHandler((req, res) => res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
 router.get('/audit-logs', (req, res) => res.json({ items: localAudit.allAuditLogs(100) }))
+router.get('/moments', (req, res) => res.json({ items: require('../services/feed').adminList() }))
+router.post('/moments/:id/moderate', asyncHandler((req, res) =>
+  res.json(require('../services/feed').moderateMoment(req.params.id, req.body.status))))
 router.get('/withdrawals', (req, res) => res.json(withdrawals.allList()))
 router.post('/withdrawals/:id/review', asyncHandler((req, res) =>
   res.json(withdrawals.review(req.params.id, req.body || {}, req.user.id))))

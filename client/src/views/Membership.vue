@@ -28,7 +28,11 @@
       <h3 class="title" style="font-size:16px">我的订单</h3>
       <div v-if="!orders.length" class="muted">暂无订单</div>
       <div v-for="o in orders" :key="o.id" class="row-between" style="padding:8px 0;border-bottom:1px solid var(--t-line)">
-        <span>{{ o.plan_name }}</span><span class="muted">{{ o.status === 'paid' ? '已支付' : '待支付' }} · ¥{{ (o.amount_cents / 100).toFixed(2) }}</span>
+        <span>{{ o.plan_name }}</span>
+        <span class="row" style="gap:6px">
+          <button v-if="o.status === 'pending'" class="btn btn-sm btn-ghost" :disabled="busy" @click="continuePay(o)">继续支付</button>
+          <span class="muted">{{ o.status === 'paid' ? '已支付' : '待支付' }} · ¥{{ (o.amount_cents / 100).toFixed(2) }}</span>
+        </span>
       </div>
     </div>
   </div>
@@ -42,13 +46,34 @@ async function load() {
   try { m.value = await api.get('/membership/mine'); orders.value = (await api.get('/membership/orders')).items || [] }
   catch (e) { toast(e.message) }
 }
+function handlePayResult(pay, label) {
+  if (pay && pay.status === 'paid') { toast('开通成功：' + label); return true }
+  const url = (pay && pay.payment && (pay.payment.pay_url || pay.payment.url)) || ''
+  if (url) {
+    toast('请完成支付后返回查看开通结果')
+    location.href = url
+  } else {
+    toast('支付订单已创建，请在「我的订单」中继续完成支付')
+  }
+  return false
+}
+async function continuePay(o) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const pay = await api.post('/membership/orders/' + o.id + '/pay', {})
+    if (handlePayResult(pay, o.plan_name)) await load()
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
 async function buy(p) {
   if (busy.value) return
   busy.value = true
   try {
     const o = await api.post('/membership/orders', { plan_code: p.code })
-    await api.post('/membership/orders/' + o.id + '/pay', { pay_channel: 'mock' })
-    toast('开通成功：' + p.name); load()
+    const pay = await api.post('/membership/orders/' + o.id + '/pay', {})
+    if (handlePayResult(pay, p.name)) await load()
+    else orders.value = (await api.get('/membership/orders')).items || []
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }

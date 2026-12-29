@@ -14,19 +14,20 @@ function listMoments(userId, page = 1, size = 20) {
   }))
 }
 
-// 本地内容审核优先，外部自动风控作为可插拔增强
-function createMoment(userId, { content, images, visibility = 'public' }) {
+// 本地内容审核（含图片规格与图中文字 OCR）优先，外部自动风控作为可插拔增强
+async function createMoment(userId, { content, images, visibility = 'public' }) {
   const text = String(content || '').trim().slice(0, 1000)
   const imgs = safeArray(images, settings.num('moment_max_images', 9), 500)
   if (!text && !imgs.length) throw Object.assign(new Error('动态内容不能为空'), { status: 400 })
   const id = uid('mo_')
-  const local = localAudit.auditMoment(userId, id, text, imgs)
+  const local = await localAudit.auditMoment(userId, id, text, imgs)
   if (local.decision === 'hidden') {
-    throw Object.assign(new Error(local.reasons[0] || '内容未通过本地审核'), { status: 400 })
+    throw Object.assign(new Error(local.reasons[0] || '内容未通过审核'), { status: 400 })
   }
+  const status = local.decision === 'manual' ? 'pending' : 'published'
   run('INSERT INTO moments(id,user_id,content,images,visibility,status,created_at) VALUES(?,?,?,?,?,?,?)',
-    [id, userId, text, JSON.stringify(imgs), visibility === 'private' ? 'private' : 'public', 'published', now()])
-  return get('SELECT * FROM moments WHERE id=?', [id])
+    [id, userId, text, JSON.stringify(imgs), visibility === 'private' ? 'private' : 'public', status, now()])
+  return Object.assign(get('SELECT * FROM moments WHERE id=?', [id]), { review_status: local.decision })
 }
 
 function toggleLike(userId, momentId) {
@@ -54,4 +55,12 @@ function myMoments(userId) {
     .map(m => Object.assign({}, m, { images: jsonParse(m.images, []) }))
 }
 
-module.exports = { listMoments, createMoment, toggleLike, moderateMoment, myMoments }
+// 后台动态审核列表：含待复核/已隐藏，便于人工放行或下架
+function adminList() {
+  return all('SELECT * FROM moments ORDER BY created_at DESC LIMIT 100').map(m => Object.assign({}, m, {
+    images: jsonParse(m.images, []),
+    author_nickname: (get('SELECT nickname FROM users WHERE id=?', [m.user_id]) || {}).nickname || m.user_id
+  }))
+}
+
+module.exports = { listMoments, createMoment, toggleLike, moderateMoment, myMoments, adminList }

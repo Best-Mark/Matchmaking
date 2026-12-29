@@ -19,7 +19,7 @@ const STORY_LIMIT = 300
 
 const BADGE_LABELS = {
   realname: '实名认证', education: '学历认证', occupation: '职业认证',
-  house: '有房认证', car: '有车认证', asset: '资产认证', svip: '红娘会员'
+  house: '有房认证', car: '有车认证', asset: '资产认证', svip: 'SVIP 尊享会员'
 }
 
 const EDITABLE = ['gender', 'birth_year', 'height', 'weight', 'city', 'district', 'lat', 'lng',

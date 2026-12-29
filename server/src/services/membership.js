@@ -28,23 +28,50 @@ function myMembership(userId) {
   }
 }
 
+// 同用户同档位 30 分钟内的待支付订单直接复用，避免网络重试/连点生成重复 pending 单
+function reusablePending(userId, orderType, planCode) {
+  const since = new Date(Date.now() - 30 * 60 * 1000).toISOString()
+  return get("SELECT * FROM orders WHERE user_id=? AND order_type=? AND plan_code=? AND status='pending' AND created_at>=? ORDER BY created_at DESC LIMIT 1",
+    [userId, orderType, planCode, since])
+}
+
 // 充值获得礼遇值：下单金额与礼遇值数量均来自后台配置档位
 function createCreditOrder(userId, { pack_code } = {}) {
   const pack = credits.packs().find(p => p.code === pack_code)
   if (!pack) throw Object.assign(new Error('充值档位不存在'), { status: 400 })
-  const id = uid('o_')
-  run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,credit_amount,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, pack.code, pack.name, 0, Number(pack.amount_cents), 'pending', 'mock', 'credit_recharge', Number(pack.credits), now()])
-  return { id, order_type: 'credit_recharge', pack_code: pack.code, credits: Number(pack.credits), amount_cents: Number(pack.amount_cents), status: 'pending' }
+  let out = null
+  tx(() => {
+    const old = reusablePending(userId, 'credit_recharge', pack.code)
+    if (old) {
+      out = { id: old.id, order_type: 'credit_recharge', pack_code: pack.code,
+        credits: Number(old.credit_amount), amount_cents: Number(old.amount_cents), status: 'pending', reused: true }
+      return
+    }
+    const id = uid('o_')
+    run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,credit_amount,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, pack.code, pack.name, 0, Number(pack.amount_cents), 'pending', 'mock', 'credit_recharge', Number(pack.credits), now()])
+    out = { id, order_type: 'credit_recharge', pack_code: pack.code, credits: Number(pack.credits), amount_cents: Number(pack.amount_cents), status: 'pending', reused: false }
+  })
+  return out
 }
 
 function createOrder(userId, { plan_code, pay_channel = 'mock' }) {
   const plan = plans().find(p => p.code === plan_code)
   if (!plan) throw Object.assign(new Error('套餐不存在'), { status: 400 })
-  const id = uid('o_')
-  run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,created_at)
-       VALUES(?,?,?,?,?,?,?,?,?,?)`, [id, userId, plan.code, plan.name, plan.days, plan.amount_cents, 'pending', pay_channel, 'membership', now()])
-  return { id, order_type: 'membership', plan_code: plan.code, amount_cents: plan.amount_cents, status: 'pending', pay_channel }
+  let out = null
+  tx(() => {
+    const old = reusablePending(userId, 'membership', plan.code)
+    if (old) {
+      out = { id: old.id, order_type: 'membership', plan_code: plan.code,
+        amount_cents: Number(old.amount_cents), status: 'pending', pay_channel: old.pay_channel, reused: true }
+      return
+    }
+    const id = uid('o_')
+    run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,created_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?)`, [id, userId, plan.code, plan.name, plan.days, plan.amount_cents, 'pending', pay_channel, 'membership', now()])
+    out = { id, order_type: 'membership', plan_code: plan.code, amount_cents: plan.amount_cents, status: 'pending', pay_channel, reused: false }
+  })
+  return out
 }
 
 // 单次付费解锁查看某位相亲者的资料（不含任何联系信息）
@@ -129,7 +156,8 @@ async function payOrder(userId, orderId, { pay_channel = 'mock' } = {}, req = nu
       body: { order_id: o.id, amount_cents: o.amount_cents, channel: pay_channel, notify_url: require('../utils/origin').requestUrl(req || { headers: {} }, '/api/membership/notify') }
     })
     if (r.error) throw Object.assign(new Error('支付服务暂时不可用：' + r.error), { status: 502 })
-    return Object.assign(o, { payment: r.data })
+    // 真实网关下单后订单仍为待支付：必须显式标记，前端绝不误提示成功
+    return Object.assign({}, o, { status: 'pending', payment_required: true, payment: r.data || null })
   }
   return activateOrder(o.id, 'MOCK' + Date.now())
 }

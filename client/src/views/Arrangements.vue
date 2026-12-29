@@ -2,9 +2,13 @@
   <div class="page">
     <h2 class="title">中意与面约见</h2>
     <div class="tabs">
-      <button v-for="t in tabs" :key="t.k" class="tab" :class="{ active: tab === t.k }" @click="tab = t.k; load()">{{ t.label }}</button>
+      <button v-for="t in tabs" :key="t.k" class="tab" :class="{ active: tab === t.k }" :disabled="busy" @click="tab = t.k; load()">{{ t.label }}</button>
     </div>
-    <div v-if="tab === 'interests'" class="card">
+    <div v-if="loadError" class="card">
+      <div class="muted" style="color:var(--t-accent)">{{ loadError }}</div>
+      <button class="btn btn-sm btn-ghost" style="margin-top:8px" @click="load">重新加载</button>
+    </div>
+    <div v-else-if="tab === 'interests'" class="card">
       <div v-if="!interests.length" class="empty">暂无中意记录，解锁对方资料后可表达中意</div>
       <div v-for="i in interests" :key="i.id" class="row-between" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
         <div><strong>{{ i.peer?.nickname || '用户' }}</strong><div class="muted">{{ statusLabel(i.status) }} · 红娘：{{ i.matchmaker_a_name || '—' }} / {{ i.matchmaker_b_name || '—' }}</div></div>
@@ -90,11 +94,15 @@
         <button class="btn btn-sm" style="width:100%" :disabled="busy" @click="submitDispute">{{ busy ? '提交中…' : '提交平台介入' }}</button>
       </div>
     </template>
+    <FormSheet :open="scheduleOpen" title="调整约见时间地点" submit-text="保存安排"
+      :fields="scheduleFields" :initial="scheduleInitial" :busy="busy"
+      @close="scheduleOpen = false" @submit="submitSchedule" />
   </div>
 </template>
 <script setup>
 import { ref, onMounted, inject } from 'vue'
 import { api } from '../api'
+import FormSheet from '../components/FormSheet.vue'
 const toast = inject('toast')
 const tabs = [
   { k: 'interests', label: '我的中意' }, { k: 'arrangements', label: '面约见' },
@@ -102,10 +110,17 @@ const tabs = [
 ]
 const tab = ref('interests'), interests = ref([]), arrs = ref([]), unlocks = ref([])
 const incoming = ref([]), outgoing = ref([]), giftItems = ref([]), received = ref({ count: 0, gross_credits: 0, net_credits: 0, platform_fee_credits: 0 })
-const busy = ref(false), disputeOpen = ref(false), disputeTarget = ref(null), disputeReason = ref('')
+const busy = ref(false), loadError = ref(''), disputeOpen = ref(false), disputeTarget = ref(null), disputeReason = ref('')
+const scheduleOpen = ref(false), scheduleTarget = ref(null)
+const scheduleFields = [
+  { key: 'meeting_at', label: '约见时间', required: true, placeholder: '如 2026-12-30 14:00', maxlength: 60 },
+  { key: 'meeting_place', label: '约见地点', required: true, placeholder: '填写双方约定的见面地点', maxlength: 120 }
+]
+const scheduleInitial = ref({})
 function statusLabel(s) { return { pending: '待红娘安排', arranging: '红娘组织约见中', met: '已面约', declined: '已结束' }[s] || s }
 function aStatus(s) { return { pending: '待红娘确认', confirmed: '红娘已确认', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 async function load() {
+  loadError.value = ''
   try {
     interests.value = (await api.get('/access/interests')).items || []
     arrs.value = (await api.get('/access/arrangements')).items || []
@@ -116,7 +131,7 @@ async function load() {
     const g = await api.get('/gifts/history')
     giftItems.value = g.items || []
     received.value = await api.get('/gifts/received')
-  } catch (e) { toast(e.message) }
+  } catch (e) { loadError.value = '加载失败：' + e.message }
 }
 async function respond(d, decision) {
   if (busy.value) return
@@ -154,15 +169,21 @@ async function submitDispute() {
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
-async function schedule(d) {
+function schedule(d) {
   if (busy.value) return
-  const at = prompt('约见时间', d.meeting_at || '本周末 14:00')
-  if (at == null) return
-  const place = prompt('约见地点', d.meeting_place || '')
-  if (place == null) return
+  scheduleTarget.value = d
+  scheduleInitial.value = { meeting_at: d.meeting_at || '', meeting_place: d.meeting_place || '' }
+  scheduleOpen.value = true
+}
+async function submitSchedule(values) {
+  if (busy.value || !scheduleTarget.value) return
   busy.value = true
-  try { await api.post('/access/direct-dates/' + d.id + '/schedule', { meeting_at: at, meeting_place: place }); toast('已排定'); await load() }
-  catch (e) { toast(e.message) }
+  try {
+    await api.post('/access/direct-dates/' + scheduleTarget.value.id + '/schedule', values)
+    toast('约见安排已更新')
+    scheduleOpen.value = false
+    await load()
+  } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
 onMounted(load)

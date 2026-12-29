@@ -52,8 +52,11 @@
       <h3 class="title" style="font-size:16px">收益明细</h3>
       <div v-if="!d.items || !d.items.length" class="muted">暂无收益记录</div>
       <div v-for="c in d.items || []" :key="c.id" class="row-between" style="padding:8px 0;border-bottom:1px solid var(--t-line)">
-        <span>{{ c.from_user }} · {{ levelText(c) }}（{{ kindText(c) }}）</span>
-        <strong>+¥{{ (c.amount_cents / 100).toFixed(2) }}</strong>
+        <div>
+          <span>{{ c.from_user }} · {{ levelText(c) }}（{{ kindText(c) }}）</span>
+          <div class="muted" v-if="c.platform_fee_cents > 0">税前 ¥{{ (c.amount_cents / 100).toFixed(2) }} · 抽佣 ¥{{ (c.platform_fee_cents / 100).toFixed(2) }}</div>
+        </div>
+        <strong>+¥{{ (((c.net_cents == null ? c.amount_cents : c.net_cents)) / 100).toFixed(2) }}</strong>
       </div>
     </div>
   </div>
@@ -61,10 +64,10 @@
 <script setup>
 import { ref, computed, onMounted, inject } from 'vue'
 import { api } from '../api'
-import { currentUser } from '../utils/auth'
+import { currentUser, authVersion } from '../utils/auth'
 import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
-const isMatchmaker = computed(() => currentUser()?.role === 'matchmaker')
+const isMatchmaker = computed(() => { void authVersion.value; return currentUser()?.role === 'matchmaker' })
 const d = ref({}), wd = ref({}), busy = ref(false), count = ref(1), batch = ref(''), newCodes = ref([])
 const channels = [{ value: 'wechat', label: '微信' }, { value: 'alipay', label: '支付宝' }, { value: 'bank', label: '银行卡' }]
 const channel = ref('wechat'), account = ref(''), realName = ref(''), amountYuan = ref('')
@@ -72,8 +75,9 @@ const KIND_TEXT = {
   seeker_pay: '相亲者付费', subagent_pay: '下级红娘订单',
   subagent_join: '红娘入驻', seeker_distribution: '好友推荐'
 }
-function kindText(c) { return KIND_TEXT[c.kind] || c.kind_label || c.kind }
-function levelText(c) { return c.level === 0 ? '好友推荐' : (c.level_label || '一级') }
+const LEVEL_TEXT = { 0: '好友推荐', 1: '一级', 2: '二级', 3: '三级' }
+function kindText(c) { return KIND_TEXT[c.kind] || c.kind_label || '团队奖励' }
+function levelText(c) { return LEVEL_TEXT[c.level] || c.level_label || '团队奖励' }
 async function load() {
   try {
     d.value = await api.get('/auth/distribution')
@@ -97,6 +101,8 @@ async function applyWithdraw() {
 }
 async function issue() {
   if (busy.value) return
+  const n = Math.round(Number(count.value))
+  if (!Number.isInteger(n) || n < 1 || n > 50) return toast('生成数量须为 1 ~ 50 之间的整数')
   busy.value = true
   try {
     const r = await api.post('/match/workbench/cdks', { count: count.value, batch: batch.value })

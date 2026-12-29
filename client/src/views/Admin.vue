@@ -104,14 +104,30 @@
       </div>
       <div class="card">
         <h3 class="title" style="font-size:16px">CDK 列表</h3>
-        <div v-for="c in cdks" :key="c.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ c.code }} · {{ c.batch }} · {{ c.used_count }}/{{ c.max_uses }} · {{ c.status }} · {{ c.used_by_nickname || '' }}</div>
+        <div v-for="c in cdks" :key="c.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ c.code }} · {{ c.batch }} · {{ c.used_count }}/{{ c.max_uses }} · {{ cdkStatus(c.status) }} · {{ c.used_by_nickname || '' }}</div>
       </div>
     </template>
 
     <template v-else-if="tab === 'audit'">
       <div class="card">
         <h3 class="title" style="font-size:16px">本地审核日志</h3>
-        <div v-for="l in audits" :key="l.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ l.target_type }} · {{ l.decision }} · {{ (l.reasons || []).join('；') }} · {{ l.created_at.slice(0, 19).replace('T', ' ') }}</div>
+        <div v-for="l in audits" :key="l.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ auditTarget(l.target_type) }} · {{ auditDecision(l.decision) }} · {{ (l.reasons || []).join('；') }} · {{ (l.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
+      </div>
+      <div class="card">
+        <h3 class="title" style="font-size:16px">动态内容复核</h3>
+        <div class="muted" style="margin-bottom:8px">动态图片经规格校验与图中文字 OCR 本地审核；待复核内容由平台放行或下架，外部内容风控接入后自动增强。</div>
+        <div v-if="!moments.length" class="muted">暂无动态</div>
+        <div v-for="mo in moments" :key="mo.id" style="padding:10px 0;border-bottom:1px solid var(--t-line)">
+          <div class="row-between"><strong>{{ mo.author_nickname }}</strong><span class="tag">{{ momentStatus(mo.status) }}</span></div>
+          <div class="muted" style="margin:4px 0">{{ mo.content || '（仅图片）' }}</div>
+          <div class="row" style="gap:6px;flex-wrap:wrap;margin:6px 0">
+            <a v-for="(img, idx) in (mo.images || [])" :key="idx" :href="img" target="_blank" rel="noopener"><img :src="img" alt="动态图片" style="width:64px;height:64px;object-fit:cover;border-radius:6px;border:1px solid var(--t-line)" /></a>
+          </div>
+          <div class="row" style="gap:8px">
+            <button v-if="mo.status !== 'published'" class="btn btn-sm" :disabled="busy" @click="moderateMoment(mo.id, 'published')">通过并展示</button>
+            <button v-if="mo.status !== 'hidden'" class="btn btn-sm btn-ghost" :disabled="busy" @click="moderateMoment(mo.id, 'hidden')">下架隐藏</button>
+          </div>
+        </div>
       </div>
     </template>
 
@@ -300,9 +316,24 @@ const activeGroup = computed(() => {
 })
 function afterConfigSaved() { load() }
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
-const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
+const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), moments = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
 function feeKindLabel(k) { return { gift_tip: '礼物打赏抽佣', gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
 const decisionOptions = [{ value: 'uphold', label: '维持约见约定' }, { value: 'refund_full', label: '全额退还约方（仅存量预扣）' }, { value: 'refund_partial', label: '部分退还约方（仅存量预扣）' }]
+const CDK_STATUS = { unused: '未使用', used: '已用完', disabled: '已停用' }
+const AUDIT_DECISION = { approved: '通过', rejected: '驳回', manual: '人工复核', published: '放行', hidden: '隐藏' }
+const AUDIT_TARGET = { verification: '认证审核', profile: '资料审核', moment: '动态审核', direct_date: '约见审核' }
+function cdkStatus(s) { return CDK_STATUS[s] || s }
+function auditDecision(s) { return AUDIT_DECISION[s] || s }
+function auditTarget(s) { return AUDIT_TARGET[s] || s }
+const MOMENT_STATUS = { published: '已展示', pending: '待复核', hidden: '已下架' }
+function momentStatus(s) { return MOMENT_STATUS[s] || s }
+async function moderateMoment(id, status) {
+  if (busy.value) return
+  busy.value = true
+  try { await api.post('/admin/moments/' + id + '/moderate', { status }); toast(status === 'published' ? '已通过并展示' : '已下架隐藏'); await load() }
+  catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
 // 每条纠纷独立表单状态，避免多个待裁决记录串档
 const disputeForms = reactive({})
 function formOf(dp) {
@@ -335,6 +366,7 @@ async function load() {
       cdks.value = (await api.get('/admin/cdks')).items || []
     } else if (tab.value === 'audit') {
       audits.value = (await api.get('/admin/audit-logs')).items || []
+      moments.value = (await api.get('/admin/moments')).items || []
     } else if (tab.value === 'withdrawals') {
       withdrawals.value = (await api.get('/admin/withdrawals')).items || []
     } else if (tab.value === 'disputes') {

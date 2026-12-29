@@ -99,10 +99,17 @@ async function recharge() {
   payBusy.value = true
   try {
     const o = await api.post('/membership/orders/credits', { pack_code: selected.value })
-    await api.post('/membership/orders/' + o.id + '/pay', {})
-    toast('充值成功，到账 ' + o.credits + ' 礼遇值')
-    rechargeOpen.value = false
-    await load()
+    const pay = await api.post('/membership/orders/' + o.id + '/pay', {})
+    if (pay && pay.status === 'paid') {
+      toast('充值成功，到账 ' + o.credits + ' 礼遇值')
+      rechargeOpen.value = false
+      await load()
+    } else {
+      // 真实支付网关下仅创建待支付订单，绝不误报充值成功；重复点击复用同一 pending 单
+      const url = (pay && pay.payment && (pay.payment.pay_url || pay.payment.url)) || ''
+      toast(url ? '请完成支付后返回查看礼遇值到账' : '充值订单已创建，请稍后完成支付')
+      if (url) { rechargeOpen.value = false; location.href = url }
+    }
   } catch (e) { toast(e.message) }
   finally { payBusy.value = false }
 }
