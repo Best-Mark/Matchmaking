@@ -5,7 +5,10 @@ const path = require('path')
 const fs = require('fs')
 const assert = require('assert')
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-smoke-'))
+// 隔离临时目录可由 SMOKE_TMPDIR 指定（例如受限沙箱下指向工程内临时目录）
+const tmpBase = process.env.SMOKE_TMPDIR || os.tmpdir()
+fs.mkdirSync(tmpBase, { recursive: true })
+const tmp = fs.mkdtempSync(path.join(tmpBase, 'mm-smoke-'))
 process.env.DATA_DIR = tmp
 process.env.PORT = '0'
 const app = require('../src/app')
@@ -987,7 +990,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
     })
     await test('仓库安装环境自愈：密钥生成/弱密钥轮换/依赖检测/版本与构建/实例识别', async () => {
       const E = require('../../scripts/lib/env')
-      const envDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mm-env-'))
+      const envDir = fs.mkdtempSync(path.join(tmpBase, 'mm-env-'))
       try {
         fs.copyFileSync(path.join(__dirname, '..', '.env.example'), path.join(envDir, '.env.example'))
         // 首次生成 .env：自动填入随机强密钥与默认端口/数据目录
