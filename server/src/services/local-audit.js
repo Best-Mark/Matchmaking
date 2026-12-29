@@ -102,7 +102,8 @@ function auditVerification(profile, v) {
       if (profile.birth_year && Number(profile.birth_year) !== birthYear) reasons.push('身份证出生年份与资料不一致')
     }
   }
-  for (const c of checkText(String(v.real_name || '') + ' ' + String(v.material_url || ''))) reasons.push(c)
+  // 材料图片地址含时间戳/随机串，不参与联系方式文本检测，避免误判
+  for (const c of checkText(String(v.real_name || ''))) reasons.push(c)
   if (reasons.length) {
     logAudit(v.user_id, 'verification', v.id, 'rejected', reasons)
     return { decision: 'rejected', reasons }

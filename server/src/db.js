@@ -483,6 +483,11 @@ function migrate() {
   addColumnIfMissing('withdrawals', 'actual_cents', "INTEGER NOT NULL DEFAULT 0")
   addColumnIfMissing('gift_sends', 'note', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('gift_sends', 'reached_level', "INTEGER NOT NULL DEFAULT 0")
+  // 认证材料 OCR 识别留痕（明文身份证仍不落库，仅存解析后的结构化字段与脱敏文本）
+  addColumnIfMissing('verifications', 'ocr_engine', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('verifications', 'ocr_status', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('verifications', 'ocr_text', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('verifications', 'ocr_fields', "TEXT NOT NULL DEFAULT '{}'")
   // 老库自愈：净额与实到金额回填（幂等，仅回填尚未写净额的存量行）
   exec("UPDATE commissions SET net_cents=amount_cents - COALESCE(platform_fee_cents,0) WHERE net_cents=0 AND amount_cents>0")
   exec("UPDATE withdrawals SET actual_cents=amount_cents - COALESCE(fee_cents,0) WHERE actual_cents=0 AND amount_cents>0")
@@ -640,6 +645,8 @@ function migrate() {
     ['local_audit_sensitive_dict', JSON.stringify(['婚托','诈骗','裸聊','色情','刷单','办证','加微信','加V','私下联系','站外交易','兼职日结'])],
     // 第三方服务接入（默认全关，走内置桩/人工复核）
     ['provider_realname_enabled', '0'], ['provider_realname_url', ''], ['provider_realname_key', ''],
+    // 认证材料 OCR：默认启用本地离线中文识别，配置外部端点后自动切换高精度服务商
+    ['provider_ocr_enabled', '1'], ['provider_ocr_url', ''], ['provider_ocr_key', ''],
     ['provider_education_enabled', '0'], ['provider_education_url', ''],
     ['provider_pay_enabled', '0'], ['provider_pay_url', ''], ['provider_pay_key', ''],
     ['provider_sms_enabled', '0'], ['provider_sms_url', ''],

@@ -37,7 +37,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
       ['gf_seed_' + (++seedSeq), fromUserId, toUserId, 'book', '一本好书', credits, 0, credits, '', 2, new Date().toISOString()])
   }
   async function test(name, fn) {
-    try { await fn(); pass++; console.log('  ✓ ' + name) }
+    const t0 = Date.now()
+    try { await fn(); pass++; const ms = Date.now() - t0; console.log('  ✓ ' + name + (ms > 5000 ? ' (' + (ms / 1000).toFixed(1) + 's)' : '')) }
     catch (e) { fail++; console.error('  ✗ ' + name + ' => ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 8).join('\n')) }
   }
   const W = [7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2], C = '10X98765432'
@@ -1153,6 +1154,58 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const after2 = await call('GET', '/profile/mine', undefined, td)
       assert.strictEqual(after2.data.profile.birth_year, 1992)
       assert.strictEqual(after2.data.profile.gender, 1)
+    })
+    await test('认证材料 OCR：本地离线识别证件并自动实名回填，明文身份证不落库', async () => {
+      const reg = await call('POST', '/auth/register', { phone: '13800008888', password: 'pass123456', nickname: '小王', agent_code: 'MM-AGENT-001' })
+      assert.strictEqual(reg.status, 200, JSON.stringify(reg.data))
+      const tocr = reg.data.token
+      const E = require('../../scripts/lib/env')
+      assert.strictEqual(E.verifyOcr().ok, true)
+      assert.deepStrictEqual(E.checkDeps(E.SERVER_DIR, ['tesseract.js/package.json', '@tesseract.js-data/chi_sim/package.json']), [])
+      const cfg = await call('GET', '/admin/config', undefined, tad)
+      const prov = cfg.data.groups.find(g => g.key === 'providers')
+      assert(prov && prov.fields.some(f => f.key === 'provider_ocr_enabled' && f.value === '1'))
+
+      const idNo = idCard('51010019930815002')
+      const sharp = require('sharp')
+      const svg = `<svg width="900" height="320" xmlns="http://www.w3.org/2000/svg"><rect width="900" height="320" fill="#fff"/>
+        <text x="40" y="70" font-family="SimHei,Arial" font-size="44" fill="#000">姓名 王芳</text>
+        <text x="40" y="140" font-family="SimHei,Arial" font-size="44" fill="#000">性别 女 民族 汉</text>
+        <text x="40" y="210" font-family="SimHei,Arial" font-size="44" fill="#000">出生 1993年8月15日</text>
+        <text x="40" y="280" font-family="SimHei,Arial" font-size="40" fill="#000">公民身份号码 ${idNo}</text></svg>`
+      const png = await sharp(Buffer.from(svg)).png().toBuffer()
+      const up = await call('POST', '/upload', { dataUrl: 'data:image/png;base64,' + png.toString('base64') }, tocr)
+      assert.strictEqual(up.status, 201)
+      const ocr = await call('POST', '/profile/ocr', { url: up.data.url, type: 'realname' }, tocr)
+      assert.strictEqual(ocr.status, 200)
+      assert.strictEqual(ocr.data.ok, true, JSON.stringify(ocr.data))
+      assert.strictEqual(ocr.data.engine, 'local')
+      assert.strictEqual(ocr.data.fields.id_no, idNo)
+      assert.strictEqual(ocr.data.fields.real_name, '王芳')
+      assert.strictEqual(ocr.data.fields.birth_year, 1993)
+      assert.strictEqual(ocr.data.fields.gender, 2)
+      assert.strictEqual(ocr.data.fields.id_valid, true)
+
+      // 仅上传材料即可由 OCR 辅助完成实名，出生年份与性别自动回填
+      const v = await call('POST', '/profile/verifications', { type: 'realname', material_url: up.data.url }, tocr)
+      assert.strictEqual(v.status, 201)
+      assert.strictEqual(v.data.status, 'approved', JSON.stringify(v.data))
+      assert.strictEqual(v.data.real_name, '王芳')
+      assert.strictEqual(v.data.ocr_status, 'done')
+      assert.strictEqual(v.data.ocr.fields.id_no, undefined, 'OCR 明文身份证不得回显')
+      assertNoContact(v.data, 'OCR 认证结果')
+      const prof = await call('GET', '/profile/mine', undefined, tocr)
+      assert.strictEqual(prof.data.profile.birth_year, 1993)
+      assert.strictEqual(prof.data.profile.gender, 2)
+      assert(prof.data.profile.badges.some(b => b.type === 'realname'))
+      const row = require('../src/db').get('SELECT ocr_fields FROM verifications WHERE id=?', [v.data.id])
+      assert(!String(row.ocr_fields).includes(idNo), 'OCR 明文身份证不得落库')
+
+      // 后台关闭 OCR 时转人工复核，不阻断认证提交
+      assert.strictEqual((await call('PUT', '/admin/config/provider_ocr_enabled', { value: '0' }, tad)).status, 200)
+      const off = await call('POST', '/profile/ocr', { url: up.data.url, type: 'realname' }, tocr)
+      assert.strictEqual(off.data.status, 'disabled')
+      assert.strictEqual((await call('PUT', '/admin/config/provider_ocr_enabled', { value: '1' }, tad)).status, 200)
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {

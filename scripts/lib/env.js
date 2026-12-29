@@ -126,6 +126,19 @@ function verifySharp(serverDir = SERVER_DIR) {
   }
 }
 
+function verifyOcr(serverDir = SERVER_DIR) {
+  try {
+    require(path.join(serverDir, 'node_modules', 'tesseract.js'))
+    const base = path.join(serverDir, 'node_modules', '@tesseract.js-data', 'chi_sim')
+    for (const sub of ['4.0.0_best_int', '4.0.0']) {
+      if (fs.existsSync(path.join(base, sub, 'chi_sim.traineddata.gz'))) return { ok: true }
+    }
+    throw new Error('中文语言包 chi_sim.traineddata.gz 缺失')
+  } catch (e) {
+    return { ok: false, error: e.message }
+  }
+}
+
 function verifyDatabase(dataDir) {
   try {
     process.env.DATA_DIR = dataDir
@@ -262,7 +275,7 @@ function setEnvKey(envPath, key, value) {
 module.exports = {
   ROOT, SERVER_DIR, CLIENT_DIR, ENV_PATH, ENV_EXAMPLE, DIST_INDEX,
   parseEnv, randomSecret, isWeakSecret, ensureEnvFile, readEnvValues, compareVersion,
-  checkNodeRuntime, checkWritableDir, checkDeps, verifySharp, verifyDatabase,
+  checkNodeRuntime, checkWritableDir, checkDeps, verifySharp, verifyOcr, verifyDatabase,
   probeTcpPort, httpGetJson, checkProjectHealth, findFreePort, resolvePort,
   isStaleBuild, npmCmd, npmInvocation, cleanNpmEnv, runCommand, setEnvKey
 }

@@ -150,6 +150,9 @@ const GROUPS = [
       { key: 'provider_realname_enabled', label: '启用实名/活体核验', type: 'switch' },
       { key: 'provider_realname_url', label: '实名核验服务地址', type: 'url' },
       { key: 'provider_realname_key', label: '实名核验密钥（只写不回显）', type: 'password' },
+      { key: 'provider_ocr_enabled', label: '启用认证材料 OCR 识别', type: 'switch', hint: '关闭后认证材料仅走人工复核，不自动抽取证件字段' },
+      { key: 'provider_ocr_url', label: '第三方 OCR 服务地址（留空走本地离线识别）', type: 'url' },
+      { key: 'provider_ocr_key', label: '第三方 OCR 密钥（只写不回显）', type: 'password' },
       { key: 'provider_education_enabled', label: '启用学历在线核验', type: 'switch' },
       { key: 'provider_education_url', label: '学历核验服务地址', type: 'url' },
       { key: 'provider_pay_enabled', label: '启用真实支付网关', type: 'switch' },
@@ -227,6 +230,7 @@ function radiusOptions() {
 function providerStatus(origin) {
   const svc = [
     { key: 'realname', label: '实名核验 + 人脸识别活体', fallback: '人工复核认证材料', group: '认证' },
+    { key: 'ocr', label: '证件材料 OCR 识别', fallback: '本地 tesseract.js 中文离线识别 + 人工复核', group: '认证' },
     { key: 'education', label: '学历在线核验（学信网）', fallback: '人工复核学历材料', group: '认证' },
     { key: 'occupation', label: '职业/在职证明核验', fallback: '人工复核工牌/在职证明', group: '认证' },
     { key: 'asset', label: '房产/车产核验', fallback: '人工复核房产证/行驶证', group: '认证' },
@@ -243,9 +247,10 @@ function providerStatus(origin) {
       : providerUrl(`provider_${s.key}_url`, `PROVIDER_${s.key.toUpperCase()}_URL`) ||
         (s.key === 'realname' ? process.env.VERIFY_PROVIDER_URL || '' : (s.key === 'pay' ? process.env.PAY_PROVIDER_URL || '' : ''))
     const configured = enabled && !!url
+    const localOcr = s.key === 'ocr' && enabled && !url
     return Object.assign({}, s, {
-      mode: configured ? 'external' : 'fallback',
-      mode_label: configured ? '已接入第三方' : '内置/人工兜底',
+      mode: configured ? 'external' : (localOcr ? 'local' : 'fallback'),
+      mode_label: configured ? '已接入第三方' : (localOcr ? '内置本地 OCR' : '内置/人工兜底'),
       url: configured ? url : '',
       fallback: s.fallback
     })

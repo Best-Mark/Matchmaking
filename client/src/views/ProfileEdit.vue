@@ -178,17 +178,27 @@
         <div class="muted" style="margin-top:6px">通过后自动回填出生年份与性别，并授予实名勋章。</div>
       </div>
       <div class="field">
-        <label>认证材料图片（本地上传）</label>
+        <label>认证材料 · 拍照或相册上传（自动 OCR 识别）</label>
         <div class="row" style="flex-wrap:wrap">
-          <button type="button" class="btn btn-sm btn-ghost" :disabled="uploading" @click="pickMaterial">
-            {{ uploading ? '上传中…' : (material_url ? '重新选择图片' : '＋ 选择材料图片') }}
-          </button>
+          <button type="button" class="btn btn-sm" :disabled="busy || uploading" @click="pickFile(materialCamera)">📷 拍照认证</button>
+          <button type="button" class="btn btn-sm btn-ghost" :disabled="busy || uploading" @click="pickFile(materialGallery)">＋ 从相册上传</button>
           <img v-if="material_url" :src="material_url" class="photo-thumb" alt="认证材料" />
         </div>
-        <input ref="materialInput" type="file" accept="image/*" style="display:none" @change="onMaterialPick" />
+        <input ref="materialCamera" type="file" accept="image/*" capture="environment" style="display:none" @change="onMaterialPick" />
+        <input ref="materialGallery" type="file" accept="image/*" style="display:none" @change="onMaterialPick" />
+        <div v-if="uploading" class="muted" style="margin-top:6px">正在上传并识别证件…</div>
+        <div v-else-if="ocrResult" class="ocr-box">
+          <div class="row-between"><strong>{{ ocrStatusLabel }}</strong><span class="muted">{{ engineLabel }}</span></div>
+          <div v-if="ocrResult.fields && ocrResult.fields.real_name" class="muted">识别姓名：{{ ocrResult.fields.real_name }}</div>
+          <div v-if="ocrResult.fields && ocrResult.fields.id_no" class="muted">识别证件号：{{ maskId(ocrResult.fields.id_no) }}</div>
+          <div v-if="ocrResult.fields && ocrResult.fields.birth_year" class="muted">识别出生年份：{{ ocrResult.fields.birth_year }}</div>
+          <div v-if="ocrResult.fields && ocrResult.fields.matched && ocrResult.fields.matched.length" class="muted">识别关键词：{{ ocrResult.fields.matched.join('、') }}</div>
+          <div v-if="(ocrResult.fields && ocrResult.fields.hint) || ocrResult.reason" class="muted">{{ (ocrResult.fields && ocrResult.fields.hint) || ocrResult.reason }}</div>
+          <div v-else-if="ocrResult.text" class="muted">识别摘要：{{ ocrResult.text.slice(0, 80) }}</div>
+        </div>
       </div>
       <button class="btn btn-sm" :disabled="busy || uploading" @click="submitVerify">提交认证</button>
-      <div class="muted" style="margin-top:8px">实名、学历、职业、资产材料经本地校验或红娘复核通过后授予勋章并提升曝光。</div>
+      <div class="muted" style="margin-top:8px">实名、学历、职业、资产材料拍照上传后自动识别并辅助回填；本地校验通过即授勋章，需复核的由红娘人工核验。</div>
     </div>
 
     <CityPicker v-model:open="cityOpen" :cities="geoMeta.cities || []" :current="f.city || ''" @pick="onCityPick" />
@@ -199,7 +209,7 @@
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, watch, inject } from 'vue'
 import { api, uploadImage } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 import CityPicker from '../components/CityPicker.vue'
@@ -208,9 +218,13 @@ const f = ref({}), photos = ref([]), verifications = ref([]), geoMeta = ref({})
 const metaOptions = ref({})
 const busy = ref(false), uploading = ref(false), cityOpen = ref(false), extraOpen = ref(false)
 const customOcc = ref(false), customTag = ref('')
-const vType = ref('realname'), material_url = ref(''), realName = ref(''), idNo = ref('')
+const vType = ref('realname'), material_url = ref(''), realName = ref(''), idNo = ref(''), ocrResult = ref(null)
 const exampleIdx = ref({ most_highlight: 0, most_embarrassing: 0 })
-const photoInput = ref(null), materialInput = ref(null)
+const photoInput = ref(null), materialCamera = ref(null), materialGallery = ref(null)
+const ocrStatusLabel = computed(() => !ocrResult.value ? '' : (ocrResult.value.ok ? 'OCR 识别完成，请核对信息' : 'OCR 未识别，转人工复核'))
+const engineLabel = computed(() => !ocrResult.value ? '' : ({ local: '本地识别', external: '第三方识别' }[ocrResult.value.engine] || '未启用'))
+function maskId(s) { const t = String(s || ''); return t.length >= 8 ? t.slice(0, 4) + '**********' + t.slice(-4) : t }
+watch(vType, () => { ocrResult.value = null; material_url.value = '' })
 
 const storyLimit = computed(() => metaOptions.value.story_limit || 300)
 const maxPhotos = computed(() => metaOptions.value.max_photos || 12)
@@ -317,11 +331,20 @@ async function onMaterialPick(e) {
   if (!file) return
   if (file.size > maxPhotoMb.value * 1024 * 1024) return toast('材料图片不能超过 ' + maxPhotoMb.value + 'MB')
   uploading.value = true
-  try { material_url.value = await uploadImage(file) }
-  catch (err) { toast(err.message) }
+  ocrResult.value = null
+  try {
+    const url = await uploadImage(file)
+    material_url.value = url
+    const ocr = await api.post('/profile/ocr', { url, type: vType.value })
+    ocrResult.value = ocr
+    if (vType.value === 'realname' && ocr.ok && ocr.fields) {
+      if (ocr.fields.real_name && !realName.value) realName.value = ocr.fields.real_name
+      if (ocr.fields.id_no && !idNo.value) idNo.value = ocr.fields.id_no
+      if (ocr.fields.real_name || ocr.fields.id_no) toast('已识别证件信息，请核对后提交')
+    }
+  } catch (err) { toast(err.message) }
   finally { uploading.value = false }
 }
-function pickMaterial() { pickFile(materialInput) }
 async function load() {
   try {
     const [r, m, g] = await Promise.all([
@@ -388,7 +411,7 @@ async function submitVerify() {
     } else {
       toast('认证未通过：' + ((r.review_note || '').split('；')[0] || '请核对信息'))
     }
-    material_url.value = ''
+    material_url.value = ''; ocrResult.value = null
     await load()
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
@@ -402,4 +425,6 @@ onMounted(load)
 .chip-opt.on { border-color: var(--t-accent); background: var(--t-accent-soft); color: var(--t-accent); font-weight: 600; }
 .photo-row { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .photo-thumb { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; background: #f1eeec; flex-shrink: 0; }
+.ocr-box { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--t-accent-soft); border: 1px solid rgba(178, 58, 72, .18); }
+.ocr-box .muted { margin-top: 4px; line-height: 1.45; word-break: break-all; }
 </style>

@@ -28,7 +28,8 @@
 | GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），支持站内 `/uploads/` 与 http(s) 来源，只输出服务端真模糊图，原图地址零下发 |
 | GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单基础清晰资料（含照片类型与 C 端 `fusion` 等级/共同标签，无分数/明细），深度档案（结构化标签、趣味问答、婚恋与家庭）由 `deep_profile` 字段按累计礼物递进开放，永不含联系信息；同返 `gift_catalog`/`gift_progress`/`gift_eligible`/`can_request_date` |
 | POST | /location | 上报经纬度（浏览器 WGS84 → 服务端归一 GCJ-02 落库、虚拟定位风控、尽力逆地理编码回填城市） |
-| POST | /verifications | 提交认证材料（`real_name`/`id_no`/`material_url`；本地审核优先，通过即授勋章，实名通过自动回填空缺出生年份与性别，已有值不覆盖） |
+| POST | /ocr | 认证材料 OCR 识别（`url`,`type`；第三方 OCR 优先，否则本地 tesseract.js 中文离线识别；实名返回 `fields{real_name,id_no,gender,birth_year,id_valid,side,hint}`，其它类型返回关键词与摘要；明文证件号仅接口返回用于当场面单回填，不落库） |
+| POST | /verifications | 提交认证材料（`real_name`/`id_no`/`material_url`，缺项可由 OCR 结果辅助回填；本地审核优先，通过即授勋章并自动回填空缺出生年份与性别，已有值不覆盖；OCR 结果脱敏留痕在 `ocr` 字段） |
 | GET | /verifications/mine | 我的认证记录 |
 | GET | /visits | 谁看过我（VIP 权益） |
 | GET | /unlocks | 我解锁过的资料 |

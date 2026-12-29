@@ -13,7 +13,9 @@
     "smoke": "node test/smoke.js"
   },
   "dependencies": {
+    "@tesseract.js-data/chi_sim": "^1.0.0",
     "express": "^4.21.2",
-    "sharp": "^0.35.6"
+    "sharp": "^0.35.6",
+    "tesseract.js": "^5.1.1"
   }
 }

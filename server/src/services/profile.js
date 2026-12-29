@@ -6,6 +6,7 @@ const settings = require('./settings')
 const localAudit = require('./local-audit')
 const notifications = require('./notifications')
 const photoCheck = require('./photo-check')
+const ocrService = require('./ocr')
 const fusion = require('./fusion')
 const { withProvider } = require('../utils/http')
 
@@ -255,10 +256,29 @@ async function updateProfile(userId, body) {
 
 const VERIFY_TYPES = ['realname', 'education', 'occupation', 'asset', 'house', 'car']
 
+function formatVerification(v) {
+  if (!v) return v
+  const fields = jsonParse(v.ocr_fields, {})
+  if (fields.id_no) { fields.id_no_mask = ocrService.maskId(fields.id_no); delete fields.id_no }
+  return Object.assign({}, v, {
+    ocr: { engine: v.ocr_engine || '', status: v.ocr_status || '', text: v.ocr_text || '', fields }
+  })
+}
+
 async function submitVerification(userId, { type, real_name, id_no, material_url }) {
   if (!VERIFY_TYPES.includes(type)) throw Object.assign(new Error('认证类型不支持'), { status: 400 })
   ensureProfile(userId)
   const id = uid('v_')
+  const srcUrl = String(material_url || '').trim().slice(0, 500)
+  // OCR 识别认证材料：抽取的字段仅作辅助回填，最终以本地审核与用户手动确认为准
+  const ocr = srcUrl
+    ? await ocrService.recognizeMaterial({ url: srcUrl, type }).catch(e => ({ ok: false, engine: '', status: 'failed', text: '', fields: {}, reason: e.message }))
+    : { ok: false, engine: '', status: '', text: '', fields: {}, reason: '' }
+  const ocrFields = ocr.fields || {}
+  if (type === 'realname') {
+    if (!real_name && ocrFields.real_name) real_name = ocrFields.real_name
+    if (!id_no && ocrFields.id_no) id_no = ocrFields.id_no
+  }
   const mask = id_no ? String(id_no).replace(/^(.{4}).+(.{4})$/, '$1**********$2') : ''
   // 第三方 provider 桩：若后台启用并配置了核验服务则先走外部校验，失败不拖垮主流程，退回人工复核
   let provider = 'manual', result = ''
@@ -280,9 +300,10 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
   const local = localAudit.auditVerification(getProfile(userId), { id, user_id: userId, type, real_name, id_no, material_url })
   const status = local.decision === 'manual' ? 'pending' : local.decision
   tx(() => {
-    run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,review_note,created_at,reviewed_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, status, String(real_name || '').slice(0, 40), mask,
-      String(material_url || '').slice(0, 500), provider, result, local.reasons.join('；'), now(),
+    run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,review_note,ocr_engine,ocr_status,ocr_text,ocr_fields,created_at,reviewed_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, status, String(real_name || '').slice(0, 40), mask,
+      srcUrl, provider, result, local.reasons.join('；'), ocr.engine || '', ocr.status || '',
+      String(ocr.text || '').slice(0, 2000), JSON.stringify(ocrService.storedFields(ocrFields)), now(),
       status === 'pending' ? null : now()])
     if (status === 'approved') {
       run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [userId, type, now()])
@@ -302,11 +323,11 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
       }
     }
   })
-  return get('SELECT * FROM verifications WHERE id=?', [id])
+  return formatVerification(get('SELECT * FROM verifications WHERE id=?', [id]))
 }
 
 function myVerifications(userId) {
-  return all('SELECT * FROM verifications WHERE user_id=? ORDER BY created_at DESC', [userId])
+  return all('SELECT * FROM verifications WHERE user_id=? ORDER BY created_at DESC', [userId]).map(formatVerification)
 }
 
 function reviewVerification(reviewerId, id, { decision, note }) {
@@ -326,7 +347,7 @@ function reviewVerification(reviewerId, id, { decision, note }) {
     body: (VERIFY_TYPES[v.type] || v.type) + (note ? ('；审核备注：' + String(note).slice(0, 100)) : ''),
     link: '/me/profile', ref_id: id
   })
-  return get('SELECT * FROM verifications WHERE id=?', [id])
+  return formatVerification(get('SELECT * FROM verifications WHERE id=?', [id]))
 }
 
 function recordVisit(viewerId, viewedId) {

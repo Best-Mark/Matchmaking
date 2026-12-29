@@ -54,7 +54,7 @@ async function main() {
   if (writable.ok) log('✓', '数据目录可写：' + dataDir)
   else { ok = false; log('✗', '数据目录不可写：' + writable.error) }
 
-  const serverMissing = E.checkDeps(E.SERVER_DIR, ['express/package.json', 'sharp/package.json'])
+  const serverMissing = E.checkDeps(E.SERVER_DIR, ['express/package.json', 'sharp/package.json', 'tesseract.js/package.json', '@tesseract.js-data/chi_sim/package.json'])
   const clientMissing = E.checkDeps(E.CLIENT_DIR, ['vue/package.json', 'vue-router/package.json', 'vite/package.json', '@vitejs/plugin-vue/package.json'])
   if (checkOnly) {
     log(serverMissing.length ? '!' : '✓', serverMissing.length ? ('服务端依赖缺失：' + serverMissing.join('、')) : '服务端依赖已安装')
@@ -71,6 +71,10 @@ async function main() {
   const sharp = E.verifySharp()
   if (sharp.ok) log('✓', 'sharp 图像处理可用（模糊照片与照片质量校验）')
   else { ok = false; log('✗', 'sharp 加载失败：' + sharp.error) }
+
+  const ocr = E.verifyOcr()
+  if (ocr.ok) log('✓', '本地中文 OCR 可用（认证材料离线识别）')
+  else { ok = false; log('✗', '本地 OCR 不可用：' + ocr.error) }
 
   if (writable.ok && !checkOnly) {
     const db = E.verifyDatabase(dataDir)
