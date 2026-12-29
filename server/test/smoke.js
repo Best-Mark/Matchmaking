@@ -35,7 +35,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
   }
   async function test(name, fn) {
     try { await fn(); pass++; console.log('  ✓ ' + name) }
-    catch (e) { fail++; console.error('  ✗ ' + name + ' => ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 4).join('\n')) }
+    catch (e) { fail++; console.error('  ✗ ' + name + ' => ' + e.message + '\n' + (e.stack || '').split('\n').slice(1, 8).join('\n')) }
   }
   const W = [7,9,10,5,8,4,2,1,6,3,7,9,10,5,8,4,2], C = '10X98765432'
   function idCard(prefix17) {
@@ -1081,6 +1081,75 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(ip.data.lat, undefined)
       assert.strictEqual((await call('POST', '/profile/location', { lat: 30.65, lng: 104.06, source: 'gps' }, ta)).status, 200)
       assert.strictEqual((await call('POST', '/profile/location', { lat: 39.9, lng: 116.4, source: 'gps' }, ta)).status, 400, '短时超远位移应拦截')
+    })
+    await test('基础信息减负字典 + 本地图片上传 + 白名单与真模糊', async () => {
+      const meta = await call('GET', '/meta')
+      assert.strictEqual(meta.status, 200)
+      const o = meta.data.profile_options || {}
+      assert(o.birth_years.length >= 40 && o.heights.length >= 50)
+      assert(o.occupations && o.occupations['互联网/IT'] && o.occupations['互联网/IT'].includes('软件工程师'))
+      assert(o.tags && o.tags.includes('读书'))
+      assert(o.story_examples && o.story_examples.most_highlight.length >= 2)
+      assert(o.max_photos >= 1 && o.photo_max_mb >= 1)
+      const cfg = await call('GET', '/admin/config', undefined, tad)
+      const content = cfg.data.groups.find(g => g.key === 'content')
+      assert(content && ['profile_occupation_options', 'profile_tag_options', 'profile_story_examples'].every(k => content.fields.some(f => f.key === k)))
+
+      assert.strictEqual((await call('POST', '/upload', { dataUrl: 'data:text/plain;base64,YQ==' }, ta)).status, 400)
+      const sharp = require('sharp')
+      const raw = Buffer.alloc(400 * 400 * 3)
+      for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) {
+        const v = (Math.floor(x / 8) + Math.floor(y / 8)) % 2 ? 220 : 40
+        const i = (y * 400 + x) * 3
+        raw[i] = v; raw[i + 1] = v; raw[i + 2] = v
+      }
+      const png = await sharp(raw, { raw: { width: 400, height: 400, channels: 3 } }).png().toBuffer()
+      const dataUrl = 'data:image/png;base64,' + png.toString('base64')
+      assert.strictEqual((await call('POST', '/upload', { dataUrl })).status, 401)
+      const up = await call('POST', '/upload', { dataUrl }, ta)
+      assert.strictEqual(up.status, 201, JSON.stringify(up.data))
+      assert(/^\/uploads\/[A-Za-z0-9._-]+$/.test(up.data.url))
+      assert(up.data.width <= 1600 && up.data.size > 0)
+      const img = await fetch('http://127.0.0.1:' + port + up.data.url)
+      assert.strictEqual(img.status, 200)
+      assert((img.headers.get('content-type') || '').includes('image/'))
+      assert.strictEqual((await fetch('http://127.0.0.1:' + port + '/uploads/..%2F..%2Fpackage.json')).status, 404)
+      const badUrl = await call('PUT', '/profile/mine', { photos: ['data:image/png;base64,AAAA'] }, ta)
+      assert.strictEqual(badUrl.status, 400, '非白名单图片地址应拒绝')
+      const okPhoto = await call('PUT', '/profile/mine', { photos: [up.data.url], photo_types: ['half'] }, ta)
+      assert.strictEqual(okPhoto.status, 200)
+      assert.strictEqual(okPhoto.data.profile.photos[0], up.data.url)
+      assert.strictEqual(okPhoto.data.profile.photo_types[0], 'half')
+      const blur = require('../src/services/blur')
+      const bu = blur.blurUrl(up.data.url)
+      const blurred = await fetch('http://127.0.0.1:' + port + bu)
+      assert.strictEqual(blurred.status, 200)
+      assert((blurred.headers.get('content-type') || '').includes('image/'))
+      assert.strictEqual((await fetch('http://127.0.0.1:' + port + '/api/profile/blur?u=' + encodeURIComponent(up.data.url) + '&sig=bad')).status, 403)
+    })
+    await test('实名通过后自动回填空缺出生年份与性别，已有值不被覆盖', async () => {
+      const d = await call('POST', '/auth/register', { phone: '13800006666', password: 'pass123456', nickname: '小周', agent_code: 'MM-AGENT-001' })
+      assert.strictEqual(d.status, 200, JSON.stringify(d.data))
+      const td = d.data.token
+      const before = await call('GET', '/profile/mine', undefined, td)
+      assert.strictEqual(before.data.profile.birth_year, null)
+      assert.strictEqual(before.data.profile.gender, 0)
+      const idNo = idCard('51010019920815001')
+      const v = await call('POST', '/profile/verifications', { type: 'realname', real_name: '周敏', id_no: idNo }, td)
+      assert.strictEqual(v.status, 201)
+      assert.strictEqual(v.data.status, 'approved', JSON.stringify(v.data))
+      const after = await call('GET', '/profile/mine', undefined, td)
+      assert.strictEqual(after.data.profile.birth_year, 1992)
+      assert.strictEqual(after.data.profile.gender, 1)
+      assert(after.data.profile.badges.some(b => b.type === 'realname'))
+      assertNoContact(v.data, '实名认证结果')
+      // 手动改过的值不被二次实名覆盖
+      assert.strictEqual((await call('PUT', '/profile/mine', { birth_year: 1992, gender: 1 }, td)).status, 200)
+      const v2 = await call('POST', '/profile/verifications', { type: 'realname', real_name: '周敏', id_no: idNo }, td)
+      assert.strictEqual(v2.data.status, 'approved')
+      const after2 = await call('GET', '/profile/mine', undefined, td)
+      assert.strictEqual(after2.data.profile.birth_year, 1992)
+      assert.strictEqual(after2.data.profile.gender, 1)
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {

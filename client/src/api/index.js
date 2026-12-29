@@ -49,3 +49,20 @@ export const api = {
   put: (p, b, o) => request('PUT', p, b, o),
   del: (p, o) => request('DELETE', p, undefined, o)
 }
+
+// 本地图片上传：浏览器读为 dataUrl → /api/upload 服务端归一化并返回站内 URL
+export function uploadImage(file) {
+  return new Promise((resolve, reject) => {
+    if (!file) return reject(new Error('请选择图片'))
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('读取图片失败'))
+    reader.onload = async () => {
+      try {
+        const r = await api.post('/upload', { dataUrl: reader.result })
+        if (!r.url) throw new Error('上传未返回图片地址')
+        resolve(r.url)
+      } catch (e) { reject(e) }
+    }
+    reader.readAsDataURL(file)
+  })
+}

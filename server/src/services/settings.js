@@ -126,7 +126,7 @@ const GROUPS = [
   },
   {
     key: 'content', label: '内容与活动',
-    hint: '结构化选项由后台 JSON 数组维护，前台资料页按此渲染多选标签，并直接参与融合度计算；照片类型由用户自标，服务端做尺寸/格式/清晰度校验，取图失败时记录未校验而不阻断主流程。',
+    hint: '结构化选项与资料减负字典由后台 JSON 维护，前台资料页按此渲染点选与常用标签，并直接参与融合度计算；照片类型由用户自标，服务端做尺寸/格式/清晰度校验，取图失败时记录未校验而不阻断主流程。',
     fields: [
       { key: 'activity_default_capacity', label: '线下活动默认名额', type: 'number' },
       { key: 'moment_max_images', label: '动态最多图片数', type: 'number' },
@@ -134,6 +134,9 @@ const GROUPS = [
       { key: 'profile_values_options', label: '价值观标准选项（JSON 数组）', type: 'json' },
       { key: 'profile_lifestyle_options', label: '生活方式标准选项（JSON 数组）', type: 'json' },
       { key: 'profile_partner_options', label: '择偶期待标准选项（JSON 数组）', type: 'json' },
+      { key: 'profile_occupation_options', label: '职业类型对应常见岗位（JSON 对象）', type: 'json' },
+      { key: 'profile_tag_options', label: '常用兴趣标签（JSON 数组）', type: 'json' },
+      { key: 'profile_story_examples', label: '趣味问答灵感示例（JSON 对象）', type: 'json' },
       { key: 'profile_photo_check_enabled', label: '启用服务端照片质量校验', type: 'switch' },
       { key: 'profile_photo_min_side', label: '照片最短边像素下限', type: 'number' },
       { key: 'profile_photo_max_mb', label: '照片大小上限（MB）', type: 'number' },

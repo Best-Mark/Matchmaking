@@ -10,8 +10,12 @@ const users = require('./services/users')
 
 const app = express()
 app.disable('x-powered-by')
-app.use(express.json({ limit: '1mb' }))
+app.use(express.json({ limit: '12mb' })) // 本地图片上传为 base64 JSON，按单图上限放宽并逐路由校验体积
 app.use(express.urlencoded({ extended: false }))
+const uploadRoute = require('./routes/upload')
+fs.mkdirSync(uploadRoute.uploadDir(), { recursive: true }) // 启动自愈：上传目录缺失自动补
+app.use('/uploads', express.static(uploadRoute.uploadDir(), { maxAge: '7d', fallthrough: false }))
+app.use('/uploads', (err, req, res, next) => res.status(404).json({ error: '图片不存在' }))
 
 // 自愈种子：幂等创建初始平台管理员与红娘账号（业务角色仅 matchmaker；is_admin 为运维权限）
 function seedAccounts() {
@@ -50,6 +54,7 @@ app.use('/api/auth', require('./routes/auth'))
 app.use('/api/profile', require('./routes/profile'))
 app.use('/api/discover', require('./routes/discover'))
 app.use('/api/geo', require('./routes/geo'))
+app.use('/api/upload', uploadRoute)
 app.use('/api/access', require('./routes/access'))
 app.use('/api/gifts', require('./routes/gifts'))
 app.use('/api/match', require('./routes/match'))

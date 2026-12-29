@@ -21,6 +21,16 @@ function checkIdCard(idNo, name) {
   return null
 }
 
+// 实名通过后可安全回填的资料项：明文身份证不落库，仅在审核当场派生
+function idCardInfo(idNo) {
+  if (checkIdCard(idNo)) return null
+  const s = String(idNo).trim().toUpperCase()
+  return {
+    birth_year: Number(s.slice(6, 10)),
+    gender: Number(s[16]) % 2 === 0 ? 2 : 1
+  }
+}
+
 function extractContactLeaks(text) {
   const s = String(text || '')
   const patterns = [
@@ -130,4 +140,4 @@ function allAuditLogs(limit = 100) {
     .map(r => Object.assign({}, r, { reasons: jsonParse(r.reasons, []) }))
 }
 
-module.exports = { checkIdCard, extractContactLeaks, checkSensitive, checkText, checkProfileConsistency, logAudit, auditVerification, auditMoment, auditLogs, allAuditLogs }
+module.exports = { checkIdCard, idCardInfo, extractContactLeaks, checkSensitive, checkText, checkProfileConsistency, logAudit, auditVerification, auditMoment, auditLogs, allAuditLogs }

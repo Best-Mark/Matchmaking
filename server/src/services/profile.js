@@ -46,6 +46,14 @@ function calcCompleteness(p) {
   return Math.min(100, Math.round((filled / fields.length) * 70 + Math.min(photos.length, 3) * 7 + Math.min(tags.length, 3) * 3))
 }
 
+// 图片地址白名单：仅接受站内上传与 http(s) 外链，拒绝 data:/javascript: 等注入
+function safeImageUrl(raw) {
+  const s = String(raw || '').trim().slice(0, 500)
+  if (!s) return ''
+  if (/^\/uploads\/[A-Za-z0-9._-]+$/.test(s) && !s.includes('..')) return s
+  return /^https?:\/\//i.test(s) ? s : ''
+}
+
 // 结构化选项白名单：只接受后台配置字典中的标准项，避免自由脏值污染融合度
 function optionChoices(key) {
   const raw = settings.json(key, [])
@@ -117,13 +125,43 @@ function publicProfile(userId, viewerId) {
   }
 }
 
-// 结构化资料选项字典（供表单与前端展示，零联系信息）
+function safeStringList(raw, max = 40) {
+  const list = Array.isArray(raw) ? raw : []
+  return list.filter(x => typeof x === 'string' && x.trim()).map(x => String(x).trim().slice(0, 24)).slice(0, max)
+}
+
+function safeStoryExamples(raw) {
+  const obj = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}
+  return {
+    most_highlight: safeStringList(obj.most_highlight, 10),
+    most_embarrassing: safeStringList(obj.most_embarrassing, 10)
+  }
+}
+
+// 结构化资料选项字典（供表单点选与前端展示，零联系信息）
 function profileOptions() {
+  const year = new Date().getFullYear()
+  const birthYears = []
+  for (let y = year - 18; y >= year - 65; y--) birthYears.push(y)
+  const heights = []
+  for (let h = 145; h <= 205; h++) heights.push(h)
+  const occRaw = settings.json('profile_occupation_options', {})
+  const occupations = {}
+  if (occRaw && typeof occRaw === 'object' && !Array.isArray(occRaw)) {
+    for (const k of Object.keys(occRaw).slice(0, 20)) occupations[String(k).slice(0, 20)] = safeStringList(occRaw[k], 20)
+  }
   return {
     values: optionChoices('profile_values_options'),
     lifestyle: optionChoices('profile_lifestyle_options'),
     partner: optionChoices('profile_partner_options'),
+    birth_years: birthYears,
+    heights,
+    occupations,
+    tags: optionChoices('profile_tag_options'),
+    story_examples: safeStoryExamples(settings.json('profile_story_examples', {})),
     photo_types: photoCheck.PHOTO_TYPES.map(v => ({ value: v, label: photoCheck.PHOTO_TYPE_LABELS[v] })),
+    max_photos: settings.num('profile_max_photos', 12),
+    photo_max_mb: settings.num('profile_photo_max_mb', 8),
     story_limit: STORY_LIMIT
   }
 }
@@ -154,7 +192,11 @@ async function updateProfile(userId, body) {
       })).filter(z => z.lat != null && z.lng != null) : []
     } else if (OPTION_FIELDS[k]) v = sanitizeOptions(v, OPTION_FIELDS[k])
     else if (k === 'most_highlight' || k === 'most_embarrassing') v = String(v == null ? '' : v).trim().slice(0, STORY_LIMIT)
-    else if (k === 'photos') v = safeArray(v, settings.num('profile_max_photos', 12), 300)
+    else if (k === 'photos') {
+      const list = safeArray(v, settings.num('profile_max_photos', 12), 500)
+      if (list.some(u => !safeImageUrl(u))) throw Object.assign(new Error('生活照地址无效，请选择本地图片上传'), { status: 400 })
+      v = list.map(safeImageUrl)
+    }
     else if (k === 'tags') v = safeArray(v, 12, 300)
     else if (['visible_nearby', 'invisible'].includes(k)) v = v ? 1 : 0
     else if (['gender', 'birth_year', 'height', 'weight'].includes(k)) v = v === '' || v === null ? null : clamp(v, 0, 2200, null)
@@ -244,6 +286,20 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
       status === 'pending' ? null : now()])
     if (status === 'approved') {
       run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [userId, type, now()])
+      // 实名通过后自动回填空缺的出生年份与性别，避免用户重复手填；用户已有值绝不覆盖
+      if (type === 'realname') {
+        const info = localAudit.idCardInfo(id_no)
+        if (info) {
+          const p = getProfile(userId)
+          const sets = [], params = []
+          if (!p.birth_year) { sets.push('birth_year=?'); params.push(info.birth_year) }
+          if (!p.gender) { sets.push('gender=?'); params.push(info.gender) }
+          if (sets.length) {
+            run('UPDATE profiles SET ' + sets.join(',') + ',completeness=? WHERE user_id=?',
+              params.concat(calcCompleteness(Object.assign({}, p, info)), [userId]))
+          }
+        }
+      }
     }
   })
   return get('SELECT * FROM verifications WHERE id=?', [id])

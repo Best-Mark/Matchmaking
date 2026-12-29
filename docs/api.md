@@ -2,7 +2,7 @@
 
 鉴权：`Authorization: Bearer <token>`；`optionalAuth` 接口匿名放行不踢人；`GET /api/auth/invite-code` 匿名 200 空码，绝不能 401（分享兜底链路会触发）。`guestReadable` 接口在后台 `guest_mode_enabled=1`（默认）时匿名可读、关闭时返回 401 `LOGIN_REQUIRED`；其余需身份接口 401 均带 `code: LOGIN_REQUIRED`，前端弹底部登录引导而非强制跳转。`GET /api/meta` 返回 `guest_mode_enabled`。
 
-业务角色仅 `seeker` / `matchmaker`；`is_admin` 为运维权限标志。除特别注明外，C 端资料接口均不含 `phone`、`wx_openid`、`id_no` 等联系/敏感字段。`GET /api/meta` 返回 `profile_options`（价值观/生活方式/择偶期待标准选项、照片类型、趣味问答字数上限），匿名可读。
+业务角色仅 `seeker` / `matchmaker`；`is_admin` 为运维权限标志。除特别注明外，C 端资料接口均不含 `phone`、`wx_openid`、`id_no` 等联系/敏感字段。`GET /api/meta` 返回 `profile_options`（价值观/生活方式/择偶期待标准选项、出生年份与身高区间、职业岗位建议、常用兴趣标签、趣味问答灵感示例、照片类型与数量/体积上限），匿名可读。
 
 ## 认证 `/api/auth`
 | 方法 | 路径 | 说明 |
@@ -24,16 +24,22 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | GET | /options | 结构化资料选项字典（匿名可读，同 `/api/meta.profile_options`） |
-| GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；新增结构化选项 `values_tags`/`lifestyle_tags`/`partner_expect`（后台字典白名单）、趣味问答 `most_highlight`/`most_embarrassing`（≤300 字，走本地审核）、照片类型 `photo_types`（与 `photos` 下标对齐，近身/半身/全身/场景）；新增或变更照片走 `sharp` 分辨率/格式/清晰度校验（取图失败只记原因不阻断） |
-| GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），只输出服务端真模糊图，原图地址零下发 |
+| GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；结构化选项 `values_tags`/`lifestyle_tags`/`partner_expect`（后台字典白名单）、趣味问答 `most_highlight`/`most_embarrassing`（≤300 字，走本地审核）、照片类型 `photo_types`（与 `photos` 下标对齐，近身/半身/全身/场景）；`photos` 仅接受 `/uploads/<safe-name>` 与 http(s) 白名单，新增或变更照片走 `sharp` 分辨率/格式/清晰度校验（取图失败只记原因不阻断） |
+| GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），支持站内 `/uploads/` 与 http(s) 来源，只输出服务端真模糊图，原图地址零下发 |
 | GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单基础清晰资料（含照片类型与 C 端 `fusion` 等级/共同标签，无分数/明细），深度档案（结构化标签、趣味问答、婚恋与家庭）由 `deep_profile` 字段按累计礼物递进开放，永不含联系信息；同返 `gift_catalog`/`gift_progress`/`gift_eligible`/`can_request_date` |
 | POST | /location | 上报经纬度（浏览器 WGS84 → 服务端归一 GCJ-02 落库、虚拟定位风控、尽力逆地理编码回填城市） |
-| POST | /verifications | 提交认证材料（本地审核优先，通过即授勋章） |
+| POST | /verifications | 提交认证材料（`real_name`/`id_no`/`material_url`；本地审核优先，通过即授勋章，实名通过自动回填空缺出生年份与性别，已有值不覆盖） |
 | GET | /verifications/mine | 我的认证记录 |
 | GET | /visits | 谁看过我（VIP 权益） |
 | GET | /unlocks | 我解锁过的资料 |
 | POST/DELETE | /block/:id | 屏蔽/解除 |
 | GET | /blocks | 屏蔽列表 |
+
+## 上传 `/api/upload` 与静态 `/uploads`
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | `/api/upload` | 本地图片上传（需登录，`dataUrl` 为 JPG/PNG/WebP base64，按 `profile_photo_max_mb` 限体积；服务端 `sharp` 归一化压缩为 WebP 落 `DATA_DIR/uploads`，返回 `{url,width,height,size}`，`url` 形如 `/uploads/<timestamp>-<rand>.webp`） |
+| GET | `/uploads/<name>` | 静态访问站内上传图，路径穿越防护，缺失返回 404 |
 
 ## 发现 `/api/discover`
 | 方法 | 路径 | 说明 |

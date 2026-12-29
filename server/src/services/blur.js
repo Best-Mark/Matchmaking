@@ -3,8 +3,11 @@
 const crypto = require('crypto')
 const http = require('http')
 const https = require('https')
+const fs = require('fs')
+const path = require('path')
 const sharp = require('sharp')
 const config = require('../config')
+const { resolveUpload } = require('../routes/upload')
 
 const CACHE_TTL = 3600 * 1000
 const CACHE_MAX = 200
@@ -53,6 +56,15 @@ function safeUrl(raw) {
 
 function fetchBinary(raw, redirects = 0, maxBytes = MAX_BYTES) {
   return new Promise((resolve, reject) => {
+    // 站内上传图片：直接读 DATA_DIR/uploads，绝不放行路径穿越
+    if (typeof raw === 'string' && raw.startsWith('/uploads/')) {
+      const file = resolveUpload(raw.slice('/uploads/'.length))
+      if (!file) return reject(new Error('图片地址不可用'))
+      return fs.promises.readFile(file).then(buf => {
+        if (buf.length > maxBytes) return reject(new Error('图片体积过大'))
+        resolve(buf)
+      }, reject)
+    }
     const u = safeUrl(raw)
     if (!u) return reject(new Error('图片地址不可用'))
     const lib = u.protocol === 'https:' ? https : http
