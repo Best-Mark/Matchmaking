@@ -2,7 +2,7 @@
   <div class="page">
     <h2 class="title">成为红娘</h2>
     <div class="card">
-      <div class="muted">红娘可开通分销推广、组织双方面约见并获取名下相亲者付费分佣。成为红娘需付费入驻或使用 CDK 兑换码。</div>
+      <div class="muted">红娘可组建相亲团、组织双方面约见并获取名下相亲者付费收益。成为红娘需付费入驻或使用 CDK 兑换码。</div>
     </div>
     <div class="card">
       <h3 class="title" style="font-size:16px">CDK 兑换</h3>
@@ -30,7 +30,7 @@ async function refreshUser() {
 async function redeem() {
   if (busy.value || !code.value) return toast('请输入 CDK 兑换码')
   busy.value = true
-  try { await api.post('/auth/become-matchmaker/cdk', { code: code.value }); await refreshUser(); toast('兑换成功，已成为红娘'); router.replace('/distribution') }
+  try { await api.post('/auth/become-matchmaker/cdk', { code: code.value }); await refreshUser(); toast('兑换成功，已成为红娘'); router.replace('/circle') }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
@@ -42,7 +42,7 @@ async function pay() {
     await api.post('/membership/orders/' + o.id + '/pay', {})
     await refreshUser()
     toast('入驻成功，已成为红娘')
-    router.replace('/distribution')
+    router.replace('/circle')
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }

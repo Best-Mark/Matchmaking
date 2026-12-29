@@ -16,7 +16,7 @@
 | GET | /matchmakers | 可选归属红娘列表（注册页下拉） |
 | POST | /become-matchmaker/cdk | CDK 兑换成为红娘（可选 `inviter_code` 用于相亲者分销归因） |
 | POST | /become-matchmaker/pay | 创建红娘付费入驻订单（`order_type='matchmaker'`） |
-| GET | /distribution | 分销数据（邀请码、三级层级配置、名下相亲者、下级红娘、佣金明细、可提现余额；相亲者在分销开关开启时可查看自身分销） |
+| GET | /distribution | 我的收益数据（邀请码、团队奖励层级配置、下级红娘、收益明细、可提现余额；相亲者在开关开启时可查看自身收益；C 端对应 `/earnings`） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
 
@@ -99,7 +99,7 @@
 | POST | /workbench/arrangements/:id/finish | 红娘/管理员 | 记录面约反馈闭环 |
 | GET/POST | /workbench/cdks | 红娘/管理员 | CDK 列表 / 发放 |
 | GET | /workbench/distribution | 红娘/管理员 | 分销数据 |
-| GET/POST | /workbench/invitees | 红娘/管理员 | 邀请相亲者名单与注册进度（GET 支持 `stage`/`keyword` 筛选，返回各阶段统计与徽章步骤） |
+| GET/POST | /workbench/invitees | 红娘/管理员 | 相亲团成员名单与注册进度（GET 支持 `stage`/`keyword` 筛选，返回各阶段统计与徽章步骤；C 端对应 `/circle`） |
 | GET/POST | /workbench/withdrawals | 红娘/管理员 | 提现余额与记录 / 申请提现（事务内预占余额，账号脱敏展示） |
 | POST | /virtual-phone | 登录用户 | 线下见面虚拟号码保护（功能入口） |
 | GET/POST | /activities | 游客可读 / 红娘 | 线下活动列表（游客可读）/创建 |

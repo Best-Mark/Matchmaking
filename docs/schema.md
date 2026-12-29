@@ -35,7 +35,7 @@
 | `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at, locked_at, completed_at, complete_source, complete_due_at, dispute_until, settled_credits, refunded_credits, pre_dispute_status, platform_fee_credits) 凭礼物累计达约见资格后可发起，新记录 `gift_credits=0`；状态 `pending→locked→completed`，拒绝或超时未回应（默认 48h）自动关闭，同意后锁约，约方确认或超默认时限（默认 72h，自见面时间起算）视为完成；`disputed/arbitrated` 仅裁决约定争议。老库 `gift_credits>0` 记录仍按原预扣/退还/抽佣结算口径处理并保持 `settled_credits + refunded_credits + platform_fee_credits = gift_credits` |
 | `direct_date_disputes` | (id, direct_date_id, from_user, reason, status(open/resolved), decision(uphold/refund_full/refund_partial), refund_credits, resolver_id, resolve_note, created_at, resolved_at) 锁约期与完成后 7 天内申诉记录；无预扣资金仅可 `uphold`，存量预扣记录支持全额/部分退还；裁决事务幂等并留风控日志 |
 
-## 红娘分销与 CDK
+## 红娘分销与 CDK（C 端展示名：相亲团 / 我的收益）
 
 | 表 | 说明 |
 |---|---|

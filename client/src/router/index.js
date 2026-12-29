@@ -15,7 +15,14 @@ const routes = [
   { path: '/me/membership', component: () => import('../views/Membership.vue') },
   { path: '/me/credits', component: () => import('../views/Credits.vue') },
   { path: '/me/become-matchmaker', component: () => import('../views/BecomeMatchmaker.vue') },
-  { path: '/distribution', component: () => import('../views/Distribution.vue'), meta: { roles: ['matchmaker'] } },
+  { path: '/circle', component: () => import('../views/Circle.vue'), meta: { roles: ['matchmaker'] } },
+  { path: '/earnings', component: () => import('../views/Earnings.vue'), meta: { roles: ['seeker', 'matchmaker'] } },
+  { path: '/distribution', redirect: () => {
+    const u = currentUser()
+    if (u?.role === 'matchmaker') return '/circle'
+    if (u?.can_distribute) return '/earnings'
+    return '/me'
+  } },
   { path: '/workbench', component: () => import('../views/Workbench.vue'), meta: { roles: ['matchmaker'] } },
   { path: '/admin', component: () => import('../views/Admin.vue'), meta: { adminOnly: true, standalone: true } }
 ]

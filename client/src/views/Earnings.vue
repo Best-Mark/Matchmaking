@@ -1,29 +1,27 @@
 <template>
   <div class="page">
-    <h2 class="title">我的分销</h2>
-    <div class="card">
-      <div class="row-between"><span class="muted">{{ isMatchmaker ? '我的红娘邀请码' : '我的分销邀请码' }}</span><strong>{{ d.invite_code || '—' }}</strong></div>
-      <div class="muted" style="margin-top:6px">{{ isMatchmaker ? '相亲者注册须绑定此邀请码，其付费订单按三级层级逐级结算佣金；下级红娘入驻与订单同样计入分销。' : '好友注册时填写此邀请码，其付费订单按设定比例为你结算分销佣金。' }}</div>
-      <button class="btn btn-sm btn-ghost" style="margin-top:10px" :disabled="busy" @click="share">复制推广链接</button>
+    <h2 class="title">我的收益</h2>
+    <div class="row" style="margin-bottom:12px">
+      <router-link to="/circle" v-if="isMatchmaker" class="btn btn-sm btn-ghost">查看相亲团 ›</router-link>
     </div>
     <div class="card">
-      <h3 class="title" style="font-size:16px">分销层级规则</h3>
-      <div v-if="d.config && d.config.enabled" class="muted" style="margin-top:6px">按红娘邀请链逐级计提，累计比例不超过订单金额：</div>
-      <div v-else class="muted" style="margin-top:6px">红娘三级分销当前未开启</div>
+      <h3 class="title" style="font-size:16px">团队奖励规则</h3>
+      <div v-if="d.config && d.config.enabled" class="muted" style="margin-top:6px">按邀请链逐级计提，累计比例不超过订单金额：</div>
+      <div v-else class="muted" style="margin-top:6px">团队层级奖励当前未开启</div>
       <div v-for="lv in (d.config && d.config.levels) || []" :key="lv.level" class="row-between" style="padding:6px 0;border-bottom:1px solid var(--t-line)">
-        <span>{{ lv.label }}分销</span>
+        <span>{{ lv.label }}团队奖励</span>
         <strong>{{ lv.enabled ? ((lv.rate * 100).toFixed(1) + '%') : '已关闭' }}</strong>
       </div>
-      <div class="muted" style="margin-top:8px">相亲者分销员：{{ d.config && d.config.seeker_enabled ? ('已开启 · ' + ((d.config.seeker_rate * 100).toFixed(1) + '%')) : '已关闭' }}</div>
+      <div class="muted" style="margin-top:8px">好友推荐奖励：{{ d.config && d.config.seeker_enabled ? ('已开启 · ' + ((d.config.seeker_rate * 100).toFixed(1) + '%')) : '已关闭' }}</div>
     </div>
     <div class="grid3">
-      <div class="card"><div class="muted">名下相亲者</div><strong style="font-size:22px">{{ d.seekers || 0 }}</strong></div>
       <div class="card"><div class="muted">下级红娘</div><strong style="font-size:22px">{{ d.subagents || 0 }}</strong></div>
-      <div class="card"><div class="muted">累计佣金（元）</div><strong style="font-size:22px">{{ ((d.total_cents || 0) / 100).toFixed(2) }}</strong></div>
+      <div class="card"><div class="muted">累计收益（元）</div><strong style="font-size:22px">{{ ((d.total_cents || 0) / 100).toFixed(2) }}</strong></div>
+      <div class="card"><div class="muted">可提现（元）</div><strong style="font-size:22px">{{ ((d.available_cents || 0) / 100).toFixed(2) }}</strong></div>
     </div>
 
     <div class="card">
-      <h3 class="title" style="font-size:16px">佣金提现</h3>
+      <h3 class="title" style="font-size:16px">收益提现</h3>
       <div class="row-between" style="margin:8px 0"><span class="muted">可提现余额</span><strong style="font-size:20px;color:var(--t-accent)">¥{{ ((d.available_cents || 0) / 100).toFixed(2) }}</strong></div>
       <div class="muted">已到账 ¥{{ ((d.paid_cents || 0) / 100).toFixed(2) }} · 审核/打款中 ¥{{ ((d.pending_cents || 0) / 100).toFixed(2) }} · 最低提现 ¥{{ ((d.min_cents || 10000) / 100).toFixed(2) }}</div>
       <div class="muted" style="margin-top:4px">提现手续费 {{ ((d.fee_rate || 0) * 100).toFixed(1) }}% + ¥{{ ((d.fee_fixed_cents || 0) / 100).toFixed(2) }}，从申请金额内扣除</div>
@@ -40,7 +38,7 @@
     </div>
 
     <div v-if="isMatchmaker" class="card">
-      <h3 class="title" style="font-size:16px">发放 CDK（分销招募红娘）</h3>
+      <h3 class="title" style="font-size:16px">发放 CDK（招募红娘）</h3>
       <div class="row">
         <input v-model.number="count" class="input" type="number" min="1" max="50" style="width:90px" />
         <input v-model.trim="batch" class="input" placeholder="批次备注" />
@@ -51,10 +49,10 @@
       </div>
     </div>
     <div class="card">
-      <h3 class="title" style="font-size:16px">佣金明细</h3>
-      <div v-if="!d.items || !d.items.length" class="muted">暂无佣金记录</div>
+      <h3 class="title" style="font-size:16px">收益明细</h3>
+      <div v-if="!d.items || !d.items.length" class="muted">暂无收益记录</div>
       <div v-for="c in d.items || []" :key="c.id" class="row-between" style="padding:8px 0;border-bottom:1px solid var(--t-line)">
-        <span>{{ c.from_user }} · {{ c.level_label || '一级' }}（{{ c.kind_label || c.kind }}）</span>
+        <span>{{ c.from_user }} · {{ levelText(c) }}（{{ kindText(c) }}）</span>
         <strong>+¥{{ (c.amount_cents / 100).toFixed(2) }}</strong>
       </div>
     </div>
@@ -70,6 +68,12 @@ const isMatchmaker = computed(() => currentUser()?.role === 'matchmaker')
 const d = ref({}), wd = ref({}), busy = ref(false), count = ref(1), batch = ref(''), newCodes = ref([])
 const channels = [{ value: 'wechat', label: '微信' }, { value: 'alipay', label: '支付宝' }, { value: 'bank', label: '银行卡' }]
 const channel = ref('wechat'), account = ref(''), realName = ref(''), amountYuan = ref('')
+const KIND_TEXT = {
+  seeker_pay: '相亲者付费', subagent_pay: '下级红娘订单',
+  subagent_join: '红娘入驻', seeker_distribution: '好友推荐'
+}
+function kindText(c) { return KIND_TEXT[c.kind] || c.kind_label || c.kind }
+function levelText(c) { return c.level === 0 ? '好友推荐' : (c.level_label || '一级') }
 async function load() {
   try {
     d.value = await api.get('/auth/distribution')
@@ -98,17 +102,6 @@ async function issue() {
     const r = await api.post('/match/workbench/cdks', { count: count.value, batch: batch.value })
     newCodes.value = r.codes || []
     toast('已生成 ' + newCodes.value.length + ' 个 CDK')
-  } catch (e) { toast(e.message) }
-  finally { busy.value = false }
-}
-async function share() {
-  if (busy.value) return
-  busy.value = true
-  try {
-    const r = await api.get('/auth/invite-code', { silentAuth: true })
-    const url = r.origin + '/login?' + (isMatchmaker.value ? 'invite=' : 'inviter=') + d.value.invite_code
-    if (navigator.clipboard) await navigator.clipboard.writeText(url)
-    toast('推广链接已复制：' + url)
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }

@@ -50,23 +50,6 @@
       </div>
     </div>
 
-    <div v-else-if="tab === 'invitees'" class="card">
-      <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
-        <BottomSelect v-model="progressStage" :options="progressOptions" style="width:170px" />
-        <input v-model.trim="keyword" class="input" placeholder="昵称/手机号" style="flex:1;min-width:140px" />
-        <button class="btn btn-sm" @click="load">查询</button>
-      </div>
-      <div class="muted" style="margin-bottom:10px">共 {{ invitees.total || 0 }} 人 · 已注册 {{ invitees.stats?.total || 0 }} · 已填资料 {{ invitees.stats?.profile || 0 }} · 已实名 {{ invitees.stats?.verified || 0 }} · 已付费 {{ invitees.stats?.paid || 0 }}</div>
-      <div v-if="!items.length" class="empty">暂无邀请的相亲者</div>
-      <div v-for="c in items" :key="c.user_id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
-        <div class="row-between"><strong>{{ c.nickname || '未设置昵称' }}</strong><span class="tag">{{ c.progress_label }}</span></div>
-        <div class="muted" style="margin:4px 0">{{ c.phone }} · 注册 {{ (c.reg_at || '').slice(0, 10) }} · 资料完整度 {{ c.completeness || 0 }}%{{ c.city ? ' · ' + c.city : '' }}</div>
-        <div class="row" style="flex-wrap:wrap;gap:6px">
-          <span v-for="s in stepOptions" :key="s.value" class="tag" :class="c.steps && c.steps[s.value] ? '' : 'tag-gray'">{{ s.label }}</span>
-        </div>
-      </div>
-    </div>
-
     <div v-else-if="tab === 'candidates'" class="card">
       <div class="field">
         <label>以哪位会员为基准计算融合度（可选）</label>
@@ -87,7 +70,7 @@
     <div v-else-if="tab === 'cdks'" class="card">
       <div class="row" style="margin-bottom:10px">
         <input v-model.number="count" class="input" type="number" min="1" max="100" style="width:90px" />
-        <input v-model.trim="batch" class="input" placeholder="批次备注（用于分销归因）" />
+        <input v-model.trim="batch" class="input" placeholder="批次备注（用于邀请归因）" />
         <button class="btn btn-sm" :disabled="busy" @click="issue">生成 CDK</button>
       </div>
       <div v-if="newCodes.length" style="margin-bottom:10px"><div v-for="c in newCodes" :key="c" class="tag">{{ c }}</div></div>
@@ -114,19 +97,12 @@ import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
 const tabs = [
   { k: 'interests', label: '中意单' }, { k: 'arrangements', label: '面约见' },
-  { k: 'invitees', label: '邀请名单' }, { k: 'verifications', label: '人工复核' }, { k: 'crm', label: 'CRM' },
+  { k: 'verifications', label: '人工复核' }, { k: 'crm', label: 'CRM' },
   { k: 'candidates', label: '候选' }, { k: 'cdks', label: 'CDK' },
   { k: 'audit', label: '本地审核日志' }, { k: 'activities', label: '活动' }
 ]
-const tab = ref('interests'), busy = ref(false), items = ref([]), invitees = ref({})
+const tab = ref('interests'), busy = ref(false), items = ref([])
 const stage = ref(''), stageOptions = [{ value: '', label: '全部阶段' }, 'registered', 'active', 'paid', 'matched', 'met', 'deal', 'lost']
-const progressStage = ref(''), keyword = ref('')
-const progressOptions = [
-  { value: '', label: '全部进度' }, { value: 'registered', label: '已注册' }, { value: 'profile', label: '已填资料' },
-  { value: 'verified', label: '已实名' }, { value: 'paid', label: '已付费' },
-  { value: 'interested', label: '已表达中意' }, { value: 'arranged', label: '已安排约见' }, { value: 'met', label: '已面约' }
-]
-const stepOptions = progressOptions.slice(1)
 const count = ref(1), batch = ref(''), newCodes = ref([]), act = ref({ title: '', city: '', address: '' })
 const refUser = ref(''), refList = ref([])
 const refOptions = computed(() => [{ value: '', label: '不指定（默认排序）' }].concat(
@@ -140,13 +116,12 @@ async function load() {
   try {
     const map = {
       interests: '/match/workbench/interests', arrangements: '/match/workbench/arrangements',
-      invitees: '/match/workbench/invitees', verifications: '/match/workbench/verifications', crm: '/match/workbench/crm',
+      verifications: '/match/workbench/verifications', crm: '/match/workbench/crm',
       candidates: '/match/workbench/candidates', cdks: '/match/workbench/cdks',
       audit: '/match/workbench/audit-logs', activities: '/match/activities'
     }
     let query
     if (tab.value === 'crm' && stage.value) query = { stage: stage.value }
-    if (tab.value === 'invitees') query = { stage: progressStage.value, keyword: keyword.value }
     if (tab.value === 'candidates') {
       if (!refList.value.length) {
         const cr = await api.get('/match/workbench/crm', { size: 100 })
@@ -156,7 +131,6 @@ async function load() {
     }
     const r = await api.get(map[tab.value], query)
     items.value = r.items || []
-    if (tab.value === 'invitees') invitees.value = r
   } catch (e) { toast(e.message) }
 }
 async function createArr(i) {

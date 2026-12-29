@@ -42,7 +42,8 @@
       <div class="row-between" style="padding:10px 0;cursor:pointer" @click="signin"><span>每日签到</span><span class="muted">+5 积分 ›</span></div>
       <router-link v-if="acc.role === 'seeker'" class="row-between" to="/me/become-matchmaker" style="padding:10px 0;color:inherit"><span>成为红娘（付费 / CDK 兑换）</span><span class="muted">›</span></router-link>
       <router-link v-if="acc.role === 'matchmaker'" class="row-between" to="/workbench" style="padding:10px 0;color:inherit"><span>红娘工作台</span><span class="muted">›</span></router-link>
-      <router-link v-if="acc.role === 'matchmaker'" class="row-between" to="/distribution" style="padding:10px 0;color:inherit"><span>我的分销与 CDK</span><span class="muted">›</span></router-link>
+      <router-link v-if="acc.role === 'matchmaker'" class="row-between" to="/circle" style="padding:10px 0;color:inherit"><span>相亲团</span><span class="muted">›</span></router-link>
+      <router-link v-if="acc.can_distribute" class="row-between" to="/earnings" style="padding:10px 0;color:inherit"><span>我的收益</span><span class="muted">›</span></router-link>
       <router-link v-if="acc.is_admin" class="row-between" to="/admin" style="padding:10px 0;color:inherit"><span>管理后台</span><span class="muted">›</span></router-link>
       <div class="row-between" style="padding:10px 0;cursor:pointer" @click="logout"><span style="color:var(--t-accent)">退出登录</span><span class="muted">›</span></div>
     </div>

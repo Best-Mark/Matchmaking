@@ -16,7 +16,7 @@
         <BottomSelect v-model="agent_code" :options="matchmakerOptions" placeholder="请选择邀请你的红娘" />
       </div>
       <div v-if="mode === 'register' && seekerDistOpen" class="field">
-        <label>邀请你的相亲者（选填，可为其结算分销佣金）</label>
+        <label>邀请你的相亲者（选填，可为其结算推荐奖励）</label>
         <input v-model.trim="inviter_code" placeholder="填写对方的邀请码" />
       </div>
       <button class="btn" style="width:100%" :disabled="busy" @click="submit">{{ busy ? '请稍候…' : (mode === 'login' ? '登录' : '注册并进入') }}</button>
