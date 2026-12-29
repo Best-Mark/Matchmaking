@@ -505,7 +505,7 @@ function migrate() {
       { code: 'month', name: 'VIP 月卡', days: 30, amount_cents: 9900, level: 1 },
       { code: 'quarter', name: 'VIP 季卡', days: 90, amount_cents: 26900, level: 1 },
       { code: 'year', name: 'SVIP 年卡', days: 365, amount_cents: 89900, level: 2 },
-      { code: 'svip_month', name: 'SVIP 红娘会员', days: 30, amount_cents: 29900, level: 2 }
+      { code: 'svip_month', name: 'SVIP 月卡', days: 30, amount_cents: 29900, level: 2 }
     ])],
     ['point_redeem_cost', '500'],
     ['point_redeem_days', '1'],
@@ -686,6 +686,19 @@ function migrate() {
       }
     } catch (e) {} // 脏 JSON 保留给后台修正，不阻断启动
     run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['credit_pack_renamed_v1', '1', ts])
+  }
+  // 一次性存量套餐文案自愈：「SVIP 红娘会员」实为 SVIP 月卡，按当前权益口径修正名称，不改 code 与订单归因
+  if (!cfg('plan_svip_name_v1', '')) {
+    try {
+      const plans = JSON.parse(cfg('plans', '[]'))
+      if (Array.isArray(plans) && plans.length) {
+        const next = plans.map(p => (p && p.code === 'svip_month' && p.name === 'SVIP 红娘会员')
+          ? Object.assign({}, p, { name: 'SVIP 月卡' }) : p)
+        run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
+          ['plans', JSON.stringify(next), ts])
+      }
+    } catch (e) {} // 脏 JSON 保留给后台修正，不阻断启动
+    run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['plan_svip_name_v1', '1', ts])
   }
 }
 migrate()

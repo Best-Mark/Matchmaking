@@ -2,7 +2,7 @@
   <div class="page">
     <h2 class="title">会员订阅</h2>
     <div class="card">
-      <div class="row-between"><strong>当前身份</strong><span class="tag">{{ m.active ? (m.vip_level >= 2 ? 'SVIP 红娘会员' : 'VIP 尊享会员') : '免费会员' }}</span></div>
+      <div class="row-between"><strong>当前身份</strong><span class="tag">{{ m.active ? (m.vip_level >= 2 ? 'SVIP 尊享会员' : 'VIP 尊享会员') : '免费会员' }}</span></div>
       <div class="muted" style="margin-top:6px">有效期至：{{ m.vip_expires_at ? m.vip_expires_at.slice(0, 10) : '—' }} · 积分 {{ m.points || 0 }} · 礼遇值 {{ m.credit_balance || 0 }}</div>
       <div class="row" style="margin-top:10px;flex-wrap:wrap">
         <router-link to="/me?recharge=1" class="btn btn-ghost btn-sm">礼遇值充值 ›</router-link>
