@@ -19,19 +19,20 @@ const withdrawAccess = [authRequired, (req, res, next) => {
 }]
 
 // 红娘工作台
-router.get('/workbench/crm', ...MM, (req, res) => res.json({ items: match.crmList(req.query) }))
+router.get('/workbench/crm', ...MM, (req, res) => res.json({ items: match.crmList(req.query, req.user) }))
 router.put('/workbench/crm/:userId', ...MM, asyncHandler((req, res) =>
-  res.json(match.updateCrm(req.params.userId, req.body || {}))))
+  res.json(match.updateCrm(req.params.userId, req.body || {}, req.user))))
 router.get('/workbench/candidates', ...MM, (req, res) =>
   res.json({ items: match.recommendCandidates(req.user.id, req.query) }))
 router.get('/workbench/fusion', ...MM, (req, res) =>
-  res.json(match.fusionDetail(req.query.user_a, req.query.user_b)))
+  res.json(match.fusionDetail(req.query.user_a, req.query.user_b, req.user)))
 router.get('/workbench/verifications', ...MM, (req, res) =>
-  res.json({ items: match.pendingVerifications() }))
+  res.json({ items: match.pendingVerifications(req.user) }))
 router.post('/workbench/verifications/:id/review', ...MM, asyncHandler((req, res) =>
   res.json(profile.reviewVerification(req.user.id, req.params.id, req.body || {}))))
-router.get('/workbench/audit-logs', ...MM, (req, res) =>
-  res.json({ items: localAudit.allAuditLogs(100) }))
+router.get('/workbench/audit-logs', ...MM, (req, res) => res.json({
+  items: req.user.is_admin ? localAudit.allAuditLogs(100) : localAudit.auditLogsOfOperator(req.user.id, 100)
+}))
 
 // 中意单 & 单/双红娘面约见
 router.get('/workbench/interests', ...MM, (req, res) =>

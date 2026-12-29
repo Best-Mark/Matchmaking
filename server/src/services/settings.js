@@ -233,12 +233,13 @@ const GROUPS = [
       { key: 'provider_pay_provider', label: '支付服务商', type: 'text', options: true },
       { key: 'provider_pay_url', label: '支付网关地址（custom 时填写）', type: 'url' },
       { key: 'provider_pay_key', label: '支付商户密钥（只写不回显）', type: 'password' },
+      { key: 'provider_pay_notify_secret', label: '支付回调验签密钥（只写不回显，留空用站点密钥）', type: 'password' },
       { key: 'provider_pay_app_id', label: '支付 AppID / 支付宝 AppID', type: 'text' },
       { key: 'provider_pay_mch_id', label: '微信支付商户号 MchID', type: 'text' },
       { key: 'provider_sms_enabled', label: '启用短信验证码', type: 'switch' },
       { key: 'provider_sms_provider', label: '短信服务商', type: 'text', options: true, hint: '留空按自定义端点' },
       { key: 'provider_sms_url', label: '短信服务地址（custom 时填写）', type: 'url' },
-      { key: 'provider_sms_access_key_id', label: '短信 AccessKey ID / SecretId', type: 'text' },
+      { key: 'provider_sms_access_key_id', label: '短信 AccessKey ID / SecretId（只写不回显）', type: 'password' },
       { key: 'provider_sms_access_key_secret', label: '短信 AccessKey Secret / SecretKey（只写不回显）', type: 'password' },
       { key: 'provider_sms_sign_name', label: '短信签名', type: 'text' },
       { key: 'provider_sms_template_code', label: '短信模板 CODE / 模板 ID', type: 'text' },
@@ -459,6 +460,12 @@ function prettyJson(s) {
 
 // 套餐/充值档位/礼物目录的 code 是订单与流水关联的内部主键，由服务端自动生成并保留存量值，后台不暴露手填
 const CODE_PREFIX = { plans: 'plan', credit_recharge_packs: 'pack', gift_catalog: 'gift' }
+// 比例类参数后台保存即限幅，杜绝写入 2 倍抽佣等脏值
+const RATE_MAX = {
+  distribution_level1_rate: 1, distribution_level2_rate: 1, distribution_level3_rate: 1,
+  seeker_distribution_rate: 1, withdraw_fee_rate: 1,
+  gift_tip_commission_rate: 0.5, gift_settle_commission_rate: 0.5, commission_settle_fee_rate: 0.5
+}
 function normalizeCodes(key, rawJson) {
   const prefix = CODE_PREFIX[key]
   if (!prefix) return rawJson
@@ -487,7 +494,10 @@ function set(key, rawValue, { allowNew = false, clear = false } = {}) {
     let v = rawValue
     if (f.type === 'number') {
       v = Number(v)
-      if (!Number.isFinite(v) || v < 0) throw Object.assign(new Error(f.label + '须为非负数字'), { status: 400 })
+      const maxRate = RATE_MAX[key]
+      if (!Number.isFinite(v) || v < 0 || (maxRate !== undefined && v > maxRate)) {
+        throw Object.assign(new Error(f.label + (maxRate !== undefined ? ('须在 0~' + maxRate + ' 之间') : '须为非负数字')), { status: 400 })
+      }
       v = String(v)
     } else if (f.type === 'switch') {
       v = (v === true || v === '1' || v === 1 || v === 'true') ? '1' : '0'
@@ -496,7 +506,22 @@ function set(key, rawValue, { allowNew = false, clear = false } = {}) {
       v = normalizeCodes(key, JSON.stringify(JSON.parse(v)))
     } else if (f.type === 'url') {
       v = String(v || '').trim().slice(0, 500)
-      if (v && !/^https?:\/\//.test(v)) throw Object.assign(new Error('服务地址须以 http:// 或 https:// 开头'), { status: 400 })
+      if (v) {
+        let u
+        try { u = new URL(v) } catch (e) { throw Object.assign(new Error('服务地址格式无效'), { status: 400 }) }
+        if (u.username || u.password) throw Object.assign(new Error('服务地址不得包含账号密码'), { status: 400 })
+        const h = u.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+        const localDev = h === 'localhost' || h === '127.0.0.1'
+        if (u.protocol !== 'https:' && !(u.protocol === 'http:' && localDev)) {
+          throw Object.assign(new Error('外部服务地址必须使用 https://'), { status: 400 })
+        }
+        if (h === '::1' || h === '0.0.0.0') {
+          throw Object.assign(new Error('服务地址不可指向内网'), { status: 400 })
+        }
+        if (/^10\.|^192\.168\.|^169\.254\.|^172\.(1[6-9]|2\d|3[01])\./.test(h)) {
+          throw Object.assign(new Error('服务地址不可指向内网'), { status: 400 })
+        }
+      }
     } else {
       v = String(v == null ? '' : v).slice(0, 20000)
     }

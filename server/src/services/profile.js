@@ -259,10 +259,14 @@ const VERIFY_TYPES = ['realname', 'education', 'occupation', 'asset', 'house', '
 function formatVerification(v) {
   if (!v) return v
   const fields = jsonParse(v.ocr_fields, {})
-  if (fields.id_no) { fields.id_no_mask = ocrService.maskId(fields.id_no); delete fields.id_no }
-  return Object.assign({}, v, {
-    ocr: { engine: v.ocr_engine || '', status: v.ocr_status || '', text: v.ocr_text || '', fields }
-  })
+  if (fields.id_no) fields.id_no_mask = ocrService.maskId(fields.id_no)
+  delete fields.id_no
+  const safe = Object.assign({}, v)
+  // 原始 OCR 全文/结构化列不直接下发，统一经脱敏后的 ocr 对象输出
+  delete safe.ocr_text
+  delete safe.ocr_fields
+  safe.ocr = { engine: v.ocr_engine || '', status: v.ocr_status || '', text: ocrService.redactText(v.ocr_text), fields }
+  return safe
 }
 
 async function submitVerification(userId, { type, real_name, id_no, material_url }) {
@@ -270,6 +274,9 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
   ensureProfile(userId)
   const id = uid('v_')
   const srcUrl = String(material_url || '').trim().slice(0, 500)
+  if (!/^\/uploads\/[A-Za-z0-9._-]+$/.test(srcUrl) || srcUrl.includes('..')) {
+    throw Object.assign(new Error('请先拍照或上传认证材料'), { status: 400 })
+  }
   // OCR 识别认证材料：抽取的字段仅作辅助回填，最终以本地审核与用户手动确认为准
   const ocr = srcUrl
     ? await ocrService.recognizeMaterial({ url: srcUrl, type }).catch(e => ({ ok: false, engine: '', status: 'failed', text: '', fields: {}, reason: e.message }))
@@ -303,7 +310,7 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
     run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,review_note,ocr_engine,ocr_status,ocr_text,ocr_fields,created_at,reviewed_at)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, status, String(real_name || '').slice(0, 40), mask,
       srcUrl, provider, result, local.reasons.join('；'), ocr.engine || '', ocr.status || '',
-      String(ocr.text || '').slice(0, 2000), JSON.stringify(ocrService.storedFields(ocrFields)), now(),
+      ocrService.redactText(ocr.text), JSON.stringify(ocrService.storedFields(ocrFields)), now(),
       status === 'pending' ? null : now()])
     if (status === 'approved') {
       run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [userId, type, now()])
@@ -334,6 +341,12 @@ function reviewVerification(reviewerId, id, { decision, note }) {
   if (!['approved', 'rejected'].includes(decision)) throw Object.assign(new Error('审核结论无效'), { status: 400 })
   const v = get('SELECT * FROM verifications WHERE id=?', [id])
   if (!v) throw Object.assign(new Error('认证记录不存在'), { status: 404 })
+  const reviewer = get('SELECT id,is_admin FROM users WHERE id=?', [reviewerId]) || { id: reviewerId }
+  if (!reviewer.is_admin) {
+    const owned = get(`SELECT 1 FROM users u LEFT JOIN crm_profiles c ON c.user_id=u.id
+                       WHERE u.id=? AND (u.agent_matchmaker_id=? OR c.matchmaker_id=?)`, [v.user_id, reviewerId, reviewerId])
+    if (!owned) throw Object.assign(new Error('无权审核非名下相亲者的认证'), { status: 403 })
+  }
   tx(() => {
     run('UPDATE verifications SET status=?, review_note=?, reviewer_id=?, reviewed_at=? WHERE id=?',
       [decision, String(note || '').slice(0, 300), reviewerId, now(), id])

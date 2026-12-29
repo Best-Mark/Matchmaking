@@ -18,12 +18,16 @@ function validCoords(lat, lng) {
   return Number.isFinite(la) && Number.isFinite(ln) && Math.abs(la) <= 90 && Math.abs(ln) <= 180 && !(la === 0 && ln === 0)
 }
 
-// 从请求推导公网客户端 IP；本地/私网返回空串（避免拿服务端出口 IP 冒充用户城市）
+const PRIVATE_IP_RE = /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|::1$|::$|fc00:|fd[0-9a-f]{2}:|fe80:|localhost$)/i
+
+// 从请求推导公网客户端 IP；多项 X-Forwarded-For 取最右侧公网 IP，防首项伪造，私网一律返回空串
 function clientIp(req) {
-  const raw = (req && (req.headers && (req.headers['x-forwarded-for'] || req.headers['x-real-ip']) || (req.socket && req.socket.remoteAddress))) || ''
-  const ip = String(raw).split(',')[0].trim().replace(/^::ffff:/, '')
-  if (!ip || /^(127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|::1$|localhost$)/i.test(ip)) return ''
-  return ip.slice(0, 64)
+  const h = (req && req.headers) || {}
+  const chain = [String(h['x-forwarded-for'] || '').split(','), String(h['x-real-ip'] || ''),
+    String((req && req.socket && req.socket.remoteAddress) || '')].flat()
+  const publics = chain.map(s => String(s || '').trim().replace(/^::ffff:/, '').replace(/^\[|\]$/g, ''))
+    .filter(ip => ip && ip.length <= 64 && !PRIVATE_IP_RE.test(ip) && /^[0-9a-f.:]+$/i.test(ip))
+  return publics.length ? publics[publics.length - 1] : ''
 }
 
 function httpGetJson(url, timeoutMs = 3500) {
@@ -165,10 +169,23 @@ async function freeIpLocate(api, ip) {
 
 // IP 定位：高德 Web Key 优先，与免费 IP API 并发竞速；无公网客户端 IP 或全败回落兜底城市中心（永不为空）
 // 注意：缺少公网客户端 IP 时不调外部 IP API，否则会把「服务器出口 IP」误当成用户所在城市
+// 匿名高频定位节流：同 IP 结果缓存 10 分钟，全局外部定位调用限 60 次/分钟，防止刷爆付费地图 Key
+const ipLocateCache = new Map()
+const ipRate = { window: 0, count: 0 }
+const IP_CACHE_TTL = 10 * 60 * 1000
+const IP_RATE_LIMIT = 60
+
 async function ipLocate(req) {
   const conf = settings.mapConfig()
   const ip = clientIp(req)
   if (!conf.geoEnabled || !ip) return cityCenter(conf.defaultCity)
+  const cacheKey = [ip, conf.provider, conf.amapKey ? conf.amapKey.slice(-6) : '', conf.tencentKey ? conf.tencentKey.slice(-6) : ''].join('|')
+  const cached = ipLocateCache.get(cacheKey)
+  if (cached && cached.at > Date.now()) return cached.value
+  const nowMs = Date.now()
+  if (nowMs - ipRate.window > 60000) { ipRate.window = nowMs; ipRate.count = 0 }
+  if (ipRate.count >= IP_RATE_LIMIT) return cityCenter(conf.defaultCity)
+  ipRate.count++
   const tasks = []
   if (conf.provider === 'tencent' && conf.tencentKey) {
     tasks.push(() => tencentIp(ip))
@@ -188,8 +205,10 @@ async function ipLocate(req) {
   }
   for (const api of FREE_IP_APIS) tasks.push(() => freeIpLocate(api, ip))
   const hit = await firstValid(tasks)
-  if (hit && validCoords(hit.lat, hit.lng)) return hit
-  return cityCenter(conf.defaultCity)
+  const result = (hit && validCoords(hit.lat, hit.lng)) ? hit : cityCenter(conf.defaultCity)
+  if (ipLocateCache.size > 500) ipLocateCache.clear()
+  ipLocateCache.set(cacheKey, { at: Date.now() + IP_CACHE_TTL, value: result })
+  return result
 }
 
 // 管理后台连通自检专用：探测 Key/外部网络是否可用，不冒充真实用户定位

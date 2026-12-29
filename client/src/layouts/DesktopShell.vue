@@ -27,11 +27,11 @@
 import { computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { navForRole, NAV } from '../config/nav'
-import { currentUser, clearToken, saveUser } from '../utils/auth'
+import { currentUser, clearToken, saveUser, authVersion } from '../utils/auth'
 import { unread, refreshUnread } from '../utils/notifications'
 const route = useRoute()
 const router = useRouter()
-const user = computed(() => currentUser())
+const user = computed(() => { void authVersion.value; return currentUser() })
 const items = computed(() => navForRole(user.value))
 const currentLabel = computed(() => (NAV.find(n => n.path === route.path) || (route.path === '/notifications' ? { label: '通知中心' } : {})).label || '同城缘')
 function logout() { clearToken(); saveUser(null); router.push('/login') }

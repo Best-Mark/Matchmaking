@@ -29,10 +29,12 @@ export async function request(method, path, body, opts = {}) {
   let data = null
   try { data = await res.json() } catch (e) { data = {} }
   if (!res.ok) {
-    if (res.status === 401 && !opts.silentAuth && !opts.noRedirect) {
-      const hadToken = !!token
-      if (hadToken) { clearToken(); saveUser(null) }
-      loginPrompt.message = hadToken ? '登录已过期，请重新登录' : (data.error || '请先登录后继续')
+    // 401 统一清会话只针对「令牌失效」，登录接口密码错误绝不踢掉当前已登录态
+    const isAuthEntry = path.startsWith('/auth/login') || path.startsWith('/auth/register')
+    if (res.status === 401 && !opts.silentAuth && !opts.noRedirect && !isAuthEntry) {
+      const expired = data.code === 'TOKEN_EXPIRED'
+      if (expired && token) { clearToken(); saveUser(null) }
+      loginPrompt.message = expired ? '登录已过期，请重新登录' : (data.error || '请先登录后继续')
       loginPrompt.open = true
     }
     const err = new Error(data.error || '请求失败（' + res.status + '）')
@@ -43,11 +45,37 @@ export async function request(method, path, body, opts = {}) {
   return data
 }
 
+const OPTION_KEYS = ['silentAuth', 'noRedirect']
+function splitOpts(paramsOrOpts, opts) {
+  const isOptions = o => o && typeof o === 'object' && OPTION_KEYS.some(k => k in o) &&
+    Object.keys(o).every(k => OPTION_KEYS.includes(k))
+  if (isOptions(paramsOrOpts)) return { params: null, opts: Object.assign({}, paramsOrOpts, opts || {}) }
+  return { params: paramsOrOpts || null, opts: opts || {} }
+}
+function queryOf(params) {
+  if (!params || typeof params !== 'object') return ''
+  const q = new URLSearchParams()
+  for (const k of Object.keys(params)) {
+    const v = params[k]
+    if (v === undefined || v === null || v === '') continue
+    q.append(k, typeof v === 'object' ? JSON.stringify(v) : String(v))
+  }
+  const s = q.toString()
+  return s ? '?' + s : ''
+}
+
 export const api = {
-  get: (p, o) => request('GET', p, undefined, o),
+  // 支持 api.get(path, queryParams, opts) 与 api.get(path, opts) 两种调用
+  get: (p, paramsOrOpts, opts) => {
+    const s = splitOpts(paramsOrOpts, opts)
+    return request('GET', p + queryOf(s.params), undefined, s.opts)
+  },
   post: (p, b, o) => request('POST', p, b, o),
   put: (p, b, o) => request('PUT', p, b, o),
-  del: (p, o) => request('DELETE', p, undefined, o)
+  del: (p, paramsOrOpts, opts) => {
+    const s = splitOpts(paramsOrOpts, opts)
+    return request('DELETE', p + queryOf(s.params), undefined, s.opts)
+  }
 }
 
 // 本地图片上传：浏览器读为 dataUrl → /api/upload 服务端归一化并返回站内 URL

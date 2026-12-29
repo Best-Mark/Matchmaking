@@ -124,7 +124,7 @@
 | POST | /orders/matchmaker | 红娘入驻订单 |
 | POST | /orders/:id/pay | 支付确认（幂等激活并结算分佣） |
 | POST | /redeem-points | 积分兑换时长 |
-| POST | /notify | 第三方支付网关异步回调入口（幂等） |
+| POST | /notify | 第三方支付网关异步回调入口：仅启用真实支付网关时开放，须带 `X-Pay-Timestamp`（±5 分钟）与 `X-Pay-Sign`（HMAC-SHA256(`order_id|trade_no|timestamp`, `provider_pay_notify_secret` 或站点密钥)），验签后幂等激活 |
 
 ## 通知中心 `/api/notifications`（登录用户）
 | 方法 | 路径 | 说明 |

@@ -211,6 +211,9 @@ async function resolvePort(preferred = 3000, count = 20) {
   if (!(await probeTcpPort(start))) return { port: start, mode: 'free', shifted_from: null, health: null }
   const next = await findFreePort(start + 1, count)
   if (!next) return { port: start, mode: 'conflict', shifted_from: null, health: null }
+  // 顺延端口上若已有本项目实例则直接复用，避免重复启动两个同库进程
+  const shiftedHealth = await checkProjectHealth(next)
+  if (shiftedHealth.isProject) return { port: next, mode: 'reuse', shifted_from: start, health: shiftedHealth }
   return { port: next, mode: 'shifted', shifted_from: start, health: null }
 }
 

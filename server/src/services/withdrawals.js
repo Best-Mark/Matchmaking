@@ -86,10 +86,17 @@ function review(id, { decision, note } = {}, reviewerId) {
   const row = get('SELECT * FROM withdrawals WHERE id=?', [id])
   if (!row) throw Object.assign(new Error('提现申请不存在'), { status: 404 })
   if (row.status !== 'pending') throw Object.assign(new Error('该申请已处理'), { status: 409 })
-  const changed = run('UPDATE withdrawals SET status=?, review_note=?, reviewer_id=?, updated_at=? WHERE id=? AND status=?',
-    [decision, String(note || '').slice(0, 300), reviewerId, now(), id, 'pending'])
+  let changed
+  tx(() => {
+    changed = run('UPDATE withdrawals SET status=?, review_note=?, reviewer_id=?, updated_at=? WHERE id=? AND status=?',
+      [decision, String(note || '').slice(0, 300), reviewerId, now(), id, 'pending'])
+    // 驳回释放预占金额时同步冲正手续费台账，保证 cent 台账与申请/审核状态守恒
+    if (changed.changes > 0 && decision === 'rejected' && (row.fee_cents || 0) > 0) {
+      fees.ledger({ userId: row.agent_id, kind: 'withdraw_fee', refId: id + ':revert', amount: -row.fee_cents, unit: 'cent', rate: 0, note: '提现驳回·手续费冲正' })
+    }
+  })
   if (changed.changes > 0) {
-    riskLog.log(row.agent_id, 'withdraw_review', '提现 ' + id + ' 审核 ' + decision + ' 金额 ' + row.amount_cents + ' 分')
+    riskLog.log(row.agent_id, 'withdraw_review', '提现 ' + id + ' 审核 ' + decision + ' 金额 ' + row.amount_cents + ' 分' + (decision === 'rejected' && row.fee_cents ? ('，冲正手续费 ' + row.fee_cents + ' 分') : ''))
     notifications.push(row.agent_id, {
       type: 'withdrawal_reviewed', title: decision === 'approved' ? '提现审核通过' : '提现申请已驳回',
       body: '金额 ¥' + (row.amount_cents / 100).toFixed(2) + (note ? ('；备注：' + String(note).slice(0, 100)) : ''),

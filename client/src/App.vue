@@ -25,7 +25,7 @@ import DesktopShell from './layouts/DesktopShell.vue'
 import LoginPrompt from './components/LoginPrompt.vue'
 import { isPC } from './utils/device'
 import { navForRole } from './config/nav'
-import { currentUser, getToken } from './utils/auth'
+import { currentUser, getToken, authVersion } from './utils/auth'
 import { unread, refreshUnread } from './utils/notifications'
 
 const route = useRoute()
@@ -41,8 +41,8 @@ provide('refreshUnread', refreshUnread)
 
 const usePC = computed(() => isPC() && !route.meta.standalone && route.path !== '/profile/' + route.params.id)
 const showTabbar = computed(() => !route.meta.standalone && !['/profile/' + route.params.id, '/me/profile', '/me/account', '/me/membership', '/notifications'].includes(route.path))
-const showBell = computed(() => !!getToken() && !route.meta.standalone && route.path !== '/login')
-const tabs = computed(() => navForRole(currentUser(), true))
+const showBell = computed(() => { void authVersion.value; return !!getToken() && !route.meta.standalone && route.path !== '/login' })
+const tabs = computed(() => { void authVersion.value; return navForRole(currentUser(), true) })
 
 watch(() => route.fullPath, () => refreshUnread())
 onMounted(refreshUnread)

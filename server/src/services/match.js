@@ -15,13 +15,34 @@ function ensureCrm(userId) {
     [userId, 'registered', '[]', '', now()])
 }
 
-function crmList({ stage, keyword, page = 1, size = 20 } = {}) {
+// 数据归属隔离：红娘仅可操作名下相亲者（归属红娘/CRM 负责人），平台管理员可全站管理
+function scopeOf(operator, aliasU = 'u', aliasC = 'c') {
+  if (operator && operator.is_admin) return { sql: '', params: [] }
+  const id = (operator && operator.id) || ''
+  return {
+    sql: ` AND (${aliasU}.agent_matchmaker_id=? OR ${aliasC}.matchmaker_id=?)`,
+    params: [id, id]
+  }
+}
+
+function assertOwner(operator, userId) {
+  if (operator && operator.is_admin) return
+  const u = get('SELECT id,agent_matchmaker_id FROM users WHERE id=?', [userId])
+  const c = get('SELECT matchmaker_id FROM crm_profiles WHERE user_id=?', [userId])
+  if (!u || (u.agent_matchmaker_id !== operator.id && (!c || c.matchmaker_id !== operator.id))) {
+    throw Object.assign(new Error('无权操作非名下相亲者'), { status: 403 })
+  }
+}
+
+function crmList({ stage, keyword, page = 1, size = 20 } = {}, operator) {
   let sql = 'SELECT c.*, u.nickname, u.phone, u.vip_level, u.created_at AS reg_at FROM crm_profiles c JOIN users u ON u.id=c.user_id WHERE 1=1'
-  const params = []
+  const scope = scopeOf(operator)
+  sql += scope.sql
+  const params = scope.params.slice()
   if (stage && STAGES.includes(stage)) { sql += ' AND c.stage=?'; params.push(stage) }
   if (keyword) { sql += ' AND (u.nickname LIKE ? OR u.phone LIKE ? OR c.internal_tags LIKE ?)'; const k = '%' + keyword + '%'; params.push(k, k, k) }
   sql += ' ORDER BY c.updated_at DESC LIMIT ? OFFSET ?'
-  params.push(size, (page - 1) * size)
+  params.push(Math.min(100, Math.max(1, Number(size) || 20)), Math.max(0, (Number(page) - 1) * Math.min(100, Math.max(1, Number(size) || 20))))
   const rows = all(sql, params)
   return rows.map(r => Object.assign({}, r, {
     internal_tags: jsonParse(r.internal_tags, []), stage_label: STAGE_LABELS[r.stage] || r.stage,
@@ -29,7 +50,11 @@ function crmList({ stage, keyword, page = 1, size = 20 } = {}) {
   }))
 }
 
-function updateCrm(userId, { stage, internal_tags, note, matchmaker_id }) {
+function updateCrm(userId, { stage, internal_tags, note, matchmaker_id }, operator) {
+  assertOwner(operator, userId)
+  if (matchmaker_id !== undefined && !operator.is_admin && matchmaker_id !== operator.id) {
+    throw Object.assign(new Error('无权将相亲者转派给其他红娘'), { status: 403 })
+  }
   ensureCrm(userId)
   if (stage && !STAGES.includes(stage)) throw Object.assign(new Error('生命周期状态无效'), { status: 400 })
   const sets = [], params = []
@@ -43,12 +68,15 @@ function updateCrm(userId, { stage, internal_tags, note, matchmaker_id }) {
 }
 
 function recommendCandidates(matchmakerId, { city, gender, min_age, max_age, education, stage, for_user, limit = 30 } = {}) {
+  const operator = get('SELECT id,is_admin FROM users WHERE id=?', [matchmakerId]) || { id: matchmakerId }
   const year = new Date().getFullYear()
   let sql = `SELECT p.user_id, p.gender, p.birth_year, p.city, p.education, p.occupation, p.income, p.about,
              p.completeness, c.stage, c.internal_tags, u.vip_level, u.nickname
              FROM profiles p JOIN users u ON u.id=p.user_id
              LEFT JOIN crm_profiles c ON c.user_id=p.user_id WHERE u.status='active'`
-  const params = []
+  const scope = scopeOf(operator)
+  sql += scope.sql
+  const params = scope.params.slice()
   if (city) { sql += ' AND p.city=?'; params.push(city) }
   if (gender) { sql += ' AND p.gender=?'; params.push(Number(gender)) }
   if (education) { sql += ' AND p.education=?'; params.push(education) }
@@ -67,7 +95,9 @@ function recommendCandidates(matchmakerId, { city, gender, min_age, max_age, edu
 }
 
 // 红娘精确融合度明细：两位相亲者之间计算，含逐项得分与共同标签
-function fusionDetail(userA, userB) {
+function fusionDetail(userA, userB, operator) {
+  assertOwner(operator, userA)
+  assertOwner(operator, userB)
   const a = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [userA])
   const b = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [userB])
   if (!a || !b || a.id === b.id) throw Object.assign(new Error('请选择两位不同的有效相亲者'), { status: 400 })
@@ -122,9 +152,14 @@ function allIntros() {
   return all('SELECT * FROM matchmaker_intros ORDER BY created_at DESC LIMIT 50')
 }
 
-function pendingVerifications() {
-  return all("SELECT * FROM verifications WHERE status='pending' ORDER BY created_at ASC LIMIT 100")
-    .map(v => Object.assign({}, v, { user: publicProfile(v.user_id, null) }))
+function pendingVerifications(operator) {
+  let sql = `SELECT v.id,v.user_id,v.type,v.status,v.real_name,v.id_no_mask,v.material_url,v.provider,v.provider_result,v.review_note,v.ocr_engine,v.ocr_status,v.created_at
+             FROM verifications v JOIN users u ON u.id=v.user_id
+             LEFT JOIN crm_profiles c ON c.user_id=v.user_id
+             WHERE v.status='pending'`
+  const scope = scopeOf(operator, 'u', 'c')
+  sql += scope.sql + ' ORDER BY v.created_at ASC LIMIT 100'
+  return all(sql, scope.params).map(v => Object.assign({}, v, { user: publicProfile(v.user_id, null) }))
 }
 
 // 线下活动

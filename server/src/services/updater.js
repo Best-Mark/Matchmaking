@@ -268,15 +268,24 @@ async function performUpdate(c = getConfig()) {
         log.push('H5 前端已重新构建')
       }
     } catch (e) {
-      // 自愈：重建失败回滚到更新前，避免「代码新、产物旧」的不一致状态
+      // 自愈：重建失败回滚到更新前，并恢复更新前暂存的本地改动
       try { await git(['reset', '--hard', before]) } catch (rb) { console.error('[Updater] 回滚失败:', rb.message) }
+      if (stashed) {
+        try { await git(['stash', 'pop']) } catch (rb) { console.error('[Updater] 回滚后恢复暂存失败，stash 仍保留:', rb.message) }
+      }
       throw Object.assign(new Error(`更新后重建失败，已回滚代码：${e.message}`), { status: 500 })
+    }
+    // 更新成功恢复更新前暂存的本地改动；冲突时保留 stash 供人工处理，不阻断已生效更新
+    if (stashed) {
+      try { await git(['stash', 'pop']); log.push('已恢复更新前本地改动') }
+      catch (e) { console.error('[Updater] 更新成功但恢复暂存冲突，stash 仍保留:', e.message) }
     }
     const restartRequired = files.some(p => p.startsWith('server/'))
     const result = {
       kind: 'apply', updated: true, from: before.slice(0, 8), to: after.slice(0, 8),
       version: currentVersion(), changed: files, log,
-      restartRequired, restartScheduled: false
+      restartRequired, restartScheduled: false,
+      notice: restartRequired && !process.env.pm_id ? '服务端代码已更新，请手动重启服务以加载新代码' : ''
     }
     result.checkedAt = remember(result)
     if (restartRequired && process.env.pm_id) {

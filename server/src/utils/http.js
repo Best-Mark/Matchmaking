@@ -9,7 +9,8 @@ function externalJson(url, { method = 'GET', body, timeout = config.EXTERNAL_TIM
     let u
     try { u = new URL(url) } catch (e) { return reject(new Error('外部服务地址无效')) }
     const lib = u.protocol === 'https:' ? https : http
-    const payload = body === undefined ? null : JSON.stringify(body)
+    // 云厂商表单签名体是原始字符串，绝不能二次 JSON 序列化
+    const payload = body === undefined ? null : (typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body))
     const req = lib.request(u, {
       method,
       timeout,

@@ -15,35 +15,82 @@ const cache = new Map()
 const MAX_BYTES = 4 * 1024 * 1024
 const FETCH_TIMEOUT = 4000
 
-function sign(src) {
-  return crypto.createHmac('sha256', String(config.TOKEN_SECRET)).update('blur:' + src).digest('hex').slice(0, 24)
+const MAX_TTL = 3600
+const MIN_TTL = 60
+
+// 签名绑定图片地址 + 模糊参数 + 有效期；<img> 请求不携带 Authorization，故不绑定查看者
+function canonicalOf({ u, s, b, e }) {
+  return 'blur:' + [u, s, b, e].join('|')
+}
+function sign(paramsOrPayload) {
+  const payload = typeof paramsOrPayload === 'string' ? paramsOrPayload : canonicalOf(paramsOrPayload)
+  return crypto.createHmac('sha256', String(config.TOKEN_SECRET)).update(payload).digest('hex').slice(0, 24)
 }
 
-function verify(src, sig) {
-  const a = Buffer.from(String(sig || '')), b = Buffer.from(sign(src))
-  return a.length === b.length && crypto.timingSafeEqual(a, b)
+function verify(params, sig) {
+  if (!params || !params.u) return false
+  const e = Number(params.e), s = Number(params.s), b = Number(params.b)
+  const nowSec = Math.floor(Date.now() / 1000)
+  if (!Number.isInteger(e) || e < nowSec - 300 || e > nowSec + MAX_TTL) return false
+  if (!Number.isInteger(s) || s < 32 || s > 480) return false
+  if (!Number.isInteger(b) || b < 4 || b > 30) return false
+  const payload = canonicalOf({ u: String(params.u).slice(0, 500), s, b, e })
+  const a = Buffer.from(String(sig || '')), bb = Buffer.from(sign(payload))
+  return a.length === bb.length && crypto.timingSafeEqual(a, bb)
 }
 
 // 生成签名后的模糊图 URL（仅由服务端构造，客户端无法伪造或请求清晰原图）
-function blurUrl(src, { size = 240, blur = 14 } = {}) {
+function blurUrl(src, { size = 240, blur = 14, ttl = MAX_TTL } = {}) {
   if (!src || typeof src !== 'string') return ''
   const s = Math.max(32, Math.min(480, Math.round(Number(size) || 240)))
   const b = Math.max(4, Math.min(30, Math.round(Number(blur) || 14)))
+  const e = Math.floor(Date.now() / 1000) + Math.max(MIN_TTL, Math.min(MAX_TTL, Math.round(Number(ttl) || MAX_TTL)))
   const u = src.slice(0, 500)
-  return `/api/profile/blur?u=${encodeURIComponent(u)}&s=${s}&b=${b}&sig=${sign(u)}`
+  const params = { u, s, b, e }
+  return `/api/profile/blur?u=${encodeURIComponent(u)}&s=${s}&b=${b}&e=${e}&sig=${sign(params)}`
+}
+
+function isPrivateIPv4(h) {
+  if (!/^\d+\.\d+\.\d+\.\d+$/.test(h)) return false
+  const p = h.split('.').map(Number)
+  if (p.some(n => n < 0 || n > 255)) return true
+  if (p[0] === 10 || p[0] === 127 || p[0] === 0 || (p[0] === 169 && p[1] === 254)) return true
+  if (p[0] === 192 && p[1] === 168) return true
+  if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true
+  if (p[0] === 100 && p[1] >= 64 && p[1] <= 127) return true
+  if (p[0] === 192 && p[1] === 0 && p[2] === 0) return true
+  if (p[0] === 198 && (p[1] === 18 || p[1] === 19)) return true
+  if (p[0] >= 224) return true
+  return false
+}
+
+function isPrivateIPv6(h) {
+  if (!h.includes(':')) return false
+  const halves = h.split('::')
+  if (halves.length > 2) return true
+  const parse = part => part ? part.split(':').map(x => parseInt(x, 16)) : []
+  const left = parse(halves[0]), right = halves.length === 2 ? parse(halves[1]) : []
+  const groups = halves.length === 2
+    ? left.concat(new Array(Math.max(0, 8 - left.length - right.length)).fill(0), right)
+    : left
+  if (groups.length !== 8 || groups.some(n => !Number.isInteger(n) || n < 0 || n > 0xffff)) return true
+  if (groups.slice(0, 5).every(n => n === 0) && groups[5] === 0xffff) {
+    return isPrivateIPv4([groups[6] >> 8, groups[6] & 255, groups[7] >> 8, groups[7] & 255].join('.'))
+  }
+  if (groups.every(n => n === 0) || (groups.slice(0, 7).every(n => n === 0) && groups[7] === 1)) return true
+  if ((groups[0] & 0xfe00) === 0xfc00) return true // fc00::/7 ULA
+  if ((groups[0] & 0xffc0) === 0xfe80) return true // fe80::/10 link-local
+  if (groups[0] === 0x0064 && groups[1] === 0xff9b) { // NAT64 内嵌 IPv4
+    return isPrivateIPv4([(groups[4] >> 8), (groups[4] & 255), (groups[5] >> 8), (groups[5] & 255)].join('.'))
+  }
+  return false
 }
 
 function isPrivateHost(host) {
   const h = String(host || '').toLowerCase().replace(/^\[|\]$/g, '')
   if (h === 'localhost' || h.endsWith('.local') || h.endsWith('.internal')) return true
-  if (/^\d+\.\d+\.\d+\.\d+$/.test(h)) {
-    const p = h.split('.').map(Number)
-    if (p[0] === 10 || p[0] === 127 || p[0] === 0 || p[0] === 169 && p[1] === 254) return true
-    if (p[0] === 192 && p[1] === 168) return true
-    if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true
-    if (p[0] >= 224) return true
-  }
-  return false
+  if (h.includes(':')) return isPrivateIPv6(h)
+  return isPrivateIPv4(h)
 }
 
 function safeUrl(raw) {

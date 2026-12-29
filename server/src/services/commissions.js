@@ -143,12 +143,17 @@ function redeemCdk(userId, code, inviterCode) {
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
   const c = get('SELECT * FROM cdks WHERE code=?', [String(code || '').trim()])
   if (!c) throw Object.assign(new Error('CDK 兑换码不存在'), { status: 404 })
-  if (c.status === 'used' || c.used_count >= c.max_uses) throw Object.assign(new Error('CDK 已使用'), { status: 409 })
   if (c.expires_at && c.expires_at < now()) throw Object.assign(new Error('CDK 已过期'), { status: 409 })
   tx(() => {
-    const used = c.used_count + 1
-    run('UPDATE cdks SET used_count=?, status=?, used_by=?, used_at=? WHERE id=?',
-      [used, used >= c.max_uses ? 'used' : 'unused', userId, now(), c.id])
+    // 事务内 CAS 扣减次数，杜绝 max_uses=1 并发双兑
+    const cur = get('SELECT * FROM cdks WHERE id=?', [c.id])
+    if (!cur || cur.status === 'used' || cur.used_count >= cur.max_uses) {
+      throw Object.assign(new Error('CDK 已使用'), { status: 409 })
+    }
+    const used = cur.used_count + 1
+    const changed = run('UPDATE cdks SET used_count=?, used_by=?, used_at=? WHERE id=? AND used_count=? AND status<>?',
+      [used, userId, now(), c.id, cur.used_count, 'used'])
+    if (changed.changes === 0) throw Object.assign(new Error('CDK 已使用'), { status: 409 })
     run('UPDATE cdks SET status=? WHERE id=? AND used_count >= max_uses', ['used', c.id])
     // 签发人是分销上级；若签发人未填则沿用注册归属红娘
     activateMatchmaker(userId, c.issuer_id || u.agent_matchmaker_id, inviterCode)

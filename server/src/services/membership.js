@@ -77,6 +77,7 @@ function activateOrder(orderId, trade_no = '') {
   const o = get('SELECT * FROM orders WHERE id=?', [orderId])
   if (!o) throw Object.assign(new Error('订单不存在'), { status: 404 })
   if (o.status === 'paid') return o
+  if (o.status !== 'pending') throw Object.assign(new Error('订单状态不允许激活'), { status: 409 })
   tx(() => {
     const updated = run('UPDATE orders SET status=?, trade_no=?, paid_at=? WHERE id=? AND status=?',
       ['paid', trade_no || ('MOCK' + Date.now()), now(), orderId, 'pending'])
@@ -113,10 +114,11 @@ function activateOrder(orderId, trade_no = '') {
   return get('SELECT * FROM orders WHERE id=?', [orderId])
 }
 
-async function payOrder(userId, orderId, { pay_channel = 'mock' } = {}) {
+async function payOrder(userId, orderId, { pay_channel = 'mock' } = {}, req = null) {
   const o = get('SELECT * FROM orders WHERE id=? AND user_id=?', [orderId, userId])
   if (!o) throw Object.assign(new Error('订单不存在'), { status: 404 })
   if (o.status === 'paid') return activateOrder(o.id)
+  if (o.status !== 'pending') throw Object.assign(new Error('订单状态不允许支付'), { status: 409 })
   const payUrl = settings.flag('provider_pay_enabled', 'PROVIDER_PAY_ENABLED')
     ? settings.providerUrl('provider_pay_url', 'PAY_PROVIDER_URL') : ''
   if (payUrl) {
@@ -124,7 +126,7 @@ async function payOrder(userId, orderId, { pay_channel = 'mock' } = {}) {
     const r = await withProvider(payUrl, '/pay/create', {
       method: 'POST',
       headers: key ? { 'X-Api-Key': key } : {},
-      body: { order_id: o.id, amount_cents: o.amount_cents, channel: pay_channel, notify_url: require('../utils/origin').requestUrl({ headers: {} }, '/api/membership/notify') }
+      body: { order_id: o.id, amount_cents: o.amount_cents, channel: pay_channel, notify_url: require('../utils/origin').requestUrl(req || { headers: {} }, '/api/membership/notify') }
     })
     if (r.error) throw Object.assign(new Error('支付服务暂时不可用：' + r.error), { status: 502 })
     return Object.assign(o, { payment: r.data })

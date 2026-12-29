@@ -11,10 +11,13 @@ const { asyncHandler, vipLevel } = require('../utils/helpers')
 // 静态路由必须排在 /:id 之前，否则被动态参数抢占
 // 未解锁照片/头像统一走签名模糊代理，只输出模糊图，绝不返回原图地址
 router.get('/blur', asyncHandler(async (req, res) => {
-  const u = String((req.query || {}).u || '').slice(0, 500)
-  if (!u || !blur.verify(u, req.query.sig)) return res.status(403).json({ error: '图片地址无效' })
-  const out = await blur.render(u, req.query.s, req.query.b)
-  res.set('Cache-Control', 'public, max-age=86400')
+  const q = req.query || {}
+  const u = String(q.u || '').slice(0, 500)
+  if (!u || !blur.verify(q, q.sig)) {
+    return res.status(403).json({ error: '图片地址无效或已过期' })
+  }
+  const out = await blur.render(u, q.s, q.b)
+  res.set('Cache-Control', 'private, max-age=300')
   res.set('X-Content-Type-Options', 'nosniff')
   res.type(out.content_type).send(out.buffer)
 }))

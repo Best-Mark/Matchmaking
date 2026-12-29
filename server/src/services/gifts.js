@@ -53,6 +53,8 @@ function catalog() {
   if (!items.length) return DEFAULT_CATALOG.slice()
   return items.sort((a, b) => a.credits - b.credits)
 }
+// C 端只展示上架礼物，停用礼物不可见不可送
+function activeCatalog() { return catalog().filter(g => g.enabled) }
 
 // 递进权益档位清洗：unlocks 白名单收敛，阈值升序；空/脏值回落默认档位
 function levels() {
@@ -124,7 +126,9 @@ function checkEligibility(fromUser, toUserId) {
     return { ok: false, code: 'MEMBERSHIP_REQUIRED', message: '请先开通会员，会员有效期内可为已解锁的相亲者赠送礼物' }
   }
   const unlocked = !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [fromUser.id, toUserId])
-  const legacy = !!get('SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=?', [fromUser.id, toUserId])
+  // 仅存量「预扣赠礼」约见可替代查看解锁；新约见凭礼物递进权益发起，必须先解锁查看
+  const legacy = !!get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND gift_credits>0 AND status NOT IN ('declined','expired')",
+    [fromUser.id, toUserId])
   if (!unlocked && !legacy) {
     return { ok: false, code: 'VIEW_LOCKED', message: '请先消耗礼遇值解锁查看对方资料，再赠送礼物' }
   }
@@ -210,6 +214,6 @@ function receivedSummary(userId) {
 }
 
 module.exports = {
-  PRIVILEGE_LABELS, enabled, commissionRate, catalog, levels, totalSent, progressOf, hasPrivilege,
+  PRIVILEGE_LABELS, enabled, commissionRate, catalog, activeCatalog, levels, totalSent, progressOf, hasPrivilege,
   checkEligibility, send, history, receivedSummary
 }

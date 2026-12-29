@@ -30,8 +30,9 @@ function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
   if (viewer.id === targetId) return true
   if (viewer.role === 'matchmaker' || viewer.is_admin) return true
-  // 被约方可免费查看约方完整资料（与 /direct-dates/:id/peer-profile 同口径，锁约/完成/纠纷期一致放行）
-  if (get('SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=?', [targetId, viewer.id])) return true
+  // 仅有效约见中的「被约方」可免费查看「约方」资料；已拒绝/超时/关闭的旧记录不授予查看权
+  if (get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND status IN ('pending','locked','completed','disputed')",
+    [targetId, viewer.id])) return true
   // 订阅用户同样按次消耗礼遇值查看资料，订阅赠送礼遇值但不免除查看消耗
   return !!get('SELECT 1 FROM view_unlocks WHERE viewer_id=? AND target_id=?', [viewer.id, targetId])
 }
@@ -59,7 +60,7 @@ function briefProfile(targetId, viewerId) {
 function viewProfile(viewer, targetId) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [targetId])
   if (!target || target.status !== 'active') throw Object.assign(new Error('用户不存在'), { status: 404 })
-  const gift_catalog = gifts.enabled() ? gifts.catalog() : []
+  const gift_catalog = gifts.enabled() ? gifts.activeCatalog() : []
   // 游客统一走脱敏摘要：不计算融合度、不下发原图与联系方式，登录引导由前端弹层承接
   if (!viewer || !viewer.id) {
     return {

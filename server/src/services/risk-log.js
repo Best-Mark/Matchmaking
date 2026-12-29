@@ -58,6 +58,13 @@ function selfCheck() {
     issues.push({ kind: 'platform_fee_ledger_mismatch', ledger: feeLedger, rows: feeOnDates + feeOnGifts })
     log(null, 'self_check_platform_fee_mismatch', '礼物抽佣台账=' + feeLedger + ' 业务表=' + (feeOnDates + feeOnGifts))
   }
+  const centLedger = get("SELECT COALESCE(SUM(amount),0) AS n FROM platform_fees WHERE unit='cent' AND kind IN ('commission_settle','withdraw_fee')").n
+  const centOnCommissions = get('SELECT COALESCE(SUM(platform_fee_cents),0) AS n FROM commissions').n
+  const centOnWithdrawals = get('SELECT COALESCE(SUM(fee_cents),0) AS n FROM withdrawals').n
+  if (centLedger !== centOnCommissions + centOnWithdrawals) {
+    issues.push({ kind: 'platform_fee_cent_ledger_mismatch', ledger: centLedger, rows: centOnCommissions + centOnWithdrawals })
+    log(null, 'self_check_platform_fee_cent_mismatch', '分单位抽佣/手续费台账=' + centLedger + ' 业务表=' + (centOnCommissions + centOnWithdrawals))
+  }
   const openDp = all("SELECT id,direct_date_id FROM direct_date_disputes WHERE status='open'")
   for (const dp of openDp) {
     const d = get('SELECT status FROM direct_dates WHERE id=?', [dp.direct_date_id])

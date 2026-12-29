@@ -47,6 +47,24 @@ const server = app.listen(0, '127.0.0.1', async () => {
     for (let i = 0; i < 17; i++) sum += Number(prefix17[i]) * W[i]
     return prefix17 + C[sum % 11]
   }
+  // 认证材料必须是真实上传图片（禁止外链/图片地址），统一生成棋盘格测试图上传
+  let materialDataUrl = null
+  async function uploadMaterial(token) {
+    if (!materialDataUrl) {
+      const sharp = require('sharp')
+      const raw = Buffer.alloc(400 * 400 * 3)
+      for (let y = 0; y < 400; y++) for (let x = 0; x < 400; x++) {
+        const v = (Math.floor(x / 8) + Math.floor(y / 8)) % 2 ? 220 : 40
+        const i = (y * 400 + x) * 3
+        raw[i] = v; raw[i + 1] = v; raw[i + 2] = v
+      }
+      const png = await sharp(raw, { raw: { width: 400, height: 400, channels: 3 } }).png().toBuffer()
+      materialDataUrl = 'data:image/png;base64,' + png.toString('base64')
+    }
+    const up = await call('POST', '/upload', { dataUrl: materialDataUrl }, token)
+    assert.strictEqual(up.status, 201, JSON.stringify(up.data))
+    return up.data.url
+  }
   try {
     console.log('[smoke] DATA_DIR=' + tmp)
     await test('健康检查 + 动态域名 + 匿名邀请码永不 401', async () => {
@@ -101,9 +119,13 @@ const server = app.listen(0, '127.0.0.1', async () => {
     })
     await test('本地审核：身份证校验位/性别一致性自动判 + 正确证件自动通过授勋章', async () => {
       const badId = await call('POST', '/profile/verifications', { type: 'realname', real_name: '张梅', id_no: '510100199501010029' }, ta)
-      assert.strictEqual(badId.status, 201); assert.strictEqual(badId.data.status, 'rejected')
+      assert.strictEqual(badId.status, 400, '无认证材料必须拒绝')
+      const badId2 = await call('POST', '/profile/verifications', {
+        type: 'realname', real_name: '张梅', id_no: '510100199501010029', material_url: await uploadMaterial(ta)
+      }, ta)
+      assert.strictEqual(badId2.status, 201); assert.strictEqual(badId2.data.status, 'rejected')
       const good = await call('POST', '/profile/verifications', {
-        type: 'realname', real_name: '张梅', id_no: idCard('51010019950101002'), material_url: 'https://x/id.jpg'
+        type: 'realname', real_name: '张梅', id_no: idCard('51010019950101002'), material_url: await uploadMaterial(ta)
       }, ta)
       assert.strictEqual(good.status, 201); assert.strictEqual(good.data.status, 'approved')
       const prof = await call('GET', '/profile/mine', undefined, ta)
@@ -434,8 +456,23 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(sms.data.available, false)
       const vp = await call('POST', '/match/virtual-phone', { peer_id: ub }, tc)
       assert.strictEqual(vp.data.available, false)
-      const notify = await call('POST', '/membership/notify', { order_id: rechargeOrder.id, trade_no: 'GW1' })
-      assert.strictEqual(notify.data.status, 'paid')
+      // 匿名支付回调必须拒绝；启用真实网关后带正确 HMAC 签名才可激活且幂等
+      const anonNotify = await call('POST', '/membership/notify', { order_id: rechargeOrder.id, trade_no: 'GW1' })
+      assert.strictEqual(anonNotify.status, 403)
+      const settings = require('../src/services/settings')
+      const crypto = require('crypto')
+      const cfgSecret = require('../src/config')
+      settings.set('provider_pay_enabled', '1')
+      settings.set('provider_pay_url', 'https://pay.example.test')
+      const ts = Date.now()
+      const secret = String(settings.cfg('provider_pay_notify_secret', '') || cfgSecret.TOKEN_SECRET)
+      const sign = crypto.createHmac('sha256', secret).update([rechargeOrder.id, 'GW1', ts].join('|')).digest('hex')
+      const badNotify = await call('POST', '/membership/notify', { order_id: rechargeOrder.id, trade_no: 'GW1' }, undefined, { 'x-pay-timestamp': String(ts), 'x-pay-sign': 'bad' })
+      assert.strictEqual(badNotify.status, 401)
+      const notify = await call('POST', '/membership/notify', { order_id: rechargeOrder.id, trade_no: 'GW1' }, undefined, { 'x-pay-timestamp': String(ts), 'x-pay-sign': sign })
+      assert.strictEqual(notify.status, 200); assert.strictEqual(notify.data.status, 'paid')
+      settings.set('provider_pay_enabled', '0')
+      settings.set('provider_pay_url', '')
     })
     await test('全局通知中心：事件触达 + 未读角标 + 已读标记', async () => {
       const na = await call('GET', '/notifications', undefined, ta)
@@ -621,7 +658,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const cBal = async () => (await call('GET', '/membership/credits', undefined, tc)).data.balance
       // 礼物赠送专用抽佣：默认 10%，后台可改即时生效，超上限收敛 50%，向下取整；历史流水不受影响
       assert.strictEqual(require('../src/services/fees').giftTipRate(), 0.1)
-      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.9' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.9' }, tad)).status, 400, '后台保存即拒绝超上限比例')
+      assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.5' }, tad)).status, 200)
       assert.strictEqual(require('../src/services/fees').giftTipRate(), 0.5)
       assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '-1' }, tad)).status, 400)
       assert.strictEqual((await call('PUT', '/admin/config/gift_tip_commission_rate', { value: '0.1' }, tad)).status, 200)
@@ -792,7 +830,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         }, e.data.token)
         assert.strictEqual(pUp.status, 200, 'profile update: ' + JSON.stringify(pUp.data))
         const vid = await call('POST', '/profile/verifications', {
-          type: 'realname', real_name: '棋盘', id_no: idCard('51010019960101002'), material_url: 'https://x/id.jpg'
+          type: 'realname', real_name: '棋盘', id_no: idCard('51010019960101002'), material_url: await uploadMaterial(e.data.token)
         }, e.data.token)
         assert.strictEqual(vid.data.status, 'approved')
         // F 充值但未订阅：只能看基础条件 + 勋章 + 模糊照片，无权解锁
@@ -1176,7 +1214,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(before.data.profile.birth_year, null)
       assert.strictEqual(before.data.profile.gender, 0)
       const idNo = idCard('51010019920815001')
-      const v = await call('POST', '/profile/verifications', { type: 'realname', real_name: '周敏', id_no: idNo }, td)
+      const v = await call('POST', '/profile/verifications', { type: 'realname', real_name: '周敏', id_no: idNo, material_url: await uploadMaterial(td) }, td)
       assert.strictEqual(v.status, 201)
       assert.strictEqual(v.data.status, 'approved', JSON.stringify(v.data))
       const after = await call('GET', '/profile/mine', undefined, td)
@@ -1186,7 +1224,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assertNoContact(v.data, '实名认证结果')
       // 手动改过的值不被二次实名覆盖
       assert.strictEqual((await call('PUT', '/profile/mine', { birth_year: 1992, gender: 1 }, td)).status, 200)
-      const v2 = await call('POST', '/profile/verifications', { type: 'realname', real_name: '周敏', id_no: idNo }, td)
+      const v2 = await call('POST', '/profile/verifications', { type: 'realname', real_name: '周敏', id_no: idNo, material_url: await uploadMaterial(td) }, td)
       assert.strictEqual(v2.data.status, 'approved')
       const after2 = await call('GET', '/profile/mine', undefined, td)
       assert.strictEqual(after2.data.profile.birth_year, 1992)
@@ -1306,6 +1344,61 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await call('PUT', '/admin/config/provider_sms_provider', { value: 'custom' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/map_provider', { value: 'amap' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/tencent_map_key', { value: '' }, tad)).status, 200)
+    })
+    await test('审计加固回归：CRM 归属隔离 / 模糊签名不可篡改 / OCR 明文不落库 / 驳回冲正手续费 / OSS 路径解析', async () => {
+      const { all, run } = require('../src/db')
+      // 红娘工作台数据归属隔离
+      const crm1 = (await call('GET', '/match/workbench/crm?size=100', undefined, tm1)).data.items.map(x => x.user_id)
+      const crm2 = (await call('GET', '/match/workbench/crm?size=100', undefined, tm2)).data.items.map(x => x.user_id)
+      assert(crm1.length > 0, '红娘1应有名下相亲者')
+      assert(!crm1.some(id => crm2.includes(id)), '不同红娘的 CRM 名单不得重叠')
+      const forbid = await call('PUT', '/match/workbench/crm/' + crm1[0], { note: '越权修改' }, tm2)
+      assert.strictEqual(forbid.status, 403, '不得修改其他红娘名下相亲者')
+      assert.strictEqual((await call('GET', '/match/workbench/crm?size=100', undefined, tad)).status, 200, '管理员可查看全站')
+
+      // 模糊图签名绑定参数/有效期/用户，私网 IPv6 一律拒绝
+      const blur = require('../src/services/blur')
+      assert.strictEqual(blur.safeUrl('http://[::1]/a.png'), null)
+      assert.strictEqual(blur.safeUrl('http://[::ffff:127.0.0.1]/a.png'), null)
+      assert.strictEqual(blur.safeUrl('http://[fc00::1]/a.png'), null)
+      assert.strictEqual(blur.safeUrl('https://example.com/a.png') !== null, true)
+      const mat = await uploadMaterial(ta)
+      const addr = new URL(mat, 'http://127.0.0.1:' + port)
+      const params = { u: addr.pathname, s: 240, b: 14, e: Math.floor(Date.now() / 1000) + 600, uid: '' }
+      const okSig = blur.sign(params)
+      const q = new URLSearchParams(Object.assign({}, params, { sig: okSig }))
+      assert.strictEqual((await fetch('http://127.0.0.1:' + port + '/api/profile/blur?' + q.toString())).status, 200)
+      const tampered = new URLSearchParams(Object.assign({}, params, { b: 4, sig: okSig }))
+      assert.strictEqual((await fetch('http://127.0.0.1:' + port + '/api/profile/blur?' + tampered.toString())).status, 403)
+      const expired = new URLSearchParams(Object.assign({}, params, { e: Math.floor(Date.now() / 1000) + 99999, sig: okSig }))
+      assert.strictEqual((await fetch('http://127.0.0.1:' + port + '/api/profile/blur?' + expired.toString())).status, 403)
+
+      // OCR 全文绝不落明文身份证
+      const ocrRows = all('SELECT ocr_text FROM verifications WHERE ocr_text IS NOT NULL')
+      assert(ocrRows.length > 0)
+      for (const r of ocrRows) assert(!/\b\d{17}[\dXx]\b/.test(r.ocr_text), 'OCR 全文泄漏明文身份证')
+
+      // 提现驳回同步冲正手续费台账
+      run("INSERT INTO commissions(id,agent_id,from_user_id,order_id,amount_cents,platform_fee_cents,net_cents,rate,kind,level,created_at) VALUES('cm_revert_test',?,'', '',1000,0,1000,0,'subagent_join',1,?)",
+        [getM2Id(), new Date().toISOString()])
+      const wd = await call('POST', '/match/workbench/withdrawals',
+        { amount_cents: 1000, channel: 'wechat', account: 'wx_m2_revert', real_name: '陈老师' }, tm2)
+      assert.strictEqual(wd.status, 201, JSON.stringify(wd.data))
+      assert.strictEqual((await call('POST', '/admin/withdrawals/' + wd.data.id + '/review', { decision: 'rejected' }, tad)).status, 200)
+      const led = all("SELECT amount FROM platform_fees WHERE kind='withdraw_fee' AND ref_id IN (?,?)", [wd.data.id, wd.data.id + ':revert'])
+      assert.strictEqual(led.length, 2)
+      assert.strictEqual(led.reduce((s, x) => s + Number(x.amount), 0), 0, '驳回后手续费台账应净额归零')
+
+      // OSS 静态挂载下文件名解析不依赖 req.params
+      const oss = require('../src/services/oss')
+      assert.strictEqual(oss.uploadNameOf({ path: '/abc.webp' }), 'abc.webp')
+      assert.strictEqual(oss.uploadNameOf({ path: '/a/b.webp' }), '')
+      assert.strictEqual(oss.uploadNameOf({ path: '/..%2Fpackage.json' }), '../package.json')
+      assert.strictEqual(oss.objectKey('../package.json'), '', '路径穿越文件名不得生成对象键')
+
+      function getM2Id() {
+        return all('SELECT id FROM users WHERE phone=?', ['13900000001'])[0].id
+      }
     })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {

@@ -89,6 +89,9 @@ function logAudit(userId, targetType, targetId, decision, reasons) {
 // 认证材料本地审核：能自动判则自动通过/拒绝，需证件 OCR/公安/活体比对的转人工
 function auditVerification(profile, v) {
   const reasons = []
+  if (!/^\/uploads\/[A-Za-z0-9._-]+$/.test(String(v.material_url || '')) || String(v.material_url).includes('..')) {
+    reasons.push('缺少认证材料图片')
+  }
   if (v.type === 'realname' && settings.flag('local_audit_idcard')) {
     const err = checkIdCard(v.id_no, v.real_name)
     if (err) reasons.push(err)
@@ -141,4 +144,14 @@ function allAuditLogs(limit = 100) {
     .map(r => Object.assign({}, r, { reasons: jsonParse(r.reasons, []) }))
 }
 
-module.exports = { checkIdCard, idCardInfo, extractContactLeaks, checkSensitive, checkText, checkProfileConsistency, logAudit, auditVerification, auditMoment, auditLogs, allAuditLogs }
+// 红娘工作台审计日志仅含名下相亲者，避免跨红娘泄露全站审核细节
+function auditLogsOfOperator(operatorId, limit = 100) {
+  return all(`SELECT la.* FROM local_audit_logs la
+              WHERE la.user_id=? OR la.user_id IN (
+                SELECT u.id FROM users u LEFT JOIN crm_profiles c ON c.user_id=u.id
+                WHERE u.agent_matchmaker_id=? OR c.matchmaker_id=?
+              ) ORDER BY la.created_at DESC LIMIT ?`, [operatorId, operatorId, operatorId, limit])
+    .map(r => Object.assign({}, r, { reasons: jsonParse(r.reasons, []) }))
+}
+
+module.exports = { checkIdCard, idCardInfo, extractContactLeaks, checkSensitive, checkText, checkProfileConsistency, logAudit, auditVerification, auditMoment, auditLogs, allAuditLogs, auditLogsOfOperator }

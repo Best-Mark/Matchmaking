@@ -144,12 +144,12 @@
           <div class="muted" style="margin:4px 0">{{ dp.gift_credits > 0 ? ('存量预扣赠礼：' + dp.gift_name + ' ' + dp.gift_credits + ' 礼遇值') : '礼物递进解锁约见，无预扣资金' }} · 申诉原因：{{ dp.reason || '—' }} · {{ (dp.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
           <div v-if="dp.resolve_note" class="muted">裁决备注：{{ dp.resolve_note }}</div>
           <div v-if="dp.status === 'open'" style="margin-top:8px">
-            <div class="field"><label>裁决结论</label><BottomSelect v-model="resolveDecision" :options="dp.gift_credits > 0 ? decisionOptions : decisionOptions.filter(x => x.value !== 'refund_full' && x.value !== 'refund_partial')" /></div>
-            <div v-if="dp.gift_credits > 0 && resolveDecision === 'refund_partial'" class="field">
+            <div class="field"><label>裁决结论</label><BottomSelect v-model="formOf(dp).decision" :options="dp.gift_credits > 0 ? decisionOptions : decisionOptions.filter(x => x.value !== 'refund_full' && x.value !== 'refund_partial')" /></div>
+            <div v-if="dp.gift_credits > 0 && formOf(dp).decision === 'refund_partial'" class="field">
               <label>退还约方礼遇值（须在 1 ~ {{ dp.gift_credits - 1 }} 之间）</label>
-              <input v-model.number="refundCredits" class="input" type="number" min="1" :max="dp.gift_credits - 1" />
+              <input v-model.number="formOf(dp).refund_credits" class="input" type="number" min="1" :max="dp.gift_credits - 1" />
             </div>
-            <div class="field"><label>裁决备注（选填）</label><input v-model.trim="resolveNote" class="input" placeholder="填写核实情况" /></div>
+            <div class="field"><label>裁决备注（选填）</label><input v-model.trim="formOf(dp).note" class="input" placeholder="填写核实情况" /></div>
             <button class="btn btn-sm" :disabled="busy" @click="resolveDispute(dp)">{{ busy ? '提交中…' : '提交裁决' }}</button>
           </div>
         </div>
@@ -172,7 +172,7 @@
       <div class="card">
         <div class="row-between"><h3 class="title" style="font-size:16px">定位服务状态</h3><button class="btn btn-sm btn-ghost" :disabled="lbsBusy" @click="testLbs">{{ lbsBusy ? '检测中…' : '重新检测' }}</button></div>
         <div v-if="lbsTest" class="muted" style="margin-top:8px;line-height:1.8">
-          服务商：{{ lbsTest.provider === 'osm' ? 'OpenStreetMap（免费）' : '高德地图' }} · Key：{{ lbsTest.key_configured ? '已配置' : '未配置（自动兜底）' }} · 兜底城市：{{ lbsTest.default_city }} · 启用城市：{{ lbsTest.cities_count }}<br />
+          服务商：{{ lbsTest.provider === 'osm' ? 'OpenStreetMap（免费）' : (lbsTest.provider === 'tencent' ? '腾讯位置服务' : '高德地图') }} · Key：{{ lbsTest.key_configured ? '已配置' : '未配置（自动兜底）' }} · 兜底城市：{{ lbsTest.default_city }} · 启用城市：{{ lbsTest.cities_count }}<br />
           外部连通探测：{{ lbsTest.ip_locate.city || '未识别' }}（{{ lbsTest.ip_locate.source }}）· 地理编码：{{ lbsTest.geocode ? lbsTest.geocode.source : '不可用' }} · 耗时 {{ lbsTest.elapsed_ms }}ms<br />
           兜底中心：{{ lbsTest.center.city }} · {{ lbsTest.center.lat }}, {{ lbsTest.center.lng }}
         </div>
@@ -252,7 +252,7 @@
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
@@ -303,7 +303,12 @@ const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
 const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
 function feeKindLabel(k) { return { gift_tip: '礼物打赏抽佣', gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
 const decisionOptions = [{ value: 'uphold', label: '维持约见约定' }, { value: 'refund_full', label: '全额退还约方（仅存量预扣）' }, { value: 'refund_partial', label: '部分退还约方（仅存量预扣）' }]
-const resolveDecision = ref('uphold'), refundCredits = ref(1), resolveNote = ref('')
+// 每条纠纷独立表单状态，避免多个待裁决记录串档
+const disputeForms = reactive({})
+function formOf(dp) {
+  if (!disputeForms[dp.id]) disputeForms[dp.id] = { decision: 'uphold', refund_credits: 1, note: '' }
+  return disputeForms[dp.id]
+}
 const updInfo = ref({}), updCfg = ref({}), updResult = ref(null), updProgress = ref(null)
 const updBusy = ref(false), restartBusy = ref(false)
 const lbsBusy = ref(false), lbsCities = ref([]), lbsTest = ref(null), cityQ = ref(''), citySheet = ref(false)
@@ -462,15 +467,16 @@ async function runSelfCheck() {
 }
 async function resolveDispute(dp) {
   if (busy.value) return
+  const f = formOf(dp)
   busy.value = true
   try {
     await api.post('/admin/disputes/' + dp.id + '/resolve', {
-      decision: resolveDecision.value,
-      refund_credits: resolveDecision.value === 'refund_partial' ? Number(refundCredits.value) : 0,
-      note: resolveNote.value
+      decision: f.decision,
+      refund_credits: f.decision === 'refund_partial' ? Number(f.refund_credits) : 0,
+      note: f.note
     })
     toast('纠纷裁决已提交，已通知双方')
-    resolveNote.value = ''
+    delete disputeForms[dp.id]
     await load()
   } catch (e) { toast(e.message) }
   finally { busy.value = false }

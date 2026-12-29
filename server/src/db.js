@@ -10,6 +10,7 @@ const DB_PATH = process.env.DB_PATH || path.join(config.DATA_DIR, 'matchmaking.d
 const db = new DatabaseSync(DB_PATH)
 db.exec('PRAGMA journal_mode = WAL')
 db.exec('PRAGMA foreign_keys = ON')
+db.exec('PRAGMA busy_timeout = 8000')
 
 function get(sql, params = []) { return db.prepare(sql).get(...params) || null }
 function all(sql, params = []) { return db.prepare(sql).all(...params) || [] }
@@ -700,6 +701,23 @@ function migrate() {
     } catch (e) {} // 脏 JSON 保留给后台修正，不阻断启动
     run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['plan_svip_name_v1', '1', ts])
   }
+  // 一次性存量 OCR 明文身份证自愈脱敏；并补唯一索引兜底并发重复写入
+  if (!cfg('ocr_text_redact_v1', '')) {
+    try {
+      const rows = all('SELECT id,ocr_text FROM verifications WHERE ocr_text IS NOT NULL AND ocr_text <> ?', [''])
+      for (const r of rows) {
+        const redacted = String(r.ocr_text)
+          .replace(/\b\d{17}[\dXx]\b/g, m => m.slice(0, 4) + '**********' + m.slice(-4))
+          .replace(/\b\d{15}\b/g, m => m.slice(0, 4) + '********' + m.slice(-3))
+          .replace(/\b1[3-9]\d{9}\b/g, m => m.slice(0, 3) + '****' + m.slice(7))
+          .slice(0, 2000)
+        if (redacted !== r.ocr_text) run('UPDATE verifications SET ocr_text=? WHERE id=?', [redacted, r.id])
+      }
+    } catch (e) { console.warn('[db] ocr_text redaction skipped:', e.message) }
+    run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['ocr_text_redact_v1', '1', ts])
+  }
+  try { exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_view_unlocks_unique ON view_unlocks(viewer_id,target_id)') } catch (e) {}
+  try { exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_trade_no_unique ON orders(trade_no) WHERE trade_no <> ''") } catch (e) {}
 }
 migrate()
 

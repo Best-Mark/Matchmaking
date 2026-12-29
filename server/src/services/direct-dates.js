@@ -48,11 +48,11 @@ function completeDueAt(meetingAt, baseAt, hours) {
   if (!(hours > 0)) return null
   const base = Date.parse(baseAt || now())
   if (!Number.isFinite(base)) return null
-  // 有约定见面时间则自见面时间起算，否则自同意时间起算
+  // 有合法的未来见面时间则自见面时间起算；过去时间或超远期时间一律回落同意时间，防止单方篡改提前结算或无限延期
   let anchor = base
   if (meetingAt) {
     const parsed = Date.parse(String(meetingAt).trim().replace(' ', 'T'))
-    if (Number.isFinite(parsed)) anchor = parsed
+    if (Number.isFinite(parsed) && parsed > Date.now() && parsed <= Date.now() + 30 * 86400 * 1000) anchor = parsed
   }
   return new Date(anchor + hours * 3600 * 1000).toISOString()
 }
@@ -159,10 +159,11 @@ function create(fromUser, { to_user, note, meeting_at, meeting_place } = {}) {
     throw Object.assign(new Error(need ? ('累计赠送礼物满 ' + need.threshold_credits + ' 礼遇值后可申请约见，还差 ' + Math.max(0, need.threshold_credits - p.total_credits) + ' 礼遇值') : '请先累计赠送礼物解锁约见资格'),
       { status: 403, code: 'DATE_LOCKED' })
   }
-  const dup = get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND status IN ('pending','locked','disputed')", [fromUser.id, to_user])
-  if (dup) throw Object.assign(new Error('已有待回应或进行中的约见请求'), { status: 409 })
   const id = uid('dd_'), ts = now()
   tx(() => {
+    // 去重检查必须在事务内，避免并发双发约见
+    const dup = get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND status IN ('pending','locked','disputed')", [fromUser.id, to_user])
+    if (dup) throw Object.assign(new Error('已有待回应或进行中的约见请求'), { status: 409 })
     run(`INSERT INTO direct_dates(id,from_user,to_user,tier_index,gift_name,gift_credits,note,meeting_at,meeting_place,status,refunded,created_at,updated_at)
          VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, fromUser.id, to_user, -1, '', 0, String(note || '').slice(0, 300),
@@ -212,11 +213,13 @@ function respond(toUserId, id, { decision, meeting_at, meeting_place } = {}) {
   if (!d || d.to_user !== toUserId) throw Object.assign(new Error('约见请求不存在'), { status: 404 })
   if (d.status !== 'pending') throw Object.assign(new Error('该请求已回应或已超时关闭'), { status: 409 })
   const ts = now()
-  const due = decision === 'accepted' ? completeDueAt(meeting_at, ts, completeTimeoutHours()) : null
+  const nextMeetingAt = meeting_at !== undefined ? String(meeting_at || '').slice(0, 60) : String(d.meeting_at || '')
+  const nextMeetingPlace = meeting_place !== undefined ? String(meeting_place || '').slice(0, 120) : String(d.meeting_place || '')
+  const due = decision === 'accepted' ? completeDueAt(nextMeetingAt, ts, completeTimeoutHours()) : null
   tx(() => {
     const changed = run(`UPDATE direct_dates SET status=?, meeting_at=?, meeting_place=?, responded_at=?, locked_at=?, complete_due_at=?, updated_at=? WHERE id=? AND status=?`,
-      [decision === 'accepted' ? 'locked' : 'declined', String(meeting_at || '').slice(0, 60),
-        String(meeting_place || '').slice(0, 120), ts, decision === 'accepted' ? ts : null, due, ts, id, 'pending'])
+      [decision === 'accepted' ? 'locked' : 'declined', nextMeetingAt,
+        nextMeetingPlace, ts, decision === 'accepted' ? ts : null, due, ts, id, 'pending'])
     if (changed.changes === 0) return
     if (decision === 'declined' && d.gift_credits > 0 && !d.refunded) {
       credits.change(d.from_user, d.gift_credits, '约见被拒·赠礼退还', id)

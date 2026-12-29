@@ -53,14 +53,17 @@ function optionalAuth(req, res, next) {
 }
 
 function authRequired(req, res, next) {
+  // 带令牌但令牌失效（过期/篡改/账号停用）与纯匿名区分开，前端只在前一种情况清会话
+  const hadToken = !!((req.headers.authorization || '').startsWith('Bearer ') || req.query.token)
+  const code = hadToken ? 'TOKEN_EXPIRED' : 'LOGIN_REQUIRED'
   if (req.headers['x-silent-auth']) {
     const u = userFromReq(req)
-    if (!u) return res.status(401).json({ error: '请先登录', code: 'LOGIN_REQUIRED', silent: true })
+    if (!u) return res.status(401).json({ error: '请先登录', code, silent: true })
     req.user = u
     return next()
   }
   const u = userFromReq(req)
-  if (!u) return res.status(401).json({ error: '请先登录', code: 'LOGIN_REQUIRED' })
+  if (!u) return res.status(401).json({ error: hadToken ? '登录已过期，请重新登录' : '请先登录', code })
   req.user = u
   next()
 }

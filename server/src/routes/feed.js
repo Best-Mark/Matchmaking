@@ -2,10 +2,10 @@
 const express = require('express')
 const router = express.Router()
 const feed = require('../services/feed')
-const { optionalAuth, authRequired, roleRequired } = require('../utils/auth')
+const { guestReadable, authRequired, roleRequired } = require('../utils/auth')
 const { asyncHandler } = require('../utils/helpers')
 
-router.get('/', optionalAuth, (req, res) => res.json({ items: feed.listMoments(req.user && req.user.id, Number(req.query.page) || 1) }))
+router.get('/', guestReadable, (req, res) => res.json({ items: feed.listMoments(req.user && req.user.id, Number(req.query.page) || 1) }))
 router.get('/mine', authRequired, (req, res) => res.json({ items: feed.myMoments(req.user.id) }))
 router.post('/', authRequired, asyncHandler((req, res) => res.status(201).json(feed.createMoment(req.user.id, req.body || {}))))
 router.post('/:id/like', authRequired, asyncHandler((req, res) => res.json(feed.toggleLike(req.user.id, req.params.id))))

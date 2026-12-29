@@ -168,11 +168,18 @@ async function recognizeMaterial({ url, type = 'realname' }) {
 function storedFields(fields) {
   const f = fields && typeof fields === 'object' ? fields : {}
   const out = Object.assign({}, f)
-  if (out.id_no) {
-    out.id_no_mask = maskId(out.id_no)
-    delete out.id_no
-  }
+  if (out.id_no) out.id_no_mask = maskId(out.id_no)
+  delete out.id_no
   return out
 }
 
-module.exports = { langPath, parseIdCardText, parseByType, recognizeMaterial, storedFields, maskId }
+// OCR 全文同样脱敏：18/15 位身份证号与 11 位手机号一律掩码后再入库/下发
+function redactText(raw) {
+  return String(raw || '')
+    .replace(/\b\d{17}[\dXx]\b/g, m => maskId(m))
+    .replace(/\b\d{15}\b/g, m => maskId(m))
+    .replace(/\b1[3-9]\d{9}\b/g, m => m.slice(0, 3) + '****' + m.slice(7))
+    .slice(0, 2000)
+}
+
+module.exports = { langPath, parseIdCardText, parseByType, recognizeMaterial, storedFields, redactText, maskId }

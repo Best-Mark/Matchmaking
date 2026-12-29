@@ -46,7 +46,7 @@ function createAliyun(oc) {
       provider: 'aliyun',
       put: (key, input) => c.put(key, input, { headers: OSS_CACHE_HEADERS }),
       getUrl: key => oc.customDomain ? 'https://' + oc.customDomain + '/' + encodeKey(key)
-        : c.signatureUrl(key, { expires: 3600 * 24 * 365 * 10 }),
+        : c.signatureUrl(key, { expires: 3600 * 24 }),
       exists: async key => { try { await c.head(key); return true } catch (e) { return false } },
       delete: key => c.delete(key)
     }
@@ -111,21 +111,31 @@ async function put(name, bufOrFile) {
   }
 }
 
+// app.use('/uploads', fn) 下 req.params 恒为 {}，文件名必须从挂载点内路径解析
+function uploadNameOf(req) {
+  const fromParams = req && req.params && (req.params.name || req.params[0])
+  if (fromParams) return String(fromParams)
+  const raw = req && (req.path || req.url || '')
+  const pathname = String(raw).split('?')[0].replace(/^\/+/, '')
+  if (!pathname || pathname.includes('/')) return ''
+  try { return decodeURIComponent(pathname) } catch (e) { return '' }
+}
+
 // URL 访问四级降级中的「OSS 优先 302」与「本地缺失再跳 OSS」
 function redirectUrl(req, query = '') {
   const c = getClient()
   if (!c || !isOssSynced()) return ''
-  const name = String(req.params && (req.params.name || req.params[0]) || '')
-  const key = objectKey(name)
+  const key = objectKey(uploadNameOf(req))
   if (!key) return ''
-  try { return c.getUrl(key) + (query ? (c.getUrl(key).includes('?') ? '&' : '?') + query : '') }
-  catch (e) { return '' }
+  try {
+    const url = c.getUrl(key)
+    return url + (query ? (url.includes('?') ? '&' : '?') + query : '')
+  } catch (e) { return '' }
 }
 async function existsInOss(req) {
   const c = getClient()
   if (!c) return ''
-  const name = String(req.params && (req.params.name || req.params[0]) || '')
-  const key = objectKey(name)
+  const key = objectKey(uploadNameOf(req))
   if (!key) return ''
   try { return (await c.exists(key)) ? c.getUrl(key) : '' }
   catch (e) { return '' }
@@ -216,6 +226,6 @@ async function syncLocal() {
 function stopSync() { migrateState.stop = true; return Object.assign({}, migrateState) }
 
 module.exports = {
-  uploadDir, resolveUpload, objectKey, getClient, clearCache, put, redirectUrl, existsInOss,
+  uploadDir, resolveUpload, uploadNameOf, objectKey, getClient, clearCache, put, redirectUrl, existsInOss,
   isOssSynced, markOssSynced, clearOssSynced, initOssSynced, status, probe, syncLocal, stopSync
 }
