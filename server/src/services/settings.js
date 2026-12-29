@@ -7,7 +7,7 @@ const GROUPS = [
   {
     key: 'membership', label: '会员与定价',
     fields: [
-      { key: 'plans', label: '会员套餐（JSON）', type: 'json', hint: '数组：code/name/days/amount_cents(分)/level(1=VIP,2=SVIP)' },
+      { key: 'plans', label: '会员套餐', type: 'json', hint: '代码唯一，价格按元填写、保存自动换算为分；等级 1=VIP、2=SVIP' },
       { key: 'point_redeem_cost', label: '积分兑换会员所需积分', type: 'number' },
       { key: 'point_redeem_days', label: '积分兑换会员时长（天）', type: 'number' },
       { key: 'svip_weekly_recommend', label: 'SVIP 每周红娘推荐人数', type: 'number' }
@@ -46,7 +46,7 @@ const GROUPS = [
       { key: 'credit_view_cost', label: '查看一位相亲者资料消耗礼遇值', type: 'number' },
       { key: 'credit_vip_grant', label: '订阅 VIP 赠送礼遇值', type: 'number' },
       { key: 'credit_svip_grant', label: '订阅 SVIP 赠送礼遇值', type: 'number' },
-      { key: 'credit_recharge_packs', label: '充值档位（JSON）', type: 'json', hint: '数组：code/name/credits(礼遇值)/amount_cents(分)' },
+      { key: 'credit_recharge_packs', label: '礼遇值充值档位', type: 'json', hint: '代码唯一，价格按元填写、保存自动换算为分' },
       { key: 'direct_date_timeout_hours', label: '直接约见申请超时未回应自动关闭时长（小时，0=不超时）', type: 'number', hint: '超过时限对方未回应自动关闭约见申请' },
       { key: 'direct_date_complete_timeout_hours', label: '锁约后默认完成确认时限（小时，0=不自动视为完成）', type: 'number', hint: '自约定见面时间起算；未填见面时间则自同意起算，超时视为约见完成' },
       { key: 'direct_date_dispute_window_days', label: '完成后可申请平台介入天数（0=仅锁约期内可申诉）', type: 'number', hint: '约见约定争议由平台仲裁，不涉及已即时结算的礼物打赏' }
@@ -58,8 +58,8 @@ const GROUPS = [
     fields: [
       { key: 'gift_enabled', label: '启用礼物打赏（关闭后停止赠送但保留历史记录与已解锁权益）', type: 'switch' },
       { key: 'gift_tip_commission_rate', label: '礼物赠送平台抽佣比例（0~0.5，默认 0.1，0=关闭）', type: 'number', hint: '赠送即按此比例抽佣，向下取整；净额入账对方，影响此后新赠送' },
-      { key: 'gift_catalog', label: '礼物目录（JSON 数组）', type: 'json', hint: '数组：code/name/icon/credits(礼遇值)/desc/enabled；按礼遇值升序展示，代码唯一' },
-      { key: 'gift_unlock_levels', label: '累计赠送递进权益档位（JSON 数组）', type: 'json', hint: '数组：level/name/threshold_credits/unlocks/desc；unlocks 可选 deep_profile、date_request、priority' }
+      { key: 'gift_catalog', label: '礼物目录', type: 'json', hint: '按礼遇值价格升序展示，代码唯一；可单独上架或停用' },
+      { key: 'gift_unlock_levels', label: '累计赠送递进权益档位', type: 'json', hint: '按累计赠送门槛逐级开放深度档案、直接约见资格与红娘优先协调' }
     ]
   },
   {
@@ -80,7 +80,7 @@ const GROUPS = [
       { key: 'local_audit_profile_consistency', label: '资料完整度与年龄区间校验', type: 'switch' },
       { key: 'local_audit_contact_leak', label: '动态/资料联系方式外泄拦截', type: 'switch' },
       { key: 'local_audit_sensitive_words', label: '敏感词拦截', type: 'switch' },
-      { key: 'local_audit_sensitive_dict', label: '敏感词库（JSON 数组）', type: 'json' }
+      { key: 'local_audit_sensitive_dict', label: '敏感词库', type: 'json', hint: '逐条添加，命中后拦截资料与动态内容' }
     ]
   },
   {
@@ -102,7 +102,7 @@ const GROUPS = [
       { key: 'geo_enabled', label: '启用 IP 定位与地理编码兜底', type: 'switch' },
       { key: 'nearby_default_km', label: '附近的人默认半径（公里）', type: 'number' },
       { key: 'nearby_max_km', label: '附近的人最大半径（公里）', type: 'number' },
-      { key: 'nearby_radius_options', label: '前端可选半径档位（JSON 数字数组）', type: 'json', hint: '如 [1,3,5,10,50]，超出最大半径的档位不会显示' },
+      { key: 'nearby_radius_options', label: '前端可选半径档位（公里）', type: 'json', hint: '逐条添加数字档位，超出最大半径的档位不会显示' },
       { key: 'encounter_days', label: '相遇轨迹回溯天数', type: 'number' }
     ]
   },
@@ -139,17 +139,17 @@ const GROUPS = [
   },
   {
     key: 'content', label: '内容与活动',
-    hint: '结构化选项与资料减负字典由后台 JSON 维护，前台资料页按此渲染点选与常用标签，并直接参与融合度计算；照片类型由用户自标，服务端做尺寸/格式/清晰度校验，取图失败时记录未校验而不阻断主流程。',
+    hint: '结构化选项与资料减负字典在此逐条维护，前台资料页按此渲染点选与常用标签，并直接参与融合度计算；照片类型由用户自标，服务端做尺寸/格式/清晰度校验，取图失败时记录未校验而不阻断主流程。',
     fields: [
       { key: 'activity_default_capacity', label: '线下活动默认名额', type: 'number' },
       { key: 'moment_max_images', label: '动态最多图片数', type: 'number' },
       { key: 'profile_max_photos', label: '资料最多生活照数', type: 'number' },
-      { key: 'profile_values_options', label: '价值观标准选项（JSON 数组）', type: 'json' },
-      { key: 'profile_lifestyle_options', label: '生活方式标准选项（JSON 数组）', type: 'json' },
-      { key: 'profile_partner_options', label: '择偶期待标准选项（JSON 数组）', type: 'json' },
-      { key: 'profile_occupation_options', label: '职业类型对应常见岗位（JSON 对象）', type: 'json' },
-      { key: 'profile_tag_options', label: '常用兴趣标签（JSON 数组）', type: 'json' },
-      { key: 'profile_story_examples', label: '趣味问答灵感示例（JSON 对象）', type: 'json' },
+      { key: 'profile_values_options', label: '价值观标准选项', type: 'json' },
+      { key: 'profile_lifestyle_options', label: '生活方式标准选项', type: 'json' },
+      { key: 'profile_partner_options', label: '择偶期待标准选项', type: 'json' },
+      { key: 'profile_occupation_options', label: '职业类型对应常见岗位', type: 'json' },
+      { key: 'profile_tag_options', label: '常用兴趣标签', type: 'json' },
+      { key: 'profile_story_examples', label: '趣味问答灵感示例', type: 'json' },
       { key: 'profile_photo_check_enabled', label: '启用服务端照片质量校验', type: 'switch' },
       { key: 'profile_photo_min_side', label: '照片最短边像素下限', type: 'number' },
       { key: 'profile_photo_max_mb', label: '照片大小上限（MB）', type: 'number' },
