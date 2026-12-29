@@ -13,6 +13,7 @@ const riskLog = require('../services/risk-log')
 const directDates = require('../services/direct-dates')
 const fees = require('../services/fees')
 const updater = require('../services/updater')
+const geo = require('../services/geo')
 
 router.use(authRequired, roleRequired('admin'))
 
@@ -73,5 +74,16 @@ router.post('/update/restart', (req, res) => {
   res.json({ scheduled: true, message: '服务将在 1 秒后重启，页面会短暂断连后自动恢复' })
 })
 router.put('/update/config', (req, res) => res.json(updater.updateConfig(req.body || {})))
+
+// LBS 地图定位管理：城市区划 CRUD 与定位链路连通自检
+router.get('/geo/cities', (req, res) => {
+  const q = String(req.query.q || '')
+  const items = q ? geo.cityList(q) : all('SELECT code,name,province,lat,lng,py,level,sort,enabled FROM geo_cities ORDER BY sort LIMIT 400')
+  res.json({ items, default_city: settings.mapConfig().defaultCity })
+})
+router.post('/geo/cities', asyncHandler((req, res) => res.status(201).json(geo.saveCity(req.body || {}))))
+router.put('/geo/cities/:code', asyncHandler((req, res) => res.json(geo.saveCity(Object.assign({}, req.body, { code: req.params.code })))))
+router.delete('/geo/cities/:code', asyncHandler((req, res) => res.json(geo.deleteCity(req.params.code))))
+router.get('/geo/test', asyncHandler(async (req, res) => res.json(await geo.testConnectivity())))
 
 module.exports = router

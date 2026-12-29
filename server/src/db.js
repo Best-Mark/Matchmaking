@@ -426,6 +426,20 @@ function migrate() {
   );
   CREATE INDEX IF NOT EXISTS idx_gift_sends_pair ON gift_sends(from_user, to_user, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_gift_sends_to ON gift_sends(to_user, created_at DESC);
+  CREATE TABLE IF NOT EXISTS geo_cities (
+    code TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    province TEXT NOT NULL DEFAULT '',
+    lat REAL NOT NULL DEFAULT 0,
+    lng REAL NOT NULL DEFAULT 0,
+    py TEXT NOT NULL DEFAULT '',
+    level INTEGER NOT NULL DEFAULT 2,
+    sort INTEGER NOT NULL DEFAULT 0,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_geo_cities_enabled ON geo_cities(enabled, sort, name);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -522,9 +536,15 @@ function migrate() {
     // LBS 与隐私
     ['nearby_default_km', '5'],
     ['nearby_max_km', '50'],
+    ['nearby_radius_options', JSON.stringify([1, 3, 5, 10, 50])],
     ['virtual_location_max_kmh', '900'],
     ['encounter_days', '7'],
     ['geohash_precision', '5'],
+    // 定位与地图：高德 Web 服务 Key 可插拔，未配置自动降级免费 IP API + 城市中心坐标
+    ['amap_key', ''],
+    ['map_provider', 'amap'],
+    ['map_default_city', '成都'],
+    ['geo_enabled', '1'],
     // 内容与活动
     ['activity_default_capacity', '20'],
     ['moment_max_images', '9'],
@@ -609,6 +629,19 @@ function migrate() {
     ['provider_photo_ai_enabled', '0'], ['provider_photo_ai_url', ''], ['provider_photo_ai_key', '']
   ]
   for (const [k, v] of seeds) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [k, v, ts])
+  // 一次性城市种子：按城市名作 code，WGS84 中心转 GCJ-02 落库；仅首次执行，后台删除的城市不会被 resurrect
+  if (!cfg('geo_cities_seed_v1', '')) {
+    const { CITIES } = require('./utils/city-data')
+    const { wgs84ToGcj02 } = require('./utils/geoCoord')
+    tx(() => {
+      CITIES.forEach((c, i) => {
+        const g = wgs84ToGcj02(c.lat, c.lng)
+        run('INSERT OR IGNORE INTO geo_cities(code,name,province,lat,lng,py,level,sort,enabled,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+          [c.name, c.name, '', Math.round(g.lat * 100000) / 100000, Math.round(g.lng * 100000) / 100000, c.py || '', 2, i, 1, ts, ts])
+      })
+      run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['geo_cities_seed_v1', '1', ts])
+    })
+  }
 }
 migrate()
 

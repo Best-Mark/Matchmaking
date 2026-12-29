@@ -49,6 +49,7 @@ app.get('/api/meta', (req, res) => {
 app.use('/api/auth', require('./routes/auth'))
 app.use('/api/profile', require('./routes/profile'))
 app.use('/api/discover', require('./routes/discover'))
+app.use('/api/geo', require('./routes/geo'))
 app.use('/api/access', require('./routes/access'))
 app.use('/api/gifts', require('./routes/gifts'))
 app.use('/api/match', require('./routes/match'))

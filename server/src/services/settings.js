@@ -92,10 +92,16 @@ const GROUPS = [
     ]
   },
   {
-    key: 'lbs', label: 'LBS 与隐私',
+    key: 'lbs', label: 'LBS 与地图定位',
+    hint: '地图 Key 仅服务端持有，绝不下发前端；未配置或外部服务不可用时自动降级到免费 IP 定位 API 与「定位兜底城市」中心坐标，并按分级模糊距离展示，不暴露精确坐标。城市坐标与启停在「LBS 与地图定位」页签管理。',
     fields: [
+      { key: 'amap_key', label: '高德地图 Web 服务 Key（IP 定位/逆地理/地理编码，只写不回显）', type: 'password' },
+      { key: 'map_provider', label: '地图服务商（amap / osm）', type: 'text', hint: 'amap=高德 Web 服务；osm=OpenStreetMap 免费兜底；留空按 amap' },
+      { key: 'map_default_city', label: '定位兜底城市（定位失败时回落的城市中心）', type: 'text', hint: '须为「LBS 与地图定位」城市列表中已启用的城市' },
+      { key: 'geo_enabled', label: '启用 IP 定位与地理编码兜底', type: 'switch' },
       { key: 'nearby_default_km', label: '附近的人默认半径（公里）', type: 'number' },
       { key: 'nearby_max_km', label: '附近的人最大半径（公里）', type: 'number' },
+      { key: 'nearby_radius_options', label: '前端可选半径档位（JSON 数字数组）', type: 'json', hint: '如 [1,3,5,10,50]，超出最大半径的档位不会显示' },
       { key: 'virtual_location_max_kmh', label: '虚拟定位速度阈值（km/h）', type: 'number' },
       { key: 'encounter_days', label: '相遇轨迹回溯天数', type: 'number' },
       { key: 'geohash_precision', label: '轨迹网格 GeoHash 精度', type: 'number' }
@@ -194,6 +200,26 @@ function giftEnabled() {
   return v === '' ? true : v === '1'
 }
 
+// 定位与地图：高德 Key 由后台独占，服务端按需读取并自动降级
+function mapConfig() {
+  return {
+    amapKey: String(cfg('amap_key', '') || '').trim(),
+    provider: ['amap', 'osm'].includes(cfg('map_provider', 'amap')) ? cfg('map_provider', 'amap') : 'amap',
+    defaultCity: String(cfg('map_default_city', '') || '成都').trim() || '成都',
+    geoEnabled: cfg('geo_enabled', '') === '' ? true : cfg('geo_enabled') === '1'
+  }
+}
+
+// 前端半径档位：按后台 max_km 过滤，脏值回落默认档位
+function radiusOptions() {
+  const max = num('nearby_max_km', 50)
+  const fallback = [1, 3, 5, 10, 50].filter(x => x <= max)
+  const arr = json('nearby_radius_options', fallback)
+  if (!Array.isArray(arr)) return fallback.length ? fallback : [5]
+  const clean = [...new Set(arr.map(Number).filter(x => Number.isFinite(x) && x >= 0.5 && x <= max))].sort((a, b) => a - b).slice(0, 10)
+  return clean.length ? clean : (fallback.length ? fallback : [Math.min(5, max)])
+}
+
 // 第三方服务接入状态（后台展示）
 function providerStatus(origin) {
   const svc = [
@@ -205,12 +231,14 @@ function providerStatus(origin) {
     { key: 'sms', label: '短信验证码', fallback: '手机号密码注册登录（无需短信）', group: '账户' },
     { key: 'virtual_phone', label: '线下见面虚拟号码', fallback: '功能入口已预留，待服务商确定', group: '安全' },
     { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '红娘人工审核 + 风控日志', group: '风控' },
-    { key: 'photo_ai', label: '照片近身/远身视觉识别', fallback: '用户自标 + sharp 尺寸/清晰度校验', group: '资料' }
+    { key: 'photo_ai', label: '照片近身/远身视觉识别', fallback: '用户自标 + sharp 尺寸/清晰度校验', group: '资料' },
+    { key: 'map', label: '高德地图 Web 服务（IP 定位/逆地理/地理编码）', fallback: '免费 IP API + 后台城市中心坐标兜底', group: 'LBS' }
   ]
   return svc.map(s => {
-    const enabled = flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)
-    const url = providerUrl(`provider_${s.key}_url`, `PROVIDER_${s.key.toUpperCase()}_URL`) ||
-      (s.key === 'realname' ? process.env.VERIFY_PROVIDER_URL || '' : (s.key === 'pay' ? process.env.PAY_PROVIDER_URL || '' : ''))
+    const enabled = s.key === 'map' ? mapConfig().geoEnabled : flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)
+    const url = s.key === 'map' ? (mapConfig().amapKey ? 'amap://web-service-key-configured' : '')
+      : providerUrl(`provider_${s.key}_url`, `PROVIDER_${s.key.toUpperCase()}_URL`) ||
+        (s.key === 'realname' ? process.env.VERIFY_PROVIDER_URL || '' : (s.key === 'pay' ? process.env.PAY_PROVIDER_URL || '' : ''))
     const configured = enabled && !!url
     return Object.assign({}, s, {
       mode: configured ? 'external' : 'fallback',
@@ -264,6 +292,25 @@ function set(key, rawValue, { allowNew = false } = {}) {
     } else {
       v = String(v == null ? '' : v).slice(0, 20000)
     }
+    // LBS 字段语义校验（避免脏值导致定位链路失效）
+    if (key === 'map_provider' && !['amap', 'osm', ''].includes(String(v).trim())) {
+      throw Object.assign(new Error('地图服务商只能是 amap 或 osm'), { status: 400 })
+    }
+    if (key === 'map_default_city') {
+      const city = String(v).trim()
+      if (!city || city.length > 30 || /[\r\n<>"]/.test(city)) throw Object.assign(new Error('兜底城市名称无效'), { status: 400 })
+      const hit = get('SELECT code FROM geo_cities WHERE name=? AND enabled=1', [city])
+      if (!hit) throw Object.assign(new Error('兜底城市须先在「LBS 与地图定位」城市列表中启用'), { status: 400 })
+      v = city
+    }
+    if (key === 'nearby_radius_options') {
+      let arr
+      try { arr = JSON.parse(v) } catch (e) { throw Object.assign(new Error('半径档位须为 JSON 数字数组'), { status: 400 }) }
+      if (!Array.isArray(arr) || !arr.length || arr.length > 10 || arr.some(x => !Number.isFinite(Number(x)) || Number(x) < 0.5 || Number(x) > 500)) {
+        throw Object.assign(new Error('半径档位须为 1~10 个 0.5~500 的数字'), { status: 400 })
+      }
+      v = JSON.stringify([...new Set(arr.map(Number))].sort((a, b) => a - b))
+    }
     // 掩码值不覆盖库中旧密钥
     if (isSecret(key) && v === '******') return { ok: true, key, kept: true }
     run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', [key, v, now()])
@@ -279,4 +326,4 @@ function bulkSave(items) {
   return list()
 }
 
-module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, guestMode, giftEnabled, providerUrl, list, set, bulkSave, providerStatus }
+module.exports = { GROUPS, ALL_KEYS, FIELD_MAP, cfg, num, json, flag, guestMode, giftEnabled, mapConfig, radiusOptions, providerUrl, list, set, bulkSave, providerStatus }

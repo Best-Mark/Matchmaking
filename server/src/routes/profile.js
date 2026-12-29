@@ -29,7 +29,7 @@ router.get('/mine', authRequired, (req, res) => {
 })
 router.put('/mine', authRequired, asyncHandler(async (req, res) => res.json({ profile: await profile.updateProfile(req.user.id, req.body || {}) })))
 router.post('/location', authRequired, asyncHandler(async (req, res) =>
-  res.json(lbs.updateLocation(req.user.id, req.body.lat, req.body.lng))))
+  res.json(await lbs.updateLocation(req.user.id, req.body.lat, req.body.lng, (req.body || {}).source))))
 router.post('/verifications', authRequired, asyncHandler(async (req, res) =>
   res.status(201).json(await profile.submitVerification(req.user.id, req.body || {}))))
 router.get('/verifications/mine', authRequired, (req, res) => res.json({ items: profile.myVerifications(req.user.id) }))

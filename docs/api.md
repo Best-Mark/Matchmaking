@@ -27,7 +27,7 @@
 | GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；新增结构化选项 `values_tags`/`lifestyle_tags`/`partner_expect`（后台字典白名单）、趣味问答 `most_highlight`/`most_embarrassing`（≤300 字，走本地审核）、照片类型 `photo_types`（与 `photos` 下标对齐，近身/半身/全身/场景）；新增或变更照片走 `sharp` 分辨率/格式/清晰度校验（取图失败只记原因不阻断） |
 | GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），只输出服务端真模糊图，原图地址零下发 |
 | GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单基础清晰资料（含照片类型与 C 端 `fusion` 等级/共同标签，无分数/明细），深度档案（结构化标签、趣味问答、婚恋与家庭）由 `deep_profile` 字段按累计礼物递进开放，永不含联系信息；同返 `gift_catalog`/`gift_progress`/`gift_eligible`/`can_request_date` |
-| POST | /location | 上报经纬度（虚拟定位风控） |
+| POST | /location | 上报经纬度（浏览器 WGS84 → 服务端归一 GCJ-02 落库、虚拟定位风控、尽力逆地理编码回填城市） |
 | POST | /verifications | 提交认证材料（本地审核优先，通过即授勋章） |
 | GET | /verifications/mine | 我的认证记录 |
 | GET | /visits | 谁看过我（VIP 权益） |
@@ -38,8 +38,19 @@
 ## 发现 `/api/discover`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | /nearby | 附近的人（登录 `seeker`：分级模糊距离+按后台 `fusion_weight` 加权的融合度排序，未解锁仅摘要并附 C 端 `fusion` 等级；游客：按资料质量与认证排序的脱敏概览，`guest:true`、`fusion:null`、无定位与距离） |
+| GET | /nearby | 附近的人（支持 `city`/`radius_km`/`gender` 等；登录 `seeker`：四级降级原点=所选城市→已上报精确位置→IP 定位→后台兜底城市中心，按分级模糊距离+后台 `fusion_weight` 加权排序，未解锁仅摘要并附 C 端 `fusion` 等级；游客：按资料质量与认证排序的脱敏概览，`guest:true`、`fusion:null`；返回 `origin{city,source,quality}`、`radius_options`，零精确坐标与精确距离下发） |
 | GET | /encounters | 近 7 天相遇轨迹交集（未解锁仅摘要，附 C 端 `fusion` 等级；游客返回空列表与登录提示） |
+
+## 定位与城市 `/api/geo`
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | /meta | 公开定位元数据：兜底城市、服务商、半径档位与可用城市清单（零 Key、零精确坐标） |
+| GET | /ip-locate | 匿名可读：仅有公网客户端 IP 时走高德/免费 IP API 竞速，否则回落兜底城市；只回 `city/province/source/quality` |
+| GET | /reverse-geocode | 逆地理编码（高德优先、OSM 兜底），只回城市/省区县与来源 |
+| GET | /geocode | 正地理编码（高德优先、OSM 兜底），只回城市与来源 |
+| GET | /admin/geo/cities | 管理员：城市与区划列表（支持 `q` 搜索，含 GCJ-02 中心坐标与启停） |
+| POST/PUT/DELETE | /admin/geo/cities[/:code] | 管理员：城市新增/编辑/启停/删除；当前兜底城市不可删 |
+| GET | /admin/geo/test | 管理员：定位链路连通自检（不回显 Key，报告来源与耗时） |
 
 ## 付费解锁、中意与约见 `/api/access`
 | 方法 | 路径 | 说明 |

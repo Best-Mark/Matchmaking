@@ -92,7 +92,8 @@
 | `crm_profiles` | 红娘内部标签、生命周期 stage(registered→active→paid→matched→met→deal/lost)、归属红娘 `matchmaker_id`、备注 |
 | `activities` / `activity_signups` | 线下相亲局与报名 |
 | `point_logs` / `visit_logs` / `blocks` | 积分流水、谁看过我、双向屏蔽 |
-| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣与抽佣比例、礼物目录与递进档位、本地审核词典与开关、LBS、积分、第三方接入、游客模式、融合度权重），后台可改；另存 `update_*` 键供 `services/updater.js` 记录自动更新配置、上次检查时间与结果 |
+| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣与抽佣比例、礼物目录与递进档位、本地审核词典与开关、LBS 与地图定位、积分、第三方接入、游客模式、融合度权重），后台可改；`amap_key` 只写不回显；另存 `update_*` 键供 `services/updater.js` 记录自动更新配置、上次检查时间与结果、`geo_cities_seed_v1` 一次性城市种子标记 |
+| `geo_cities` | 后台可维护的城市/区划中心坐标（`code,name,province,lat,lng,py,level,sort,enabled`，GCJ-02，346 城一次性幂等种子），驱动城市选择、四级定位兜底与距离粗排；坐标转换见 `utils/geoCoord.js`，外部地理编码见 `services/geo.js` |
 
 ## 兼容保留表
 

@@ -149,6 +149,38 @@
       </div>
     </template>
 
+    <template v-else-if="tab === 'lbs'">
+      <div class="muted" style="margin-bottom:12px">地图 Key 仅在服务端使用并只写不回显，在「配置中心 → LBS 与地图定位」设置；未配置时自动降级到免费 IP 定位与城市中心坐标。城市坐标与启停在此管理，保存即时生效。</div>
+      <div class="card">
+        <div class="row-between"><h3 class="title" style="font-size:16px">定位服务状态</h3><button class="btn btn-sm btn-ghost" :disabled="lbsBusy" @click="testLbs">{{ lbsBusy ? '检测中…' : '重新检测' }}</button></div>
+        <div v-if="lbsTest" class="muted" style="margin-top:8px;line-height:1.8">
+          服务商：{{ lbsTest.provider === 'osm' ? 'OpenStreetMap（免费）' : '高德地图' }} · Key：{{ lbsTest.key_configured ? '已配置' : '未配置（自动兜底）' }} · 兜底城市：{{ lbsTest.default_city }} · 启用城市：{{ lbsTest.cities_count }}<br />
+          外部连通探测：{{ lbsTest.ip_locate.city || '未识别' }}（{{ lbsTest.ip_locate.source }}）· 地理编码：{{ lbsTest.geocode ? lbsTest.geocode.source : '不可用' }} · 耗时 {{ lbsTest.elapsed_ms }}ms<br />
+          兜底中心：{{ lbsTest.center.city }} · {{ lbsTest.center.lat }}, {{ lbsTest.center.lng }}
+        </div>
+      </div>
+      <div class="card">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px">
+          <h3 class="title" style="font-size:16px">城市与区划管理</h3>
+          <div class="row" style="flex-wrap:wrap">
+            <input v-model.trim="cityQ" class="input" placeholder="搜索城市/拼音/省份" style="width:180px" />
+            <button class="btn btn-sm btn-ghost" :disabled="lbsBusy" @click="loadLbs">搜索</button>
+            <button class="btn btn-sm" :disabled="lbsBusy" @click="newCity">＋ 新增城市</button>
+          </div>
+        </div>
+        <div class="muted" style="margin:6px 0">坐标采用 GCJ-02，仅用于城市中心与距离粗排；前台只展示分级模糊距离，不暴露精确坐标。</div>
+        <div v-if="!lbsCities.length" class="muted">暂无城市数据</div>
+        <div v-for="c in lbsCities" :key="c.code" class="row-between" style="padding:8px 0;border-bottom:1px solid var(--t-line);flex-wrap:wrap">
+          <div><strong>{{ c.name }}</strong> <span v-if="c.code !== c.name" class="muted">{{ c.code }}</span> <span class="tag" :class="c.enabled ? '' : 'tag-gray'">{{ c.enabled ? '启用' : '停用' }}</span><div class="muted">{{ c.province || '—' }} · {{ c.py || '—' }} · {{ c.lat }}, {{ c.lng }} · 排序 {{ c.sort }}</div></div>
+          <div class="row">
+            <button class="btn btn-sm btn-ghost" :disabled="lbsBusy" @click="editCity(c)">编辑</button>
+            <button class="btn btn-sm btn-ghost" :disabled="lbsBusy" @click="toggleCity(c)">{{ c.enabled ? '停用' : '启用' }}</button>
+            <button class="btn btn-sm btn-ghost" :disabled="lbsBusy" @click="removeCity(c)">删除</button>
+          </div>
+        </div>
+      </div>
+    </template>
+
     <template v-else-if="tab === 'update'">
       <div class="card">
         <div class="row-between"><h3 class="title" style="font-size:16px">版本与自动更新</h3><span class="tag">v{{ updInfo.current || '0.0.0' }}</span></div>
@@ -181,6 +213,20 @@
         </div>
       </div>
     </template>
+
+    <template v-if="citySheet">
+      <div class="mask"></div>
+      <div class="sheet">
+        <div class="row-between" style="margin-bottom:10px"><strong>{{ cityForm._new ? '新增城市' : '编辑城市' }}</strong><button class="btn btn-ghost btn-sm" @click="citySheet = false">关闭</button></div>
+        <div class="field"><label>城市编码（唯一，可与名称相同）</label><input v-model.trim="cityForm.code" class="input" :disabled="!cityForm._new" /></div>
+        <div class="field"><label>城市名称</label><input v-model.trim="cityForm.name" class="input" placeholder="如 成都" /></div>
+        <div class="field"><label>省份</label><input v-model.trim="cityForm.province" class="input" placeholder="如 四川省" /></div>
+        <div class="field"><label>拼音首字母</label><input v-model.trim="cityForm.py" class="input" placeholder="如 CD" /></div>
+        <div class="field"><label>中心坐标（GCJ-02）</label><div class="row"><input v-model.number="cityForm.lat" class="input" type="number" step="0.00001" placeholder="纬度" /><input v-model.number="cityForm.lng" class="input" type="number" step="0.00001" placeholder="经度" /></div></div>
+        <div class="field"><label>层级（1省 2市 3区县 4街道） / 排序</label><div class="row"><input v-model.number="cityForm.level" class="input" type="number" min="1" max="4" style="width:110px" /><input v-model.number="cityForm.sort" class="input" type="number" min="0" /></div></div>
+        <button class="btn btn-sm" :disabled="lbsBusy" @click="saveCity">{{ lbsBusy ? '保存中…' : '保存城市' }}</button>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
@@ -193,7 +239,7 @@ const tabs = [
   { k: 'providers', label: '第三方服务' }, { k: 'cdks', label: 'CDK 管理' },
   { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' },
   { k: 'disputes', label: '纠纷仲裁' }, { k: 'fees', label: '抽佣与手续费台账' },
-  { k: 'update', label: '自动更新' }
+  { k: 'lbs', label: 'LBS 与地图定位' }, { k: 'update', label: '自动更新' }
 ]
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
@@ -203,6 +249,8 @@ const decisionOptions = [{ value: 'uphold', label: '维持约见约定' }, { val
 const resolveDecision = ref('uphold'), refundCredits = ref(1), resolveNote = ref('')
 const updInfo = ref({}), updCfg = ref({}), updResult = ref(null), updProgress = ref(null)
 const updBusy = ref(false), restartBusy = ref(false)
+const lbsBusy = ref(false), lbsCities = ref([]), lbsTest = ref(null), cityQ = ref(''), citySheet = ref(false)
+const cityForm = ref({ code: '', name: '', province: '', py: '', lat: 30.57, lng: 104.07, level: 2, sort: 0, _new: true })
 let pollTimer = null
 async function load() {
   try {
@@ -224,10 +272,59 @@ async function load() {
       disputes.value = (await api.get('/admin/disputes')).items || []
     } else if (tab.value === 'fees') {
       platformFees.value = (await api.get('/admin/platform-fees')).items || []
+    } else if (tab.value === 'lbs') {
+      await loadLbs()
     } else if (tab.value === 'update') {
       await loadUpdate()
     }
   } catch (e) { toast(e.message) }
+}
+async function loadLbs() {
+  const r = await api.get('/admin/geo/cities', { q: cityQ.value })
+  lbsCities.value = r.items || []
+  lbsTest.value = await api.get('/admin/geo/test')
+}
+async function testLbs() {
+  if (lbsBusy.value) return
+  lbsBusy.value = true
+  try { lbsTest.value = await api.get('/admin/geo/test'); toast('定位链路检测完成') }
+  catch (e) { toast(e.message) }
+  finally { lbsBusy.value = false }
+}
+function newCity() {
+  cityForm.value = { code: '', name: '', province: '', py: '', lat: 30.57, lng: 104.07, level: 2, sort: lbsCities.value.length, _new: true }
+  citySheet.value = true
+}
+function editCity(c) {
+  cityForm.value = Object.assign({ _new: false }, c)
+  citySheet.value = true
+}
+async function saveCity() {
+  if (lbsBusy.value) return
+  const f = cityForm.value
+  if (!f.name || !Number.isFinite(Number(f.lat)) || !Number.isFinite(Number(f.lng))) return toast('请填写城市名称与有效坐标')
+  lbsBusy.value = true
+  try {
+    const body = { code: f.code || f.name, name: f.name, province: f.province, py: f.py, lat: Number(f.lat), lng: Number(f.lng), level: Number(f.level) || 2, sort: Number(f.sort) || 0 }
+    if (f._new) await api.post('/admin/geo/cities', body)
+    else await api.put('/admin/geo/cities/' + encodeURIComponent(f.code), body)
+    citySheet.value = false; toast('城市已保存'); await loadLbs()
+  } catch (e) { toast(e.message) }
+  finally { lbsBusy.value = false }
+}
+async function toggleCity(c) {
+  if (lbsBusy.value) return
+  lbsBusy.value = true
+  try { await api.put('/admin/geo/cities/' + encodeURIComponent(c.code), Object.assign({}, c, { enabled: c.enabled ? 0 : 1 })); await loadLbs() }
+  catch (e) { toast(e.message) }
+  finally { lbsBusy.value = false }
+}
+async function removeCity(c) {
+  if (lbsBusy.value || !window.confirm('确认删除城市「' + c.name + '」？')) return
+  lbsBusy.value = true
+  try { await api.del('/admin/geo/cities/' + encodeURIComponent(c.code)); toast('已删除'); await loadLbs() }
+  catch (e) { toast(e.message) }
+  finally { lbsBusy.value = false }
 }
 async function reviewWd(id, decision) {
   if (busy.value) return
