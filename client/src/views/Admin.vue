@@ -1,11 +1,24 @@
 <template>
-  <div class="page" style="max-width:960px">
-    <h2 class="title">管理后台</h2>
-    <div class="muted" style="margin-bottom:10px">当前动态域名：{{ origin || '—' }} · 各项参数在对应功能页内直接管理，保存即刻生效</div>
-    <div class="tabs">
-      <button v-for="t in tabs" :key="t.k" class="tab" :class="{ active: tab === t.k }" @click="tab = t.k; load()">{{ t.label }}</button>
+  <div class="page" style="max-width:1180px">
+    <div class="row-between" style="flex-wrap:wrap;gap:8px">
+      <h2 class="title">管理后台</h2>
+      <button class="btn btn-sm btn-ghost admin-menu-btn" @click="menuOpen = !menuOpen">{{ menuOpen ? '收起菜单 ✕' : '☰ 后台菜单' }}</button>
     </div>
+    <div class="muted" style="margin-bottom:12px">当前动态域名：{{ origin || '—' }} · 各项参数在对应功能页内直接管理，保存即刻生效</div>
 
+    <div class="admin-layout">
+      <aside class="admin-side" :class="{ open: menuOpen }">
+        <div v-for="g in navGroups" :key="g.label" class="admin-nav-group">
+          <button type="button" class="admin-nav-title" @click="toggleGroup(g.label)">
+            <span>{{ g.label }}</span><span class="muted">{{ collapsed[g.label] ? '＋' : '−' }}</span>
+          </button>
+          <template v-if="!collapsed[g.label]">
+            <button v-for="it in g.items" :key="it.k" type="button" class="admin-nav-item"
+              :class="{ active: tab === it.k }" @click="switchTab(it.k)">{{ it.label }}</button>
+          </template>
+        </div>
+      </aside>
+      <div class="admin-main">
     <template v-if="tab === 'stats'">
       <div class="card">
         <h3 class="title" style="font-size:16px">运营概览</h3>
@@ -220,6 +233,8 @@
     </template>
 
     <ConfigFields v-if="activeGroup" :group="activeGroup" @saved="afterConfigSaved" />
+      </div>
+    </div>
 
     <template v-if="citySheet">
       <div class="mask"></div>
@@ -243,27 +258,41 @@ import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 import ConfigFields from '../components/ConfigFields.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
-// 每项运营参数都归位到对应功能页，不再单设集中设置页
-const tabs = [
-  { k: 'stats', label: '概览与风控' },
-  { k: 'membership', label: '会员与定价', g: 'membership' },
-  { k: 'credits', label: '礼遇值与充值', g: 'credits' },
-  { k: 'gifts', label: '礼物打赏与权益', g: 'gifts' },
-  { k: 'matchmaker', label: '红娘入驻与 CDK', g: 'matchmaker' },
-  { k: 'distribution', label: '三级分销层级', g: 'distribution' },
-  { k: 'fees', label: '抽佣与手续费', g: 'fees' },
-  { k: 'withdrawals', label: '提现审核' },
-  { k: 'audit', label: '本地审核与规则', g: 'local_audit' },
-  { k: 'points', label: '积分与成长', g: 'points' },
-  { k: 'content', label: '内容与活动', g: 'content' },
-  { k: 'matching', label: '匹配融合度', g: 'matching' },
-  { k: 'access', label: '游客与访问', g: 'access' },
-  { k: 'lbs', label: 'LBS 与地图定位', g: 'lbs' },
-  { k: 'oss', label: '对象存储 OSS', g: 'oss' },
-  { k: 'providers', label: '第三方服务', g: 'providers' },
-  { k: 'disputes', label: '纠纷仲裁' },
-  { k: 'update', label: '自动更新' }
+// 每项运营参数都归位到对应功能页；左侧按业务域分组导航，不堆一排平铺菜单
+const navGroups = [
+  { label: '概览', items: [
+    { k: 'stats', label: '概览与风控' }
+  ] },
+  { label: '会员与商业化', items: [
+    { k: 'membership', label: '会员与定价', g: 'membership' },
+    { k: 'credits', label: '礼遇值与充值', g: 'credits' },
+    { k: 'gifts', label: '礼物打赏与权益', g: 'gifts' },
+    { k: 'fees', label: '抽佣与手续费', g: 'fees' },
+    { k: 'points', label: '积分与成长', g: 'points' }
+  ] },
+  { label: '红娘与分销', items: [
+    { k: 'matchmaker', label: '红娘入驻与 CDK', g: 'matchmaker' },
+    { k: 'distribution', label: '三级分销层级', g: 'distribution' },
+    { k: 'withdrawals', label: '提现审核' }
+  ] },
+  { label: '内容与关系', items: [
+    { k: 'content', label: '内容与活动', g: 'content' },
+    { k: 'matching', label: '匹配融合度', g: 'matching' },
+    { k: 'access', label: '游客与访问', g: 'access' },
+    { k: 'audit', label: '本地审核与规则', g: 'local_audit' },
+    { k: 'disputes', label: '纠纷仲裁' }
+  ] },
+  { label: '系统与接入', items: [
+    { k: 'lbs', label: 'LBS 与地图定位', g: 'lbs' },
+    { k: 'oss', label: '对象存储 OSS', g: 'oss' },
+    { k: 'providers', label: '第三方服务', g: 'providers' },
+    { k: 'update', label: '自动更新' }
+  ] }
 ]
+const tabs = navGroups.flatMap(g => g.items)
+const menuOpen = ref(false), collapsed = ref({})
+function toggleGroup(label) { collapsed.value = Object.assign({}, collapsed.value, { [label]: !collapsed.value[label] }) }
+function switchTab(k) { tab.value = k; menuOpen.value = false; load() }
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
 const activeGroup = computed(() => {
   const g = (tabs.find(t => t.k === tab.value) || {}).g
@@ -565,3 +594,20 @@ onMounted(() => {
 })
 onUnmounted(() => clearInterval(pollTimer))
 </script>
+<style scoped>
+.admin-layout { display: flex; align-items: flex-start; gap: 14px; }
+.admin-side { width: 196px; flex: 0 0 196px; position: sticky; top: 12px; padding: 10px 8px !important; }
+.admin-nav-group + .admin-nav-group { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--t-line); }
+.admin-nav-title { display: flex; justify-content: space-between; align-items: center; width: 100%; border: 0; background: transparent; padding: 4px 8px; font-size: 12px; font-weight: 600; color: inherit; opacity: 0.68; cursor: pointer; }
+.admin-nav-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 8px 10px; border-radius: 8px; color: inherit; font-size: 14px; cursor: pointer; }
+.admin-nav-item:hover { background: rgba(0, 0, 0, 0.04); }
+.admin-nav-item.active { background: var(--t-accent); color: #fff; font-weight: 600; }
+.admin-main { flex: 1; min-width: 0; }
+.admin-menu-btn { display: none; }
+@media (max-width: 820px) {
+  .admin-menu-btn { display: inline-flex; }
+  .admin-layout { display: block; }
+  .admin-side { display: none; width: auto; position: static; margin-bottom: 12px; }
+  .admin-side.open { display: block; }
+}
+</style>
