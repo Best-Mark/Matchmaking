@@ -1,0 +1,63 @@
+<template>
+  <div v-if="group" class="card">
+    <div class="row-between" style="margin-bottom:8px">
+      <h3 class="title" style="font-size:16px">{{ group.label }}</h3>
+      <span class="muted" style="font-size:12px">保存即刻生效</span>
+    </div>
+    <div v-if="group.hint" class="muted" style="margin-bottom:12px">{{ group.hint }}</div>
+    <div v-for="f in group.fields" :key="f.key" class="field">
+      <label>{{ f.label }}</label>
+      <template v-if="f.type === 'switch'">
+        <button class="btn btn-sm" :class="f.value === '1' ? '' : 'btn-ghost'" :disabled="busy" @click="save(f, f.value === '1' ? '0' : '1')">{{ f.value === '1' ? '已启用' : '未启用' }}</button>
+        <div v-if="f.hint" class="muted" style="font-size:12px;margin-top:4px">{{ f.hint }}</div>
+      </template>
+      <template v-else-if="f.type === 'json'">
+        <div v-if="f.hint" class="muted" style="font-size:12px;margin-bottom:6px">{{ f.hint }}</div>
+        <ConfigJsonEditor :field="f" :busy="busy" @save="onStructuredSave" @invalid="toast" />
+      </template>
+      <template v-else>
+        <input v-model="draft[f.key]" :type="f.type === 'password' ? 'password' : 'text'"
+          :placeholder="f.type === 'password' ? (f.value ? '已配置，输入新值后保存；不填保持不变' : '请输入') : ''" />
+        <div v-if="f.hint" class="muted" style="font-size:12px;margin-top:4px">{{ f.hint }}</div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="save(f, draft[f.key])">保存</button>
+          <button v-if="f.type === 'password' && f.value" class="btn btn-sm btn-ghost" :disabled="busy" @click="clearSecret(f)">清除密钥</button>
+        </div>
+      </template>
+    </div>
+  </div>
+</template>
+<script setup>
+import { ref, watch, inject } from 'vue'
+import { api } from '../api'
+import ConfigJsonEditor from './ConfigJsonEditor.vue'
+const props = defineProps({ group: { type: Object, default: null } })
+const emit = defineEmits(['saved'])
+const toast = inject('toast')
+const busy = ref(false), draft = ref({})
+function syncDraft() {
+  const next = {}
+  for (const f of (props.group && props.group.fields) || []) {
+    if (f.type !== 'switch' && f.type !== 'json') next[f.key] = f.type === 'password' ? '' : (f.value || '')
+  }
+  draft.value = next
+}
+watch(() => props.group, syncDraft, { immediate: true, deep: false })
+async function save(f, value, clear = false) {
+  if (busy.value) return
+  if (f.type === 'password' && !clear && !String(value == null ? '' : value).trim()) {
+    toast('请输入新值后保存；如需清空请点「清除密钥」')
+    return
+  }
+  busy.value = true
+  try {
+    await api.put('/admin/config/' + f.key, { value, clear })
+    toast(clear ? ('已清除 ' + f.label) : ('已保存 ' + f.label))
+    syncDraft()
+    emit('saved')
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
+function clearSecret(f) { save(f, '', true) }
+function onStructuredSave(payload) { save({ key: payload.key, type: 'json', label: (props.group.fields.find(f => f.key === payload.key) || {}).label || payload.key }, payload.value) }
+</script>

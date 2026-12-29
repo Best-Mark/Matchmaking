@@ -1,6 +1,7 @@
 <template>
   <div class="page" style="max-width:960px">
     <h2 class="title">管理后台</h2>
+    <div class="muted" style="margin-bottom:10px">当前动态域名：{{ origin || '—' }} · 各项参数在对应功能页内直接管理，保存即刻生效</div>
     <div class="tabs">
       <button v-for="t in tabs" :key="t.k" class="tab" :class="{ active: tab === t.k }" @click="tab = t.k; load()">{{ t.label }}</button>
     </div>
@@ -42,37 +43,8 @@
       </div>
     </template>
 
-    <template v-else-if="tab === 'config'">
-      <div class="muted" style="margin-bottom:12px">按类别进入对应设置页管理，保存即刻生效（服务端配置表为唯一真相源）。当前动态域名：{{ origin }}</div>
-      <div class="settings-layout">
-        <div class="card settings-nav">
-          <button v-for="g in groups" :key="g.key" type="button" class="settings-nav-item" :class="{ active: currentGroup && currentGroup.key === g.key }" @click="openSetting(g.key)">{{ g.label }}</button>
-        </div>
-        <div v-if="currentGroup" class="card settings-body">
-          <h3 class="title" style="font-size:17px">{{ currentGroup.label }}</h3>
-          <div v-if="currentGroup.hint" class="muted" style="margin-bottom:14px">{{ currentGroup.hint }}</div>
-          <div v-for="f in currentGroup.fields" :key="f.key" class="field">
-            <label>{{ f.label }}</label>
-            <template v-if="f.type === 'switch'">
-              <button class="btn btn-sm" :class="f.value === '1' ? '' : 'btn-ghost'" @click="toggleSwitch(f)">{{ f.value === '1' ? '已启用' : '未启用' }}</button>
-            </template>
-            <template v-else-if="f.type === 'json'">
-              <div v-if="f.hint" class="muted" style="font-size:12px;margin-bottom:6px">{{ f.hint }}</div>
-              <ConfigJsonEditor :field="f" :busy="busy" @save="saveField" @invalid="toast" />
-            </template>
-            <template v-else>
-              <input v-model="f.value" :type="f.type === 'password' ? 'password' : 'text'" />
-              <div v-if="f.hint" class="muted" style="font-size:12px;margin-top:4px">{{ f.hint }}</div>
-              <button class="btn btn-sm btn-ghost" style="margin-top:6px" :disabled="busy" @click="saveField(f)">保存</button>
-            </template>
-            <div v-if="f.hint && f.type === 'switch'" class="muted" style="font-size:12px;margin-top:4px">{{ f.hint }}</div>
-          </div>
-        </div>
-      </div>
-    </template>
-
     <template v-else-if="tab === 'providers'">
-      <div class="muted" style="margin-bottom:12px">全部第三方服务商、端点与密钥均在「运营设置 → 第三方服务接入」参数化管理；未配置或外部异常时自动走内置实现/人工复核，主链路不受影响。密钥只写不回显。<button class="btn btn-ghost btn-sm" style="margin-left:6px" @click="openSetting('providers')">前往设置 ›</button></div>
+      <div class="muted" style="margin-bottom:12px">全部第三方服务商、端点与密钥在本页下方参数化管理；未配置或外部异常时自动走内置实现/人工复核，主链路不受影响。密钥只写不回显。</div>
       <div class="card">
         <div v-for="p in providers" :key="p.key" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ p.group }} · {{ p.label }}</strong><span class="tag" :class="p.mode === 'external' ? '' : 'tag-gray'">{{ p.mode_label }}</span></div>
@@ -87,7 +59,7 @@
     </template>
 
     <template v-else-if="tab === 'oss'">
-      <div class="muted" style="margin-bottom:12px">图片默认存本地 DATA_DIR/uploads；切换阿里云 OSS / 腾讯云 COS 后，新图先落本地再同步云端，/uploads 自动优先 302 到 OSS/CDN，云端异常即回落本地。密钥在「运营设置 → 对象存储 OSS」只写不回显。</div>
+      <div class="muted" style="margin-bottom:12px">图片默认存本地 DATA_DIR/uploads；切换阿里云 OSS / 腾讯云 COS 后，新图先落本地再同步云端，/uploads 自动优先 302 到 OSS/CDN，云端异常即回落本地。存储参数在本页下方管理，密钥只写不回显。</div>
       <div class="card">
         <div class="row-between"><h3 class="title" style="font-size:16px">存储状态</h3><span class="tag" :class="ossInfo.configured ? '' : 'tag-gray'">{{ ossModeLabel }}</span></div>
         <div class="muted" style="margin-top:8px;line-height:1.8">
@@ -99,7 +71,6 @@
         <div class="row" style="flex-wrap:wrap;margin-top:10px">
           <button class="btn btn-sm" :disabled="ossBusy" @click="ossProbe">{{ ossBusy ? '处理中…' : '测试连接' }}</button>
           <button class="btn btn-sm btn-ghost" :disabled="ossBusy || !ossInfo.configured" @click="ossSync">同步存量图片</button>
-          <button class="btn btn-sm btn-ghost" @click="openSetting('oss')">前往对象存储设置 ›</button>
         </div>
         <div v-if="ossProbeResult" class="muted" style="margin-top:8px">{{ ossProbeResult.ok ? '连接正常' : '连接不可用' }} · {{ ossProbeResult.message || ossProbeResult.error || '' }}<span v-if="ossProbeResult.elapsed_ms"> · {{ ossProbeResult.elapsed_ms }}ms</span></div>
         <div v-if="ossInfo.migration && (ossInfo.migration.running || ossInfo.migration.total)" class="muted" style="margin-top:8px">
@@ -108,7 +79,7 @@
       </div>
     </template>
 
-    <template v-else-if="tab === 'cdks'">
+    <template v-else-if="tab === 'matchmaker'">
       <div class="card">
         <h3 class="title" style="font-size:16px">生成红娘入驻 CDK</h3>
         <div class="row" style="flex-wrap:wrap">
@@ -175,7 +146,7 @@
     <template v-else-if="tab === 'fees'">
       <div class="card">
         <h3 class="title" style="font-size:16px">抽佣与手续费台账</h3>
-        <div class="muted" style="margin-bottom:10px">费率在「运营设置 → 抽佣与手续费」管理；每笔结算抽佣与提现手续费按台账留痕，负数表示仲裁冲正。</div>
+        <div class="muted" style="margin-bottom:10px">费率在本页下方管理；每笔结算抽佣与提现手续费按台账留痕，负数表示仲裁冲正。</div>
         <div v-if="!platformFees.length" class="muted">暂无抽佣或手续费记录</div>
         <div v-for="f in platformFees" :key="f.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">
           {{ feeKindLabel(f.kind) }} · {{ f.fee_label }} · 比例 {{ (f.rate * 100).toFixed(1) }}% · {{ f.note || f.ref_id }} · {{ (f.created_at || '').slice(0, 19).replace('T', ' ') }}
@@ -184,7 +155,7 @@
     </template>
 
     <template v-else-if="tab === 'lbs'">
-      <div class="muted" style="margin-bottom:12px">地图 Key 仅在服务端使用并只写不回显，在「运营设置 → LBS 与地图定位」设置；未配置时自动降级到免费 IP 定位与城市中心坐标。城市坐标与启停在此管理，保存即时生效。<button class="btn btn-ghost btn-sm" style="margin-left:6px" @click="openSetting('lbs')">前往设置 ›</button></div>
+      <div class="muted" style="margin-bottom:12px">地图 Key 仅在服务端使用并只写不回显，参数在本页下方管理；未配置时自动降级到免费 IP 定位与城市中心坐标。城市坐标与启停在本页管理，保存即时生效。</div>
       <div class="card">
         <div class="row-between"><h3 class="title" style="font-size:16px">定位服务状态</h3><button class="btn btn-sm btn-ghost" :disabled="lbsBusy" @click="testLbs">{{ lbsBusy ? '检测中…' : '重新检测' }}</button></div>
         <div v-if="lbsTest" class="muted" style="margin-top:8px;line-height:1.8">
@@ -248,6 +219,8 @@
       </div>
     </template>
 
+    <ConfigFields v-if="activeGroup" :group="activeGroup" @saved="afterConfigSaved" />
+
     <template v-if="citySheet">
       <div class="mask"></div>
       <div class="sheet">
@@ -268,24 +241,35 @@ import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
-import ConfigJsonEditor from '../components/ConfigJsonEditor.vue'
+import ConfigFields from '../components/ConfigFields.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
+// 每项运营参数都归位到对应功能页，不再单设集中设置页
 const tabs = [
-  { k: 'stats', label: '概览与风控' }, { k: 'config', label: '运营设置' },
-  { k: 'providers', label: '第三方服务' }, { k: 'oss', label: '对象存储 OSS' }, { k: 'cdks', label: 'CDK 管理' },
-  { k: 'audit', label: '本地审核日志' }, { k: 'withdrawals', label: '提现审核' },
-  { k: 'disputes', label: '纠纷仲裁' }, { k: 'fees', label: '抽佣与手续费台账' },
-  { k: 'lbs', label: 'LBS 与地图定位' }, { k: 'update', label: '自动更新' }
+  { k: 'stats', label: '概览与风控' },
+  { k: 'membership', label: '会员与定价', g: 'membership' },
+  { k: 'credits', label: '礼遇值与充值', g: 'credits' },
+  { k: 'gifts', label: '礼物打赏与权益', g: 'gifts' },
+  { k: 'matchmaker', label: '红娘入驻与 CDK', g: 'matchmaker' },
+  { k: 'distribution', label: '三级分销层级', g: 'distribution' },
+  { k: 'fees', label: '抽佣与手续费', g: 'fees' },
+  { k: 'withdrawals', label: '提现审核' },
+  { k: 'audit', label: '本地审核与规则', g: 'local_audit' },
+  { k: 'points', label: '积分与成长', g: 'points' },
+  { k: 'content', label: '内容与活动', g: 'content' },
+  { k: 'matching', label: '匹配融合度', g: 'matching' },
+  { k: 'access', label: '游客与访问', g: 'access' },
+  { k: 'lbs', label: 'LBS 与地图定位', g: 'lbs' },
+  { k: 'oss', label: '对象存储 OSS', g: 'oss' },
+  { k: 'providers', label: '第三方服务', g: 'providers' },
+  { k: 'disputes', label: '纠纷仲裁' },
+  { k: 'update', label: '自动更新' }
 ]
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
-const settingGroup = ref(String(route.query.group || 'membership'))
-const currentGroup = computed(() => groups.value.find(g => g.key === settingGroup.value) || groups.value[0] || null)
-function openSetting(key) {
-  settingGroup.value = key
-  tab.value = 'config'
-  router.replace({ query: Object.assign({}, route.query, { group: key }) })
-  load()
-}
+const activeGroup = computed(() => {
+  const g = (tabs.find(t => t.k === tab.value) || {}).g
+  return g ? (groups.value.find(x => x.key === g) || null) : null
+})
+function afterConfigSaved() { load() }
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
 const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
 function feeKindLabel(k) { return { gift_tip: '礼物打赏抽佣', gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
@@ -302,19 +286,18 @@ const cityForm = ref({ code: '', name: '', province: '', py: '', lat: 30.57, lng
 let pollTimer = null
 async function load() {
   try {
+    const cfg = await api.get('/admin/config')
+    groups.value = cfg.groups || []; origin.value = cfg.origin
     if (tab.value === 'stats') {
       stats.value = await api.get('/admin/stats')
       risks.value = (await api.get('/admin/risk-logs')).items || []
-    } else if (tab.value === 'config') {
-      const r = await api.get('/admin/config')
-      groups.value = r.groups || []; origin.value = r.origin
     } else if (tab.value === 'providers') {
       const r = await api.get('/admin/providers')
       providers.value = r.items || []
       ossInfo.value = r.oss || {}
     } else if (tab.value === 'oss') {
       ossInfo.value = await api.get('/admin/oss/status')
-    } else if (tab.value === 'cdks') {
+    } else if (tab.value === 'matchmaker') {
       cdks.value = (await api.get('/admin/cdks')).items || []
     } else if (tab.value === 'audit') {
       audits.value = (await api.get('/admin/audit-logs')).items || []
@@ -415,23 +398,6 @@ async function payWd(id) {
   if (busy.value) return
   busy.value = true
   try { await api.post('/admin/withdrawals/' + id + '/pay', {}); toast('已标记打款'); await load() }
-  catch (e) { toast(e.message) }
-  finally { busy.value = false }
-}
-async function saveField(f) {
-  if (busy.value) return
-  const key = f.key, value = f.value
-  const label = (currentGroup.value && currentGroup.value.fields.find(x => x.key === key) || {}).label || key
-  busy.value = true
-  try { await api.put('/admin/config/' + key, { value }); toast('已保存 ' + label); load() }
-  catch (e) { toast(e.message) }
-  finally { busy.value = false }
-}
-async function toggleSwitch(f) {
-  if (busy.value) return
-  busy.value = true
-  const val = f.value === '1' ? '0' : '1'
-  try { await api.put('/admin/config/' + f.key, { value: val }); f.value = val; toast('已' + (val === '1' ? '启用' : '关闭') + ' ' + f.label); load() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
@@ -587,18 +553,15 @@ async function saveUpdCfg() {
   catch (e) { toast(e.message) }
   finally { updBusy.value = false }
 }
-onMounted(load)
+onMounted(() => {
+  // 兼容旧链接 /admin?group=oss 等，直接落到对应功能页
+  const g = String(route.query.group || '')
+  if (g) {
+    const hit = tabs.find(t => t.g === g)
+    if (hit) tab.value = hit.k
+    router.replace({ query: {} })
+  }
+  load()
+})
 onUnmounted(() => clearInterval(pollTimer))
 </script>
-<style scoped>
-.settings-layout { display: flex; align-items: flex-start; gap: 14px; flex-wrap: wrap; }
-.settings-nav { width: 210px; flex: 0 0 210px; padding: 8px !important; }
-.settings-nav-item { display: block; width: 100%; text-align: left; border: 0; background: transparent; padding: 9px 10px; border-radius: 8px; cursor: pointer; color: inherit; font-size: 14px; }
-.settings-nav-item:hover { background: rgba(0, 0, 0, 0.04); }
-.settings-nav-item.active { background: var(--t-accent); color: #fff; font-weight: 600; }
-.settings-body { flex: 1; min-width: 300px; }
-@media (max-width: 720px) {
-  .settings-nav { width: 100%; flex: 1 1 100%; display: flex; overflow-x: auto; gap: 4px; }
-  .settings-nav-item { width: auto; flex: 0 0 auto; white-space: nowrap; }
-}
-</style>

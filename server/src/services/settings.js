@@ -398,7 +398,7 @@ function prettyJson(s) {
   try { return JSON.stringify(JSON.parse(s), null, 2) } catch (e) { return s }
 }
 
-function set(key, rawValue, { allowNew = false } = {}) {
+function set(key, rawValue, { allowNew = false, clear = false } = {}) {
   const f = FIELD_MAP[key]
   if (!f) {
     if (!allowNew) throw Object.assign(new Error('配置项不存在'), { status: 404 })
@@ -470,8 +470,8 @@ function set(key, rawValue, { allowNew = false } = {}) {
       }
       v = JSON.stringify([...new Set(arr.map(Number))].sort((a, b) => a - b))
     }
-    // 掩码值不覆盖库中旧密钥
-    if (isSecret(key) && v === '******') return { ok: true, key, kept: true }
+    // 掩码值或空输入不覆盖库中旧密钥；显式清除才可清空
+    if (isSecret(key) && !clear && (v === '******' || v === '')) return { ok: true, key, kept: true }
     run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', [key, v, now()])
     return { ok: true, key, value: isSecret(key) ? '******' : v }
   }

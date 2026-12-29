@@ -23,7 +23,7 @@ router.use(authRequired, roleRequired('admin'))
 router.get('/config', (req, res) => res.json(Object.assign(settings.list(), { origin: requestOrigin(req) })))
 router.put('/config/:key', asyncHandler((req, res) => {
   const key = String(req.params.key || '')
-  const r = settings.set(key, req.body.value)
+  const r = settings.set(key, req.body.value, { clear: req.body.clear === true })
   if (key.startsWith('oss_') || key.startsWith('provider_sms_') || key.startsWith('tencent_map_key') || key === 'map_provider' || key === 'amap_key') {
     oss.clearCache()
     if (key.startsWith('oss_') && key !== 'oss_sync_state') oss.clearOssSynced()
