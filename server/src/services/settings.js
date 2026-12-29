@@ -4,6 +4,63 @@ const crypto = require('crypto')
 const { get, all, run, cfg } = require('../db')
 const { now } = require('../utils/helpers')
 
+// 后台下拉选项唯一真相源：固定枚举、云厂商地域与启用城市均由服务端下发，避免运营手填与猜测
+const opt = values => values.map(v => (typeof v === 'string' ? { value: v, label: v } : v))
+const OPT = {
+  ossProvider: opt([
+    { value: 'local', label: '本地存储（DATA_DIR/uploads）' },
+    { value: 'aliyun', label: '阿里云 OSS' },
+    { value: 'tencent', label: '腾讯云 COS' }
+  ]),
+  aliyunRegions: opt([
+    { value: '', label: '默认（oss-cn-hangzhou）' },
+    'oss-cn-hangzhou', 'oss-cn-shanghai', 'oss-cn-beijing', 'oss-cn-shenzhen',
+    'oss-cn-guangzhou', 'oss-cn-chengdu', 'oss-cn-hongkong', 'oss-cn-singapore'
+  ]),
+  tencentRegions: opt([
+    { value: '', label: '默认（ap-guangzhou）' },
+    'ap-guangzhou', 'ap-shanghai', 'ap-beijing', 'ap-chengdu',
+    'ap-shenzhen-fsi', 'ap-hongkong', 'ap-singapore'
+  ]),
+  mapProvider: opt([
+    { value: 'amap', label: '高德地图 Web 服务' },
+    { value: 'tencent', label: '腾讯位置服务' },
+    { value: 'osm', label: 'OpenStreetMap（免费兜底）' }
+  ]),
+  realname: opt(['custom', 'aliyun', 'tencent']),
+  ocr: opt(['local', 'custom', 'aliyun', 'tencent']),
+  education: opt(['custom', 'local']),
+  pay: opt(['custom', 'wechat', 'alipay']),
+  sms: opt(['aliyun', 'tencent', 'custom']),
+  virtualPhone: opt(['custom', 'aliyun', 'tencent']),
+  contentAudit: opt(['local', 'custom', 'aliyun', 'tencent']),
+  photoAi: opt(['custom', 'aliyun', 'tencent'])
+}
+function optionsForKey(key, map) {
+  if (key === 'oss_provider') return OPT.ossProvider
+  if (key === 'oss_region') {
+    const p = map && map.oss_provider && map.oss_provider.value
+    if (p === 'tencent' || p === 'cos') return OPT.tencentRegions
+    if (p === 'aliyun' || p === 'aliyun-oss') return OPT.aliyunRegions
+    return opt([{ value: '', label: '本地存储无需填写；选择云端存储后可选地域' }])
+  }
+  if (key === 'map_provider') return OPT.mapProvider
+  if (key === 'map_default_city') {
+    return all('SELECT name FROM geo_cities WHERE enabled=1 ORDER BY sort LIMIT 400').map(r => opt([r.name])[0])
+  }
+  if (key === 'provider_sms_region') return OPT.tencentRegions
+  return ({
+    provider_realname_provider: OPT.realname,
+    provider_ocr_provider: OPT.ocr,
+    provider_education_provider: OPT.education,
+    provider_pay_provider: OPT.pay,
+    provider_sms_provider: OPT.sms,
+    provider_virtual_phone_provider: OPT.virtualPhone,
+    provider_content_audit_provider: OPT.contentAudit,
+    provider_photo_ai_provider: OPT.photoAi
+  })[key] || null
+}
+
 const GROUPS = [
   {
     key: 'membership', label: '会员与定价',
@@ -98,8 +155,8 @@ const GROUPS = [
     fields: [
       { key: 'amap_key', label: '高德地图 Web 服务 Key（IP 定位/逆地理/地理编码，只写不回显）', type: 'password' },
       { key: 'tencent_map_key', label: '腾讯地图 Web 服务 Key（IP 定位/逆地理/地理编码，只写不回显）', type: 'password' },
-      { key: 'map_provider', label: '地图服务商（amap / tencent / osm）', type: 'text', hint: 'amap=高德 Web 服务；tencent=腾讯位置服务；osm=OpenStreetMap 免费兜底；留空按 amap' },
-      { key: 'map_default_city', label: '定位兜底城市（定位失败时回落的城市中心）', type: 'text', hint: '须为「LBS 与地图定位」城市列表中已启用的城市' },
+      { key: 'map_provider', label: '地图服务商', type: 'text', options: true, hint: '留空默认高德 Web 服务' },
+      { key: 'map_default_city', label: '定位兜底城市（定位失败时回落的城市中心）', type: 'text', options: true, hint: '从「LBS 与地图定位」已启用城市中选择' },
       { key: 'geo_enabled', label: '启用 IP 定位与地理编码兜底', type: 'switch' },
       { key: 'nearby_default_km', label: '附近的人默认半径（公里）', type: 'number' },
       { key: 'nearby_max_km', label: '附近的人最大半径（公里）', type: 'number' },
@@ -111,8 +168,8 @@ const GROUPS = [
     key: 'oss', label: '对象存储 OSS',
     hint: '图片默认存本地 DATA_DIR/uploads；切换阿里云 OSS / 腾讯云 COS 后，新图先落本地再传云端，/uploads 自动优先 302 到 OSS/CDN，云端异常即回落本地。密钥只写不回显，保存后可在「对象存储 OSS」页签测试连接并同步存量图片。',
     fields: [
-      { key: 'oss_provider', label: '存储方式（local / aliyun / tencent）', type: 'text', hint: 'local=本地存储；aliyun=阿里云 OSS；tencent=腾讯云 COS' },
-      { key: 'oss_region', label: '地域 Region', type: 'text', hint: '阿里云如 oss-cn-hangzhou；腾讯云如 ap-guangzhou；留空按厂商默认值' },
+      { key: 'oss_provider', label: '存储方式', type: 'text', options: true },
+      { key: 'oss_region', label: '地域 Region', type: 'text', options: true, hint: '按所选存储方式提供常用地域；留空自动使用默认地域' },
       { key: 'oss_bucket', label: 'Bucket 名称', type: 'text' },
       { key: 'oss_access_key', label: 'AccessKey ID / SecretId（只写不回显）', type: 'password' },
       { key: 'oss_secret_key', label: 'AccessKey Secret / SecretKey（只写不回显）', type: 'password' },
@@ -162,41 +219,41 @@ const GROUPS = [
     hint: '全部第三方服务的服务商、端点与密钥均在此管理，未配置或外部异常时自动走内置实现/人工复核/功能入口，主链路不受影响。密钥类字段只写不回显；「第三方服务」页签可看缺参诊断与连通检测。',
     fields: [
       { key: 'provider_realname_enabled', label: '启用实名/活体核验', type: 'switch' },
-      { key: 'provider_realname_provider', label: '实名核验服务商（custom / aliyun / tencent）', type: 'text' },
+      { key: 'provider_realname_provider', label: '实名核验服务商', type: 'text', options: true },
       { key: 'provider_realname_url', label: '实名核验服务地址（custom 时填写）', type: 'url' },
       { key: 'provider_realname_key', label: '实名核验密钥（只写不回显）', type: 'password' },
       { key: 'provider_ocr_enabled', label: '启用认证材料 OCR 识别', type: 'switch', hint: '关闭后认证材料仅走人工复核，不自动抽取证件字段' },
-      { key: 'provider_ocr_provider', label: 'OCR 服务商（local / custom / aliyun / tencent）', type: 'text', hint: 'local=内置中文离线识别；custom=自定义端点；留空按 local' },
+      { key: 'provider_ocr_provider', label: 'OCR 服务商', type: 'text', options: true, hint: 'local=内置中文离线识别；留空按 local' },
       { key: 'provider_ocr_url', label: '第三方 OCR 服务地址（留空走本地离线识别）', type: 'url' },
       { key: 'provider_ocr_key', label: '第三方 OCR 密钥（只写不回显）', type: 'password' },
       { key: 'provider_education_enabled', label: '启用学历在线核验', type: 'switch' },
-      { key: 'provider_education_provider', label: '学历核验服务商（custom / local）', type: 'text' },
+      { key: 'provider_education_provider', label: '学历核验服务商', type: 'text', options: true },
       { key: 'provider_education_url', label: '学历核验服务地址', type: 'url' },
       { key: 'provider_pay_enabled', label: '启用真实支付网关', type: 'switch' },
-      { key: 'provider_pay_provider', label: '支付服务商（custom / wechat / alipay）', type: 'text' },
+      { key: 'provider_pay_provider', label: '支付服务商', type: 'text', options: true },
       { key: 'provider_pay_url', label: '支付网关地址（custom 时填写）', type: 'url' },
       { key: 'provider_pay_key', label: '支付商户密钥（只写不回显）', type: 'password' },
       { key: 'provider_pay_app_id', label: '支付 AppID / 支付宝 AppID', type: 'text' },
       { key: 'provider_pay_mch_id', label: '微信支付商户号 MchID', type: 'text' },
       { key: 'provider_sms_enabled', label: '启用短信验证码', type: 'switch' },
-      { key: 'provider_sms_provider', label: '短信服务商（aliyun / tencent / custom）', type: 'text', hint: 'aliyun=阿里云短信；tencent=腾讯云短信；custom=自定义端点；留空按 custom' },
+      { key: 'provider_sms_provider', label: '短信服务商', type: 'text', options: true, hint: '留空按自定义端点' },
       { key: 'provider_sms_url', label: '短信服务地址（custom 时填写）', type: 'url' },
       { key: 'provider_sms_access_key_id', label: '短信 AccessKey ID / SecretId', type: 'text' },
       { key: 'provider_sms_access_key_secret', label: '短信 AccessKey Secret / SecretKey（只写不回显）', type: 'password' },
       { key: 'provider_sms_sign_name', label: '短信签名', type: 'text' },
       { key: 'provider_sms_template_code', label: '短信模板 CODE / 模板 ID', type: 'text' },
       { key: 'provider_sms_sdk_app_id', label: '腾讯云短信 SDK AppID', type: 'text' },
-      { key: 'provider_sms_region', label: '腾讯云短信地域 Region', type: 'text', hint: '默认 ap-guangzhou' },
+      { key: 'provider_sms_region', label: '腾讯云短信地域 Region', type: 'text', options: true, hint: '留空默认广州（ap-guangzhou）' },
       { key: 'provider_virtual_phone_enabled', label: '启用虚拟号码保护', type: 'switch' },
-      { key: 'provider_virtual_phone_provider', label: '虚拟号码服务商（custom / aliyun / tencent）', type: 'text' },
+      { key: 'provider_virtual_phone_provider', label: '虚拟号码服务商', type: 'text', options: true },
       { key: 'provider_virtual_phone_url', label: '虚拟号码服务地址', type: 'url' },
       { key: 'provider_virtual_phone_key', label: '虚拟号码密钥（只写不回显）', type: 'password' },
       { key: 'provider_content_audit_enabled', label: '启用自动内容风控', type: 'switch' },
-      { key: 'provider_content_audit_provider', label: '内容风控服务商（local / custom / aliyun / tencent）', type: 'text' },
+      { key: 'provider_content_audit_provider', label: '内容风控服务商', type: 'text', options: true },
       { key: 'provider_content_audit_url', label: '内容风控服务地址', type: 'url' },
       { key: 'provider_content_audit_key', label: '内容风控密钥（只写不回显）', type: 'password' },
       { key: 'provider_photo_ai_enabled', label: '启用人像视觉识别（近身/半身/全身/场景）', type: 'switch' },
-      { key: 'provider_photo_ai_provider', label: '人像识别服务商（custom / aliyun / tencent）', type: 'text' },
+      { key: 'provider_photo_ai_provider', label: '人像识别服务商', type: 'text', options: true },
       { key: 'provider_photo_ai_url', label: '人像识别服务地址', type: 'url' },
       { key: 'provider_photo_ai_key', label: '人像识别密钥（只写不回显）', type: 'password' }
     ]
@@ -386,6 +443,7 @@ function list() {
       key: g.key, label: g.label, hint: g.hint || '',
       fields: g.fields.map(f => ({
         key: f.key, label: f.label, type: f.type, hint: f.hint || '',
+        options: f.options ? optionsForKey(f.key, map) : null,
         value: isSecret(f.key) ? (map[f.key] && map[f.key].value ? '******' : '') : (f.type === 'json' ? prettyJson(map[f.key] && map[f.key].value) : (map[f.key] ? map[f.key].value : '')),
         updated_at: map[f.key] ? map[f.key].updated_at : ''
       }))

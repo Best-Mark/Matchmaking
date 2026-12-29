@@ -389,6 +389,19 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const seedPlans = JSON.parse(c.data.groups.flatMap(g => g.fields).find(f => f.key === 'plans').value)
       assert.strictEqual(seedPlans.find(p => p.code === 'svip_month').name, 'SVIP 月卡')
       assert(!seedPlans.some(p => String(p.name).includes('红娘会员')))
+      // 枚举/地域/城市参数一律由服务端下发下拉选项，杜绝手填记忆
+      const fieldsOf = r => r.data.groups.flatMap(g => g.fields)
+      const byKey = (r, k) => fieldsOf(r).find(f => f.key === k)
+      const enumKeys = ['oss_provider', 'oss_region', 'map_provider', 'map_default_city', 'provider_sms_region',
+        'provider_realname_provider', 'provider_ocr_provider', 'provider_education_provider', 'provider_pay_provider',
+        'provider_sms_provider', 'provider_virtual_phone_provider', 'provider_content_audit_provider', 'provider_photo_ai_provider']
+      for (const k of enumKeys) assert(Array.isArray(byKey(c, k).options) && byKey(c, k).options.length > 0, '缺少下拉选项 ' + k)
+      assert(byKey(c, 'oss_provider').options.some(o => o.value === 'aliyun'))
+      assert(byKey(c, 'map_default_city').options.some(o => o.value === '成都'))
+      assert.strictEqual(byKey(c, 'oss_region').options.length, 1, '本地存储不需选地域')
+      assert.strictEqual((await call('PUT', '/admin/config/oss_provider', { value: 'aliyun' }, tad)).status, 200)
+      assert(byKey(await call('GET', '/admin/config', undefined, tad), 'oss_region').options.some(o => o.value === 'oss-cn-hangzhou'), '阿里云地域应随存储方式联动')
+      assert.strictEqual((await call('PUT', '/admin/config/oss_provider', { value: 'local' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/credit_view_cost', { value: '30' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/credit_view_cost', { value: '-1' }, tad)).status, 400)
       await call('PUT', '/admin/config/provider_pay_key', { value: 'sec123' }, tad)

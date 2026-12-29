@@ -15,6 +15,15 @@
         <div v-if="f.hint" class="muted" style="font-size:12px;margin-bottom:6px">{{ f.hint }}</div>
         <ConfigJsonEditor :field="f" :busy="busy" @save="onStructuredSave" @invalid="toast" />
       </template>
+      <template v-else-if="f.options && f.options.length">
+        <select v-model="draft[f.key]" class="input" :disabled="busy">
+          <option v-for="op in optionsOf(f)" :key="op.value" :value="op.value">{{ op.label }}</option>
+        </select>
+        <div v-if="f.hint" class="muted" style="font-size:12px;margin-top:4px">{{ f.hint }}</div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="save(f, draft[f.key])">保存</button>
+        </div>
+      </template>
       <template v-else>
         <input v-model="draft[f.key]" :type="f.type === 'password' ? 'password' : 'text'"
           :placeholder="f.type === 'password' ? (f.value ? '已配置，输入新值后保存；不填保持不变' : '请输入') : ''" />
@@ -43,6 +52,12 @@ function syncDraft() {
   draft.value = next
 }
 watch(() => props.group, syncDraft, { immediate: true, deep: false })
+function optionsOf(f) {
+  const cur = String(f.value || '')
+  const opts = f.options || []
+  if (cur && !opts.some(o => String(o.value) === cur)) return [{ value: cur, label: cur + '（当前值）' }].concat(opts)
+  return opts
+}
 async function save(f, value, clear = false) {
   if (busy.value) return
   if (f.type === 'password' && !clear && !String(value == null ? '' : value).trim()) {

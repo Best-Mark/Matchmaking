@@ -245,7 +245,7 @@
         <div class="field"><label>省份</label><input v-model.trim="cityForm.province" class="input" placeholder="如 四川省" /></div>
         <div class="field"><label>拼音首字母</label><input v-model.trim="cityForm.py" class="input" placeholder="如 CD" /></div>
         <div class="field"><label>中心坐标（GCJ-02）</label><div class="row"><input v-model.number="cityForm.lat" class="input" type="number" step="0.00001" placeholder="纬度" /><input v-model.number="cityForm.lng" class="input" type="number" step="0.00001" placeholder="经度" /></div></div>
-        <div class="field"><label>层级（1省 2市 3区县 4街道） / 排序</label><div class="row"><input v-model.number="cityForm.level" class="input" type="number" min="1" max="4" style="width:110px" /><input v-model.number="cityForm.sort" class="input" type="number" min="0" /></div></div>
+        <div class="field"><label>层级 / 排序</label><div class="row"><select v-model.number="cityForm.level" class="input" style="width:110px"><option :value="1">省级</option><option :value="2">市级</option><option :value="3">区县</option><option :value="4">街道</option></select><input v-model.number="cityForm.sort" class="input" type="number" min="0" /></div></div>
         <button class="btn btn-sm" :disabled="lbsBusy" @click="saveCity">{{ lbsBusy ? '保存中…' : '保存城市' }}</button>
       </div>
     </template>
