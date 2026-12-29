@@ -27,7 +27,6 @@
 | GET/PUT | /mine | 我的婚恋资料读写（含 `audit_logs`）；结构化选项 `values_tags`/`lifestyle_tags`/`partner_expect`（后台字典白名单）、趣味问答 `most_highlight`/`most_embarrassing`（≤300 字，走本地审核）、照片类型 `photo_types`（与 `photos` 下标对齐，近身/半身/全身/场景）；`photos` 仅接受 `/uploads/<safe-name>` 与 http(s) 白名单，新增或变更照片走 `sharp` 分辨率/格式/清晰度校验（取图失败只记原因不阻断） |
 | GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），支持站内 `/uploads/` 与 http(s) 来源，只输出服务端真模糊图，原图地址零下发 |
 | GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单基础清晰资料（含照片类型与 C 端 `fusion` 等级/共同标签，无分数/明细），深度档案（结构化标签、趣味问答、婚恋与家庭）由 `deep_profile` 字段按累计礼物递进开放，永不含联系信息；同返 `gift_catalog`/`gift_progress`/`gift_eligible`/`can_request_date` |
-| POST | /location | 上报经纬度（浏览器 WGS84 → 服务端归一 GCJ-02 落库、虚拟定位风控、尽力逆地理编码回填城市） |
 | POST | /ocr | 认证材料 OCR 识别（`url`,`type`；第三方 OCR 优先，否则本地 tesseract.js 中文离线识别；实名返回 `fields{real_name,id_no,gender,birth_year,id_valid,side,hint}`，其它类型返回关键词与摘要；明文证件号仅接口返回用于当场面单回填，不落库） |
 | POST | /verifications | 提交认证材料（`real_name`/`id_no`/`material_url`，缺项可由 OCR 结果辅助回填；本地审核优先，通过即授勋章并自动回填空缺出生年份与性别，已有值不覆盖；OCR 结果脱敏留痕在 `ocr` 字段） |
 | GET | /verifications/mine | 我的认证记录 |
@@ -45,7 +44,7 @@
 ## 发现 `/api/discover`
 | 方法 | 路径 | 说明 |
 |---|---|---|
-| GET | /nearby | 附近的人（支持 `city`/`radius_km`/`gender` 等；登录 `seeker`：四级降级原点=所选城市→已上报精确位置→IP 定位→后台兜底城市中心，按分级模糊距离+后台 `fusion_weight` 加权排序，未解锁仅摘要并附 C 端 `fusion` 等级；游客：按资料质量与认证排序的脱敏概览，`guest:true`、`fusion:null`；返回 `origin{city,source,quality}`、`radius_options`，零精确坐标与精确距离下发） |
+| GET | /nearby | 附近的人（支持 `city`/`radius_km`/`gender` 等；登录 `seeker`：服务端自动定位原点=所选城市中心→公网 IP 定位→后台兜底城市中心，候选按城市中心计算分级模糊距离并按后台 `fusion_weight` 加权排序，未解锁仅摘要并附 C 端 `fusion` 等级；游客：按资料质量与认证排序的脱敏概览，`guest:true`、`fusion:null`；返回 `origin{city,source,quality}`、`radius_options`，零精确坐标与精确距离下发） |
 | GET | /encounters | 近 7 天相遇轨迹交集（未解锁仅摘要，附 C 端 `fusion` 等级；游客返回空列表与登录提示） |
 
 ## 定位与城市 `/api/geo`

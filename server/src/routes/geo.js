@@ -20,7 +20,7 @@ router.get('/meta', (req, res) => {
   })
 })
 
-// 四级降级第 2/3 级：IP / 兜底城市定位；只回城市与定位质量，不回精确坐标
+// 服务端自动定位：公网 IP / 兜底城市；只回城市与定位质量，不回精确坐标
 router.get('/ip-locate', asyncHandler(async (req, res) => {
   const r = await geo.ipLocate(req)
   res.json({ city: r.city, province: r.province, source: r.source, quality: r.quality })

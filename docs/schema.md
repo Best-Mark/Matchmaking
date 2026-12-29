@@ -16,7 +16,7 @@
 | `verifications` | type(realname/education/occupation/asset/house/car)、status(pending/approved/rejected)、`id_no_mask`（明文不落库）、material_url、provider、review_note、reviewer_id |
 | `badges` | 本地审核或人工复核通过后授予的勋章（user_id, type） |
 | `local_audit_logs` | 本地审核全量日志（目标类型/ID、动作、原因列表、详情） |
-| `risk_logs` | 虚拟定位、礼物打赏即时结算、存量约见预扣/退款、提现审核/打款、账目自检异常等风控与资金留痕（只读，绝不自动改账） |
+| `risk_logs` | 礼物打赏即时结算、存量约见预扣/退款、提现审核/打款、账目自检异常等风控与资金留痕（只读，绝不自动改账） |
 
 ## LBS
 

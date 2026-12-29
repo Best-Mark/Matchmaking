@@ -156,8 +156,7 @@
       <h3 class="title" style="font-size:16px">位置与隐私</h3>
       <div class="row-between" style="margin-bottom:10px"><span>允许「附近的人」可见</span><button class="btn btn-sm" :class="f.visible_nearby ? '' : 'btn-ghost'" @click="f.visible_nearby = f.visible_nearby ? 0 : 1">{{ f.visible_nearby ? '已开启' : '已关闭' }}</button></div>
       <div class="row-between" style="margin-bottom:10px"><span>隐身访问</span><button class="btn btn-sm" :class="f.invisible ? '' : 'btn-ghost'" @click="f.invisible = f.invisible ? 0 : 1">{{ f.invisible ? '已开启' : '已关闭' }}</button></div>
-      <button class="btn btn-ghost btn-sm" :disabled="busy" @click="locate">上报当前定位</button>
-      <div class="muted" style="margin-top:8px">距离默认分级模糊展示（「就在附近」「不到一公里」），不暴露精确距离。</div>
+      <div class="muted" style="margin-top:8px">同城位置由服务端按所选城市与 IP 自动推导，距离分级模糊展示（「就在附近」「不到一公里」），不暴露精确距离。</div>
     </div>
 
     <div class="card">
@@ -382,17 +381,6 @@ async function save() {
     }))
     toast('资料已保存'); await load()
   } catch (e) { toast(e.message) }
-  finally { busy.value = false }
-}
-async function locate() {
-  if (busy.value || !navigator.geolocation) return toast('当前环境不支持定位')
-  busy.value = true
-  try {
-    const pos = await new Promise((res, rej) => navigator.geolocation.getCurrentPosition(res, rej, { timeout: 8000 }))
-    const r = await api.post('/profile/location', { lat: pos.coords.latitude, lng: pos.coords.longitude })
-    if (r.city && !f.value.city) f.value.city = r.city
-    toast('定位已更新' + (r.city ? ' · ' + r.city : ''))
-  } catch (e) { toast('定位失败') }
   finally { busy.value = false }
 }
 async function submitVerify() {

@@ -1,12 +1,11 @@
 'use strict'
-const { get, all, run } = require('../db')
-const { now, clamp, distanceKm, fuzzyDistance } = require('../utils/helpers')
+const { get, all } = require('../db')
+const { clamp, distanceKm, fuzzyDistance } = require('../utils/helpers')
 const { publicProfile, isBlockedEither, inPrivacyZone } = require('./profile')
 const access = require('./access')
 const settings = require('./settings')
 const fusion = require('./fusion')
 const geo = require('./geo')
-const geoCoord = require('../utils/geoCoord')
 
 // GeoHash 编码（空间索引 & 相遇轨迹用）
 const BASE32 = '0123456789bcdefghjkmnpqrstuvwxyz'
@@ -25,46 +24,6 @@ function geohash(lat, lng, precision = 7) {
     if (bit < 4) { bit++ } else { hash += BASE32[idx]; bit = 0; idx = 0 }
   }
   return hash
-}
-
-// 虚拟定位风控：短时位移超过物理可能速度则拦截并记录（防作弊）
-function checkVirtualLocation(userId, lat, lng, prev) {
-  if (!prev || prev.lat == null || prev.lng == null || !prev.at) return true
-  const hours = Math.max(1 / 60, (Date.now() - new Date(prev.at).getTime()) / 3600000)
-  const km = distanceKm(prev.lat, prev.lng, lat, lng)
-  if (km / hours > settings.num('virtual_location_max_kmh', 900)) {
-    run('INSERT INTO risk_logs(id,user_id,kind,detail,created_at) VALUES(?,?,?,?,?)',
-      ['rk_' + Math.random().toString(36).slice(2, 10), userId, 'virtual_location', `位移 ${km.toFixed(1)}km / ${(hours * 60).toFixed(1)}min`, now()])
-    return false
-  }
-  return true
-}
-
-// 浏览器 GPS 上报 WGS84 → 服务端归一 GCJ-02 落库；城市名尽力逆编码，失败不阻断主流程
-async function updateLocation(userId, lat, lng, source = 'gps') {
-  if (!geo.validCoords(lat, lng)) return { ok: false }
-  const c = geoCoord.toGcj02(lat, lng, source === 'gps' ? 'wgs84' : 'gcj02')
-  const p = get('SELECT lat,lng,updated_at FROM profiles WHERE user_id=?', [userId])
-  if (!p || !checkVirtualLocation(userId, c.lat, c.lng, { lat: p.lat, lng: p.lng, at: p.updated_at })) {
-    throw Object.assign(new Error('定位异常，已拦截疑似虚拟定位'), { status: 400 })
-  }
-  const ts = now()
-  run('UPDATE profiles SET lat=?, lng=?, updated_at=? WHERE user_id=?', [c.lat, c.lng, ts, userId])
-  const day = ts.slice(0, 10)
-  const precision = clamp(settings.num('geohash_precision', 5), 4, 8, 5)
-  const gh = geohash(c.lat, c.lng, precision)
-  run('INSERT OR REPLACE INTO tracks(user_id,day,geohash,lat,lng,created_at) VALUES(?,?,?,?,?,?)', [userId, day, gh, c.lat, c.lng, ts])
-  let city = ''
-  if (settings.mapConfig().geoEnabled) {
-    try {
-      const r = await geo.reverseGeocode(c.lat, c.lng)
-      if (r && r.city) {
-        city = r.city
-        run('UPDATE profiles SET city=?, updated_at=? WHERE user_id=?', [city, now(), userId])
-      }
-    } catch (e) {} // 逆地理编码失败不影响定位写入
-  }
-  return { ok: true, geohash: gh, city }
 }
 
 // 游客概览：不依赖游客定位，可按所选城市筛选，只输出脱敏摘要（零原图、零联系方式、无融合度）
@@ -86,44 +45,51 @@ function guestNearby({ city, gender, limit = 30 } = {}) {
   }
 }
 
-// 四级降级原点：请求城市 → 已上报精确位置 → IP 定位 → 后台兜底城市中心
-async function resolveOrigin(userId, { lat, lng, city } = {}) {
+// 服务端自动定位原点：所选城市中心 → 公网 IP 定位 → 后台兜底城市中心（用户不参与坐标上报）
+async function resolveOrigin({ city } = {}, req = null) {
   const wantCity = geo.normCity(city)
-  if (geo.validCoords(lat, lng)) {
-    const c = geoCoord.toGcj02(lat, lng, 'gcj02')
-    return { lat: c.lat, lng: c.lng, city: wantCity || '', source: 'city', quality: 'precise' }
+  if (wantCity) {
+    const center = geo.cityCenter(wantCity)
+    if (center && geo.validCoords(center.lat, center.lng)) {
+      return { lat: center.lat, lng: center.lng, city: wantCity, source: 'city', quality: 'manual' }
+    }
+    const located = await geo.ipLocate(req)
+    return Object.assign({}, located, { city: wantCity })
   }
-  const me = userId ? get('SELECT lat,lng,city FROM profiles WHERE user_id=?', [userId]) : null
-  if (me && geo.validCoords(me.lat, me.lng)) {
-    return { lat: me.lat, lng: me.lng, city: wantCity || geo.normCity(me.city), source: 'profile', quality: 'precise' }
-  }
-  const located = await geo.ipLocate(null)
-  return Object.assign({}, located, { city: wantCity || located.city })
+  return geo.ipLocate(req)
 }
 
-async function nearby(userId, { lat, lng, city, radius_km, gender, min_age, max_age, education, page = 1, size = 20 } = {}) {
+async function nearby(userId, query = {}, req = null) {
+  const { city, radius_km, gender, min_age, max_age, education, page = 1, size = 20 } = query || {}
   if (!userId) return guestNearby({ city, gender, limit: size })
   const maxKm = settings.num('nearby_max_km', 50)
   const radius = clamp(radius_km, 0.5, maxKm, settings.num('nearby_default_km', 5))
   const radius_options = settings.radiusOptions()
-  const origin = await resolveOrigin(userId, { lat, lng, city })
+  const origin = await resolveOrigin({ city }, req)
   const pubOrigin = { city: origin.city, source: origin.source, quality: origin.quality }
   const me = get('SELECT * FROM profiles WHERE user_id=?', [userId])
   if (!me) return { items: [], total: 0, radius_km: radius, radius_options, origin: pubOrigin }
-  lat = origin.lat
-  lng = origin.lng
+  const lat = origin.lat, lng = origin.lng
   if (!geo.validCoords(lat, lng)) return { items: [], total: 0, radius_km: radius, radius_options, origin: pubOrigin, tip: '暂无可用城市坐标，请在后台配置定位兜底城市' }
 
-  const rows = all('SELECT user_id, gender, birth_year, education, income, occupation_type, lat, lng, visible_nearby, invisible, privacy_zones FROM profiles WHERE user_id != ?', [userId])
+  const rows = all('SELECT user_id, gender, birth_year, education, income, occupation_type, city, visible_nearby, invisible, privacy_zones FROM profiles WHERE user_id != ?', [userId])
+  const centers = {}
+  const centerOf = name => {
+    const key = geo.normCity(name)
+    if (!key) return null
+    if (centers[key] === undefined) centers[key] = geo.cityCenter(key)
+    return centers[key]
+  }
   const year = new Date().getFullYear()
   const fusionWeight = settings.flag('fusion_enabled') ? Math.min(0.8, settings.num('fusion_weight', 0.25)) : 0
   const candidates = []
   for (const r of rows) {
     if (r.invisible || !r.visible_nearby) continue
     if (isBlockedEither(userId, r.user_id)) continue
-    if (inPrivacyZone(me, r.lat, r.lng) || inPrivacyZone(r, lat, lng)) continue
-    if (r.lat == null || r.lng == null) continue
-    const km = distanceKm(lat, lng, r.lat, r.lng)
+    const c = centerOf(r.city)
+    if (!c || !geo.validCoords(c.lat, c.lng)) continue
+    if (inPrivacyZone(me, c.lat, c.lng) || inPrivacyZone(r, lat, lng)) continue
+    const km = distanceKm(lat, lng, c.lat, c.lng)
     if (km > radius) continue
     const age = r.birth_year ? year - r.birth_year : null
     if (gender && r.gender && r.gender !== Number(gender)) continue
@@ -160,10 +126,10 @@ async function nearby(userId, { lat, lng, city, radius_km, gender, min_age, max_
 
 // 相遇轨迹：近 7 天生活轨迹有交集（同日同 GeoHash 网格）
 function encounters(userId, days) {
-  if (!userId) return { items: [], guest: true, tip: '登录后记录轨迹即可查看相遇的人' }
+  if (!userId) return { items: [], guest: true, tip: '登录后可按城市浏览同城相亲者' }
   days = days || settings.num('encounter_days', 7)
   const mine = all('SELECT day, geohash FROM tracks WHERE user_id=? AND created_at >= ?', [userId, new Date(Date.now() - days * 86400000).toISOString()])
-  if (!mine.length) return { items: [], tip: '开启定位并记录几天生活轨迹后，可看到相遇的人' }
+  if (!mine.length) return { items: [], tip: '暂无相遇记录，可先浏览附近的人' }
   const map = new Map()
   for (const t of mine) { if (!map.has(t.day)) map.set(t.day, new Set()); map.get(t.day).add(t.geohash) }
   const rows = all('SELECT user_id, day, geohash, created_at FROM tracks WHERE user_id != ? AND created_at >= ?', [userId, new Date(Date.now() - days * 86400000).toISOString()])
@@ -181,4 +147,4 @@ function encounters(userId, days) {
   return { items }
 }
 
-module.exports = { geohash, checkVirtualLocation, updateLocation, nearby, encounters, guestNearby }
+module.exports = { geohash, nearby, encounters, guestNearby }

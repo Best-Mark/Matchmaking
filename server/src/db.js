@@ -542,9 +542,7 @@ function migrate() {
     ['nearby_default_km', '5'],
     ['nearby_max_km', '50'],
     ['nearby_radius_options', JSON.stringify([1, 3, 5, 10, 50])],
-    ['virtual_location_max_kmh', '900'],
     ['encounter_days', '7'],
-    ['geohash_precision', '5'],
     // 定位与地图：高德 Web 服务 Key 可插拔，未配置自动降级免费 IP API + 城市中心坐标
     ['amap_key', ''],
     ['map_provider', 'amap'],

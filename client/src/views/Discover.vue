@@ -67,8 +67,8 @@ const origin = ref({ city: '', source: '', quality: '' }), selectedCity = ref(''
 const radiusOptions = computed(() => (meta.value.radius_options || [5]).map(n =>
   ({ value: n, label: n >= (meta.value.nearby_max_km || 50) ? '全城' : n + ' 公里' })))
 const originCity = computed(() => selectedCity.value || origin.value.city || meta.value.default_city || '成都')
-const originQuality = computed(() => ({ precise: '精确定位', ip: 'IP 定位', default: '默认城市', manual: '手动选择' }[origin.value.quality] || ''))
-const cityTip = computed(() => origin.value.source === 'default' ? '授权定位或切换城市可更准确推荐' : '按城市与距离排序，距离分级模糊展示')
+const originQuality = computed(() => ({ ip: 'IP 定位', default: '默认城市', manual: '所选城市' }[origin.value.quality] || ''))
+const cityTip = computed(() => origin.value.source === 'default' ? '按默认城市推荐，切换城市可调整' : '按城市与距离排序，距离分级模糊展示')
 function ageOf(y) { return y ? new Date().getFullYear() - y : '? ' }
 function goProfile(id) { router.push('/profile/' + id) }
 async function load() {
@@ -97,24 +97,11 @@ function onCityPick(c) {
   origin.value = { city: c.name, source: 'city', quality: 'manual' }
   load().finally(() => { busy.value = false })
 }
-// 四级降级：浏览器 GPS → IP 定位 → 后台兜底城市中心；城市选点与默认城市均不落 tracks，避免脏轨迹
+// 服务端自动定位：公网 IP 定位 → 后台兜底城市中心；不请求浏览器 GPS、不落精确坐标
 async function locate() {
   if (busy.value) return
   busy.value = true
   try {
-    let gps = null
-    if (navigator.geolocation) {
-      gps = await new Promise(resolve => navigator.geolocation.getCurrentPosition(resolve, () => resolve(null),
-        { timeout: 6000, maximumAge: 60000 })).catch(() => null)
-    }
-    if (gps) {
-      const r = await api.post('/profile/location', { lat: gps.coords.latitude, lng: gps.coords.longitude, source: 'gps' })
-      selectedCity.value = r.city || ''
-      origin.value = { city: r.city || originCity.value, source: 'profile', quality: 'precise' }
-      toast(r.city ? ('已按当前位置定位到 ' + r.city) : '定位成功')
-      await load()
-      return
-    }
     try {
       const ip = await api.get('/geo/ip-locate')
       if (ip && ip.city) {

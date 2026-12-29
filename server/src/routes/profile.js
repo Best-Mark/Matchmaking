@@ -2,7 +2,6 @@
 const express = require('express')
 const router = express.Router()
 const profile = require('../services/profile')
-const lbs = require('../services/lbs')
 const access = require('../services/access')
 const localAudit = require('../services/local-audit')
 const blur = require('../services/blur')
@@ -28,8 +27,6 @@ router.get('/mine', authRequired, (req, res) => {
   })
 })
 router.put('/mine', authRequired, asyncHandler(async (req, res) => res.json({ profile: await profile.updateProfile(req.user.id, req.body || {}) })))
-router.post('/location', authRequired, asyncHandler(async (req, res) =>
-  res.json(await lbs.updateLocation(req.user.id, req.body.lat, req.body.lng, (req.body || {}).source))))
 router.post('/ocr', authRequired, asyncHandler(async (req, res) => {
   const b = req.body || {}
   res.json(await require('../services/ocr').recognizeMaterial({

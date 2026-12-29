@@ -907,8 +907,6 @@ const server = app.listen(0, '127.0.0.1', async () => {
           assert(cand.data.items[i - 1].fusion.score >= cand.data.items[i].fusion.score)
         }
         // 发现页携带融合度等级，后台开关可关闭
-        await call('POST', '/profile/location', { lat: 30.65, lng: 104.06 }, t1)
-        await call('POST', '/profile/location', { lat: 30.65, lng: 104.06 }, t2)
         const near = await call('GET', '/discover/nearby?radius_km=5', undefined, t1)
         const hit = (near.data.items || []).find(x => x.user_id === id2)
         assert(hit && hit.fusion && hit.fusion.level_label && hit.fusion.score === undefined)
@@ -1083,8 +1081,14 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(ip.status, 200)
       assert(ip.data.city && ip.data.quality)
       assert.strictEqual(ip.data.lat, undefined)
-      assert.strictEqual((await call('POST', '/profile/location', { lat: 30.65, lng: 104.06, source: 'gps' }, ta)).status, 200)
-      assert.strictEqual((await call('POST', '/profile/location', { lat: 39.9, lng: 116.4, source: 'gps' }, ta)).status, 400, '短时超远位移应拦截')
+      // 用户不参与坐标上报：GPS 上传接口已移除，附近的人仅由服务端城市中心/IP 推导
+      assert.strictEqual((await call('POST', '/profile/location', { lat: 30.65, lng: 104.06, source: 'gps' }, ta)).status, 404)
+      const byOtherCity = await call('GET', '/discover/nearby?radius_km=50&city=' + encodeURIComponent('北京'), undefined, tc)
+      assert.strictEqual(byOtherCity.status, 200)
+      assert.strictEqual(byOtherCity.data.origin.city, '北京')
+      assert.strictEqual(byOtherCity.data.origin.quality, 'manual')
+      assert.strictEqual(byOtherCity.data.origin.lat, undefined)
+      assert(!JSON.stringify(byOtherCity.data.items).includes('distance_km'))
     })
     await test('基础信息减负字典 + 本地图片上传 + 白名单与真模糊', async () => {
       const meta = await call('GET', '/meta')

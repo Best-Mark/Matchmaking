@@ -102,9 +102,7 @@ const GROUPS = [
       { key: 'nearby_default_km', label: '附近的人默认半径（公里）', type: 'number' },
       { key: 'nearby_max_km', label: '附近的人最大半径（公里）', type: 'number' },
       { key: 'nearby_radius_options', label: '前端可选半径档位（JSON 数字数组）', type: 'json', hint: '如 [1,3,5,10,50]，超出最大半径的档位不会显示' },
-      { key: 'virtual_location_max_kmh', label: '虚拟定位速度阈值（km/h）', type: 'number' },
-      { key: 'encounter_days', label: '相遇轨迹回溯天数', type: 'number' },
-      { key: 'geohash_precision', label: '轨迹网格 GeoHash 精度', type: 'number' }
+      { key: 'encounter_days', label: '相遇轨迹回溯天数', type: 'number' }
     ]
   },
   {
