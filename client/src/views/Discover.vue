@@ -1,6 +1,9 @@
 <template>
   <div class="page">
-    <h2 class="title">发现 · 同城推荐</h2>
+    <div class="row-between" style="align-items:center;gap:10px">
+      <h2 class="title">发现 · 同城推荐</h2>
+      <button class="btn btn-sm btn-ghost" :disabled="busy" @click="cityOpen = true">⌖ {{ originCity }} ▾</button>
+    </div>
     <div class="tabs">
       <button class="tab" :class="{ active: tab === 'nearby' }" @click="tab = 'nearby'; load()">附近的人</button>
       <button class="tab" :class="{ active: tab === 'encounters' }" @click="tab = 'encounters'; load()">相遇轨迹</button>
@@ -10,13 +13,9 @@
       <router-link to="/login?redirect=/discover" class="btn btn-sm">登录 / 注册</router-link>
     </div>
     <div v-if="tab === 'nearby'" class="card">
-      <div class="row-between" style="flex-wrap:wrap;margin-bottom:8px">
-        <div class="row" style="flex-wrap:wrap;gap:6px">
-          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="cityOpen = true">⌖ {{ originCity }}</button>
-          <span v-if="originQuality" class="tag tag-gray">{{ originQuality }}</span>
-          <span class="muted">{{ cityTip }}</span>
-        </div>
-        <button class="btn btn-sm btn-ghost" :disabled="busy" @click="cityOpen = true">切换城市</button>
+      <div class="row" style="flex-wrap:wrap;gap:6px;margin-bottom:8px">
+        <span v-if="originQuality" class="tag tag-gray">{{ originQuality }}</span>
+        <span class="muted">{{ cityTip }}</span>
       </div>
       <div v-if="!guest" class="row" style="flex-wrap:wrap">
         <BottomSelect v-model="gender" :options="[{ value: '', label: '不限性别' }, { value: 1, label: '男' }, { value: 2, label: '女' }]" placeholder="性别" style="width:130px" />
@@ -107,7 +106,7 @@ async function locate() {
       if (ip && ip.city) {
         selectedCity.value = ip.city
         origin.value = { city: ip.city, source: ip.source, quality: ip.quality || 'ip' }
-        toast('已定位到 ' + ip.city + '，可点「切换城市」调整')
+        toast('已定位到 ' + ip.city + '，可在右上角切换城市')
         await load()
         return
       }
@@ -115,7 +114,7 @@ async function locate() {
     const city = meta.value.default_city || '成都'
     selectedCity.value = city
     origin.value = { city, source: 'city_center', quality: 'default' }
-    toast('已使用默认城市 ' + city + '，可点「切换城市」调整')
+    toast('已使用默认城市 ' + city + '，可在右上角切换城市')
     await load()
   } finally { busy.value = false }
 }
