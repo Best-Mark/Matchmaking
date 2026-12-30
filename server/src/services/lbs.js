@@ -39,7 +39,7 @@ function guestNearby({ city, gender, limit = 30 } = {}) {
     .filter(x => x.user_id)
   return {
     items, total: items.length, guest: true,
-    origin: { city: geo.normCity(city) || '', source: city ? 'city' : 'guest', quality: 'default' },
+    origin: { city: geo.normCity(city) || '', source: city ? 'city' : 'guest', quality: city ? 'manual' : 'default' },
     radius_options: settings.radiusOptions(),
     tip: '游客可浏览脱敏概览；登录后按距离与契合度筛选，并查看清晰照片与完整资料'
   }

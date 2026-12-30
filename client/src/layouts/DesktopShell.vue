@@ -12,6 +12,7 @@
       <header class="pc-top">
         <strong>{{ currentLabel }}</strong>
         <div class="row">
+          <button v-if="showCity" class="pc-city" @click="openCitySheet">⌖ {{ cityState.current || cityState.meta.default_city || '成都' }} ▾</button>
           <router-link to="/notifications" class="pc-bell" aria-label="通知中心">
             <span>🔔</span><span v-if="unread > 0" class="pc-bell-badge">{{ unread > 99 ? '99+' : unread }}</span>
           </router-link>
@@ -21,23 +22,31 @@
       </header>
       <main class="pc-content"><slot /></main>
     </div>
+    <CityPicker v-if="showCity" v-model:open="cityState.open" :cities="cityState.meta.cities || []"
+      :current="cityState.current" @pick="applyCity" />
   </div>
 </template>
 <script setup>
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { navForRole, NAV } from '../config/nav'
 import { currentUser, clearToken, saveUser, authVersion } from '../utils/auth'
 import { unread, refreshUnread } from '../utils/notifications'
+import { cityState, openCitySheet, applyCity, ensureCityMeta } from '../utils/city'
+import CityPicker from '../components/CityPicker.vue'
 const route = useRoute()
 const router = useRouter()
 const user = computed(() => { void authVersion.value; return currentUser() })
 const items = computed(() => navForRole(user.value))
+const showCity = computed(() => route.path === '/discover')
 const currentLabel = computed(() => (NAV.find(n => n.path === route.path) || (route.path === '/notifications' ? { label: '通知中心' } : {})).label || '同城缘')
+watch(showCity, v => { if (!v) cityState.open = false })
 function logout() { clearToken(); saveUser(null); router.push('/login') }
-onMounted(refreshUnread)
+onMounted(() => { refreshUnread(); ensureCityMeta() })
 </script>
 <style scoped>
+.pc-city { border: 1px solid var(--t-line); background: #fff; border-radius: 16px; padding: 5px 12px; font-size: 13px; color: var(--t-text); cursor: pointer; }
+.pc-city:hover { border-color: var(--t-accent); color: var(--t-accent); }
 .pc-bell { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: #fff; }
 .pc-bell-badge { position: absolute; top: -3px; right: -4px; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--t-accent); color: #fff; font-size: 10px; line-height: 17px; text-align: center; }
 </style>

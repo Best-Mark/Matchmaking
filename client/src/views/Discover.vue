@@ -2,7 +2,7 @@
   <div class="page">
     <div class="row-between" style="align-items:center;gap:10px">
       <h2 class="title">发现 · 同城推荐</h2>
-      <button class="btn btn-sm btn-ghost" :disabled="busy" @click="cityOpen = true">⌖ {{ originCity }} ▾</button>
+      <button v-if="!desktop" class="btn btn-sm btn-ghost" :disabled="busy" @click="openCitySheet">⌖ {{ originCity }} ▾</button>
     </div>
     <div class="tabs">
       <button class="tab" :class="{ active: tab === 'nearby' }" @click="tab = 'nearby'; load()">附近的人</button>
@@ -47,27 +47,33 @@
         <div v-else-if="p.locked" class="muted" style="margin-top:8px">{{ guest ? '登录后开通会员可用礼遇值查看完整资料' : '开通会员后可用礼遇值查看完整资料' }}</div>
       </div>
     </div>
-    <CityPicker v-model:open="cityOpen" :cities="meta.cities || []" :current="selectedCity" @pick="onCityPick" />
+    <CityPicker v-if="!desktop" v-model:open="cityState.open" :cities="meta.cities || []" :current="selectedCity" @pick="onCityPick" />
   </div>
 </template>
 <script setup>
-import { ref, computed, onMounted, inject } from 'vue'
+import { ref, computed, onMounted, onUnmounted, inject } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { getToken } from '../utils/auth'
+import { isPC, onDeviceChange } from '../utils/device'
+import { cityState, openCitySheet, applyCity, syncOrigin, setCityMeta, onCityChange } from '../utils/city'
 import BottomSelect from '../components/BottomSelect.vue'
 import CityPicker from '../components/CityPicker.vue'
 const router = useRouter(), toast = inject('toast')
 const guest = computed(() => !getToken())
+const desktop = ref(isPC())
+onDeviceChange(() => { desktop.value = isPC() })
 const tab = ref('nearby'), gender = ref(''), radius_km = ref(5)
 const items = ref([]), loading = ref(false), busy = ref(false), tip = ref('')
 const meta = ref({ cities: [], radius_options: [1, 3, 5, 10, 50], default_city: '成都', nearby_max_km: 50 })
-const origin = ref({ city: '', source: '', quality: '' }), selectedCity = ref(''), cityOpen = ref(false)
+const origin = ref({ city: '', source: '', quality: '' })
+const selectedCity = computed(() => cityState.current)
 const radiusOptions = computed(() => (meta.value.radius_options || [5]).map(n =>
   ({ value: n, label: n >= (meta.value.nearby_max_km || 50) ? '全城' : n + ' 公里' })))
 const originCity = computed(() => selectedCity.value || origin.value.city || meta.value.default_city || '成都')
 const originQuality = computed(() => ({ ip: 'IP 定位', default: '默认城市', manual: '所选城市' }[origin.value.quality] || ''))
-const cityTip = computed(() => origin.value.source === 'default' ? '按默认城市推荐，切换城市可调整' : '按城市与距离排序，距离分级模糊展示')
+const cityTip = computed(() => origin.value.source === 'default' ? '按默认城市推荐，可点城市切换' : '按城市与距离排序，距离分级模糊展示')
+let offCity = null
 function ageOf(y) { return y ? new Date().getFullYear() - y : '? ' }
 function goProfile(id) { router.push('/profile/' + id) }
 async function load() {
@@ -79,7 +85,7 @@ async function load() {
       : await api.get('/discover/encounters')
     items.value = res.items || []
     tip.value = res.tip || ''
-    if (res.origin) origin.value = res.origin
+    if (res.origin) { origin.value = res.origin; syncOrigin(res.origin) }
     if (res.radius_options && res.radius_options.length) {
       meta.value = Object.assign({}, meta.value, { radius_options: res.radius_options })
       if (!res.radius_options.includes(Number(radius_km.value))) radius_km.value = res.radius_options[0]
@@ -88,12 +94,12 @@ async function load() {
   finally { loading.value = false }
 }
 async function loadMeta() {
-  try { meta.value = await api.get('/geo/meta') } catch (e) {}
+  try { meta.value = await api.get('/geo/meta'); setCityMeta(meta.value) } catch (e) {}
 }
-function onCityPick(c) {
+function onCityPick(c) { applyCity(c) }
+function reloadForCity() {
   busy.value = true
-  selectedCity.value = c.name
-  origin.value = { city: c.name, source: 'city', quality: 'manual' }
+  origin.value = { city: cityState.current, source: 'city', quality: 'manual' }
   load().finally(() => { busy.value = false })
 }
 // 服务端自动定位：公网 IP 定位 → 后台兜底城市中心；不请求浏览器 GPS、不落精确坐标
@@ -104,19 +110,24 @@ async function locate() {
     try {
       const ip = await api.get('/geo/ip-locate')
       if (ip && ip.city) {
-        selectedCity.value = ip.city
         origin.value = { city: ip.city, source: ip.source, quality: ip.quality || 'ip' }
-        toast('已定位到 ' + ip.city + '，可在右上角切换城市')
+        syncOrigin(origin.value)
+        toast('已定位到 ' + ip.city + '，可点城市切换')
         await load()
         return
       }
     } catch (e) {}
     const city = meta.value.default_city || '成都'
-    selectedCity.value = city
     origin.value = { city, source: 'city_center', quality: 'default' }
-    toast('已使用默认城市 ' + city + '，可在右上角切换城市')
+    syncOrigin(origin.value)
+    toast('已使用默认城市 ' + city + '，可点城市切换')
     await load()
   } finally { busy.value = false }
 }
-onMounted(async () => { await loadMeta(); await load() })
+onMounted(async () => {
+  offCity = onCityChange(reloadForCity)
+  await loadMeta()
+  await load()
+})
+onUnmounted(() => { if (offCity) offCity() })
 </script>
