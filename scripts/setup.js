@@ -140,6 +140,9 @@ async function main() {
     if (ok) {
       console.log('[setup] 启动：npm start  ·  地址：http://localhost:' + portInfo.port + '  ·  后台：/admin')
       console.log('[setup] 反代目标：http://127.0.0.1:' + portInfo.port + '（本机 Nginx 反代自动识别 HTTPS 协议头，无需手配 TRUST_PROXY）')
+      if (process.platform !== 'win32') {
+        console.log('[setup] 推荐反代（端口顺延也不受影响）：proxy_pass http://unix:' + path.join(dataDir, 'matchmaking.sock') + ':/;')
+      }
     }
   }
   if (!ok) process.exitCode = 1

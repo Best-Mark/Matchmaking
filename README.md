@@ -37,7 +37,7 @@ npm run dev:client
 
 - **Node 运行时**：系统 Node 低于 `22.5.0` 或 `node:sqlite` 不可用时，自动从 npmmirror / nodejs.org 拉取 Node 22 LTS 到项目内 `.runtime/`（校验 SHA256 与 `node:sqlite` 可加载性，失败不阻断并给出明确提示），随后用兼容解释器重跑安装/启动；`.runtime/` 不入库。
 - **端口与密钥**：检测到 3000 上已是本项目（`/api/health` + `/api/meta.name`）则直接复用，被其它程序占用则顺延至空闲端口并写回 `server/.env`（显式设置环境变量 `PORT` 时不覆盖 `.env`）；弱密钥自动轮换。
-- **反向代理**：本机 Nginx/宝塔反代（`remoteAddress` 为回环地址）自动采信 `X-Forwarded-Host`/`X-Forwarded-Proto`，HTTPS 与域名零手配；`TRUST_PROXY=0` 显式关闭、`=1` 强制信任（Docker 内网反代），公网直连伪造转发头绝不采信。
+- **反向代理**：本机 Nginx/宝塔反代（`remoteAddress` 为回环地址）自动采信 `X-Forwarded-Host`/`X-Forwarded-Proto`，HTTPS 与域名零手配；`TRUST_PROXY=0` 显式关闭、`=1` 强制信任（Docker 内网反代），公网直连伪造转发头绝不采信。Linux 下服务额外监听 `DATA_DIR/matchmaking.sock`（权限 0666、退出自动清理），Nginx 反代绑定该套接字即可完全不受 TCP 端口顺延影响：`proxy_pass http://unix:/path/to/data/matchmaking.sock:/;`。
 - **进程与更新**：缺 pm2 时安装阶段尽力补装；`ecosystem.config.cjs` 自动选中兼容 Node；Git 仓库缺 `origin` 在安装或自动更新时自动补齐真实仓库地址。
 
 源码零写死生产域名，`.env` 不入库。

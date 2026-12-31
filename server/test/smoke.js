@@ -1154,6 +1154,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.strictEqual(E.checkNodeRuntime().ok, true)
         assert.strictEqual(E.checkWritableDir(tmp).ok, true)
         assert.strictEqual(E.isStaleBuild(), false)
+        assert(require('../src/app').unixSocketPath().endsWith('matchmaking.sock'), 'Unix 反代套接字路径须固定可推导')
         // 运行时自愈：兼容 Node 零下载、安装包名随平台/arch 自适应、pm2 解释器配置存在
         const rt = await E.ensureNodeRuntime()
         assert.strictEqual(rt.ok, true)

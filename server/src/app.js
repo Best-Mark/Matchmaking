@@ -2,6 +2,7 @@
 const express = require('express')
 const path = require('path')
 const fs = require('fs')
+const net = require('net')
 const config = require('./config')
 const { get, run, all } = require('./db')
 const { now, uid, escHtml } = require('./utils/helpers')
@@ -102,6 +103,37 @@ app.use((err, req, res, next) => {
   res.status(status).json({ error: status >= 500 ? '服务暂时不可用，请稍后重试' : (err.message || '请求失败'), code: err.code || '' })
 })
 
+// 端口自适应配套：Linux 下额外监听固定 Unix 套接字，Nginx 反代绑套接字即不受 TCP 端口顺延影响
+function unixSocketPath() { return path.join(config.DATA_DIR, 'matchmaking.sock') }
+function socketAlive(file) {
+  return new Promise(resolve => {
+    const c = net.createConnection(file)
+    let done = false
+    const fin = v => { if (!done) { done = true; c.destroy(); resolve(v) } }
+    c.setTimeout(500, () => fin(false))
+    c.once('connect', () => fin(true))
+    c.once('error', () => fin(false))
+  })
+}
+async function listenUnixSocket() {
+  if (process.platform === 'win32') return ''
+  const file = unixSocketPath()
+  try {
+    if (fs.existsSync(file) && await socketAlive(file)) return file
+    if (fs.existsSync(file)) fs.unlinkSync(file)
+    const srv = app.listen(file, () => {
+      try { fs.chmodSync(file, 0o666) } catch (e) { /* Nginx 组权限由目录控制 */ }
+      console.log('[matchmaking] Unix socket ready: ' + file)
+    })
+    srv.on('error', e => console.warn('[matchmaking] Unix socket 不可用（TCP 仍正常）:', e.message))
+    const cleanup = () => { try { fs.unlinkSync(file) } catch (e) {} }
+    process.once('exit', cleanup)
+    process.once('SIGTERM', cleanup)
+    process.once('SIGINT', cleanup)
+  } catch (e) { console.warn('[matchmaking] Unix socket 初始化失败（TCP 仍正常）:', e.message) }
+  return file
+}
+
 if (require.main === module || process.env.START_SERVER === '1') {
   const directDates = require('./services/direct-dates')
   // 启动自愈：扫描超时未回应的直接约见申请并关闭（旧预扣赠礼原路退还）；定时兜底防止进程长跑遗漏
@@ -125,7 +157,9 @@ if (require.main === module || process.env.START_SERVER === '1') {
       ' commit=' + updater.runningCommit() + ' v' + updater.currentVersion())
     if (updater.needsRestart()) console.warn('[matchmaking] 磁盘代码已更新但运行进程仍是旧 commit，请在后台重启服务或执行 pm2 restart matchmaking')
     updater.startAutoUpdateLoop()
+    listenUnixSocket()
   })
 }
 
 module.exports = app
+module.exports.unixSocketPath = unixSocketPath
