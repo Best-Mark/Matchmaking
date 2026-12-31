@@ -1,0 +1,173 @@
+'use strict'
+// 宝塔/Nginx 环境自适应：识别本项目站点配置，幂等写入 location / 反代（Unix 套接字优先），
+// 先 nginx -t 校验再 reload；失败自动回滚并以告警形式返回，绝不阻断安装或影响其它站点
+const fs = require('fs')
+const path = require('path')
+const E = require('./env')
+
+const BT_VHOST = '/www/server/panel/vhost/nginx'
+const BT_NGINX = '/www/server/nginx/sbin/nginx'
+const BT_CONF = '/www/server/nginx/conf/nginx.conf'
+const MARK_BEGIN = '# >>> matchmaking-auto-proxy >>>'
+const MARK_END = '# <<< matchmaking-auto-proxy <<<'
+
+function nginxBin() {
+  if (fs.existsSync(BT_NGINX)) return { bin: BT_NGINX, conf: fs.existsSync(BT_CONF) ? BT_CONF : '' }
+  if (fs.existsSync('/usr/sbin/nginx')) return { bin: '/usr/sbin/nginx', conf: '' }
+  return null
+}
+
+// 跳过注释与引号，找到与 openIdx 处 '{' 匹配的 '}'
+function matchBrace(text, openIdx) {
+  let depth = 0, i = openIdx
+  while (i < text.length) {
+    const ch = text[i]
+    if (ch === '#') { while (i < text.length && text[i] !== '\n') i++; continue }
+    if (ch === '"' || ch === "'") {
+      const q = ch; i++
+      while (i < text.length && text[i] !== q) { if (text[i] === '\\') i++; i++ }
+      i++; continue
+    }
+    if (ch === '{') depth++
+    else if (ch === '}') { depth--; if (depth === 0) return i }
+    i++
+  }
+  return -1
+}
+
+// 扫描 server 块内顶层 location /，返回替换区间
+function topLevelRootLocation(body) {
+  let depth = 0, i = 0
+  while (i < body.length) {
+    const ch = body[i]
+    if (ch === '#') { while (i < body.length && body[i] !== '\n') i++; continue }
+    if (ch === '"' || ch === "'") {
+      const q = ch; i++
+      while (i < body.length && body[i] !== q) { if (body[i] === '\\') i++; i++ }
+      i++; continue
+    }
+    if (ch === '{') { depth++; i++; continue }
+    if (ch === '}') { depth--; i++; continue }
+    if (depth === 0 && /[A-Za-z_]/.test(ch)) {
+      const m = body.slice(i).match(/^location\s+(\/[^\s{]*)\s*\{/)
+      if (m) {
+        const lineStart = body.lastIndexOf('\n', i - 1) + 1
+        const indent = body.slice(lineStart, i)
+        const open = i + m[0].length - 1
+        const close = matchBrace(body, open)
+        if (close > open) return { start: lineStart, end: close + 1, indent }
+      }
+    }
+    i++
+  }
+  return null
+}
+
+function serverBlocks(text) {
+  const out = []
+  const re = /\bserver\s*\{/g
+  let m
+  while ((m = re.exec(text))) {
+    const open = m.index + m[0].length - 1
+    const close = matchBrace(text, open)
+    if (close > open) out.push({ start: m.index, open, close, body: text.slice(open + 1, close) })
+  }
+  return out
+}
+
+function siteConfigs(vhostDir = BT_VHOST) {
+  if (!fs.existsSync(vhostDir)) return []
+  return fs.readdirSync(vhostDir).filter(f => f.endsWith('.conf')).map(f => path.join(vhostDir, f))
+}
+
+function proxyBlock({ socketPath, port }) {
+  const target = socketPath
+    ? `http://unix:${socketPath}:/`
+    : `http://127.0.0.1:${port}`
+  return [
+    MARK_BEGIN,
+    'location / {',
+    `    proxy_pass ${target};`,
+    '    proxy_set_header Host $host;',
+    '    proxy_set_header X-Real-IP $remote_addr;',
+    '    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;',
+    '    proxy_set_header X-Forwarded-Host $host;',
+    '    proxy_set_header X-Forwarded-Proto $scheme;',
+    '    client_max_body_size 20m;',
+    '}',
+    MARK_END
+  ].join('\n')
+}
+
+function patchConfig(text, block, root = E.ROOT) {
+  const name = path.basename(root)
+  const rootRe = new RegExp('(?:^|\\s)root\\s+' + root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*;', 'm')
+  const blocks = serverBlocks(text).filter(b => rootRe.test(b.body) || new RegExp('\\b' + name.replace(/\./g, '\\.') + '\\b').test(b.body))
+  if (!blocks.length) return null
+  // 从后往前替换，避免前面的偏移影响后面的区间
+  let changed = false
+  for (let k = blocks.length - 1; k >= 0; k--) {
+    const b = blocks[k]
+    const loc = topLevelRootLocation(b.body)
+    const absStart = b.open + 1
+    const existing = loc ? text.slice(absStart + loc.start, absStart + loc.end) : ''
+    const desired = (loc ? loc.indent : '    ') + block.replace(/\n/g, '\n' + (loc ? loc.indent : '    '))
+    const target = block.match(/proxy_pass ([^;]+);/)[1]
+    if (b.body.includes(MARK_BEGIN) && b.body.includes(MARK_END) && existing.includes(`proxy_pass ${target};`)) continue
+    if (loc) {
+      text = text.slice(0, absStart + loc.start) + desired + text.slice(absStart + loc.end)
+    } else {
+      const insert = '\n' + desired + '\n'
+      text = text.slice(0, b.close) + insert + text.slice(b.close)
+    }
+    changed = true
+  }
+  return { text, changed, servers: blocks.length }
+}
+
+function runNginx(bin, args) {
+  return E.runCommand(bin, args, { cwd: E.ROOT, timeoutMs: 20000 })
+}
+
+function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhostDir = BT_VHOST } = {}) {
+  const result = { detected: false, ok: false, action: 'none', files: [], reason: '' }
+  if (process.env.MATCHMAKING_NGINX_AUTO === '0') return Object.assign(result, { reason: '已通过 MATCHMAKING_NGINX_AUTO=0 禁用' })
+  if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
+    return Object.assign(result, { reason: '需 root 权限才能修改 Nginx 配置' })
+  }
+  const ng = nginxBin()
+  if (!ng || !fs.existsSync(vhostDir)) return result
+  result.detected = true
+  const target = socketPath ? `http://unix:${socketPath}:/` : `http://127.0.0.1:${port}`
+  const block = proxyBlock({ socketPath, port })
+  const files = siteConfigs(vhostDir)
+  const touched = []
+  for (const file of files) {
+    const original = fs.readFileSync(file, 'utf8')
+    const patched = patchConfig(original, block, root)
+    if (!patched || !patched.changed) continue
+    const backup = file + '.matchmaking-bak'
+    if (!fs.existsSync(backup)) fs.writeFileSync(backup, original, { encoding: 'utf8' })
+    fs.writeFileSync(file, patched.text, { encoding: 'utf8' })
+    touched.push({ file, original, backup })
+  }
+  if (!touched.length) return Object.assign(result, { ok: true, action: 'unchanged', target, reason: '反代配置已是最新或未找到匹配站点' })
+  const testArgs = ng.conf ? ['-t', '-c', ng.conf] : ['-t']
+  const test = runNginx(ng.bin, testArgs)
+  if (!test.ok) {
+    for (const t of touched) { try { fs.writeFileSync(t.file, t.original, { encoding: 'utf8' }) } catch (e) {} }
+    return Object.assign(result, { action: 'rollback', reason: 'nginx -t 校验失败已回滚：' + test.output.split('\n').slice(-3).join(' | ') })
+  }
+  const reloadArgs = ng.conf ? ['-s', 'reload', '-c', ng.conf] : ['-s', 'reload']
+  const reload = runNginx(ng.bin, reloadArgs)
+  if (!reload.ok) {
+    return Object.assign(result, { action: 'reload_failed', reason: '配置已校验通过但 reload 失败，请手动执行 nginx -s reload：' + reload.output.split('\n').slice(-3).join(' | ') })
+  }
+  return Object.assign(result, {
+    ok: true, action: 'updated', target,
+    files: touched.map(t => t.file),
+    reason: '已自动写入并重载 Nginx 反代（' + touched.length + ' 个 server 块）'
+  })
+}
+
+module.exports = { autoConfigure, patchConfig, proxyBlock, serverBlocks, topLevelRootLocation, siteConfigs, MARK_BEGIN, MARK_END, BT_VHOST }

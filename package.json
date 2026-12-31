@@ -10,6 +10,7 @@
     "postinstall": "node scripts/setup.js",
     "setup": "node scripts/setup.js",
     "setup:check": "node scripts/setup.js --check",
+    "proxy:setup": "node scripts/proxy-setup.js",
     "dev:server": "npm --prefix server run dev",
     "dev:client": "npm --prefix client run dev",
     "build": "npm --prefix client run build",

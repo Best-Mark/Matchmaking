@@ -4,6 +4,7 @@
 const path = require('path')
 const { spawn } = require('child_process')
 const E = require('./lib/env')
+const N = require('./lib/nginx')
 
 const args = process.argv.slice(2)
 const checkOnly = args.includes('--check')
@@ -120,6 +121,17 @@ async function main() {
     log('✗', '端口 ' + preferred + ' 起连续 20 个端口均被占用，请手动设置 PORT')
   } else {
     log('✓', '端口 ' + portInfo.port + ' 空闲')
+  }
+
+  // Nginx 环境自愈：宝塔站点自动写入反代并校验重载；非宝塔/非 root 时仅提示，不阻断安装
+  if (!checkOnly) {
+    const proxy = N.autoConfigure({
+      port: portInfo.port,
+      socketPath: process.platform === 'win32' ? '' : path.join(dataDir, 'matchmaking.sock'),
+      root: E.ROOT
+    })
+    if (proxy.ok) log('✓', 'Nginx 反代：' + proxy.reason + '（' + proxy.target + '）')
+    else if (proxy.detected) log('!', 'Nginx 自动配置未生效：' + proxy.reason)
   }
 
   // 进程托管与 Git 远端自愈：pm2 缺失尽力补装；仓库缺 origin 自动补齐以支持后台自动更新

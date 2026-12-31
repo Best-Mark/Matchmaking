@@ -1155,6 +1155,26 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.strictEqual(E.checkWritableDir(tmp).ok, true)
         assert.strictEqual(E.isStaleBuild(), false)
         assert(require('../src/app').unixSocketPath().endsWith('matchmaking.sock'), 'Unix 反代套接字路径须固定可推导')
+        // Nginx 反代配置幂等生成：保留其它 location，重复执行零改动
+        const N = require('../../scripts/lib/nginx')
+        const fakeSite = [
+          'server {',
+          '    listen 80;',
+          '    server_name mm.microeco.net;',
+          '    root /www/wwwroot/mm.microeco.net;',
+          '    location / {',
+          '        root /www/wwwroot/mm.microeco.net;',
+          '        index index.html;',
+          '    }',
+          '    location ~ \\.php$ { return 404; }',
+          '}'
+        ].join('\n')
+        const proxyBlock = N.proxyBlock({ socketPath: '/www/wwwroot/mm.microeco.net/server/data/matchmaking.sock' })
+        const p1 = N.patchConfig(fakeSite, proxyBlock, '/www/wwwroot/mm.microeco.net')
+        assert(p1 && p1.changed && p1.text.includes('proxy_pass http://unix:/www/wwwroot/mm.microeco.net/server/data/matchmaking.sock:/;'))
+        assert(p1.text.includes('location ~ \\.php$') && p1.text.includes('proxy_set_header Host $host;'))
+        const p2 = N.patchConfig(p1.text, proxyBlock, '/www/wwwroot/mm.microeco.net')
+        assert.strictEqual(p2.changed, false, '重复配置须幂等')
         // 运行时自愈：兼容 Node 零下载、安装包名随平台/arch 自适应、pm2 解释器配置存在
         const rt = await E.ensureNodeRuntime()
         assert.strictEqual(rt.ok, true)
