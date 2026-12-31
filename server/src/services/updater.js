@@ -54,6 +54,16 @@ function writeCfg(key, value) {
   run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at',
     [key, val, new Date().toISOString()])
 }
+// 自愈：仓库缺少 origin 时按后台配置自动补齐，确保 zip/克隆部署都能自动更新
+async function ensureOrigin(repo) {
+  try {
+    const url = (await git(['remote', 'get-url', 'origin'])).stdout.trim()
+    if (url) return url
+  } catch (e) { /* 缺少 origin 时补齐 */ }
+  const url = `https://github.com/${repo}.git`
+  await git(['remote', 'add', 'origin', url])
+  return url
+}
 
 function currentVersion() {
   try { return JSON.parse(fs.readFileSync(PKG, 'utf8')).version || '0.0.0' } catch (e) { return '0.0.0' }
@@ -167,6 +177,7 @@ async function check(c = getConfig()) {
     apiError = e.message
     setProgress({ step: 'GitHub 不可用，改用 git 远端', pct: 20 })
     try {
+      await ensureOrigin(c.repo)
       await git(['fetch', 'origin', c.branch])
       const pkg = JSON.parse((await git(['show', `origin/${c.branch}:package.json`])).stdout)
       latest = String(pkg.version || '').replace(/^v/i, '')
@@ -215,7 +226,7 @@ async function performUpdate(c = getConfig()) {
   let stashed = false
   try {
     setProgress({ step: '检查 Git 远端', pct: 8 })
-    try { await git(['remote', 'get-url', 'origin']) } catch (e) { throw badRequest('未配置 origin 远端，无法自动更新') }
+    try { await ensureOrigin(c.repo) } catch (e) { throw badRequest('Git 远端不可用，无法自动更新：' + e.message) }
     const before = (await git(['rev-parse', 'HEAD'])).stdout.trim()
     setProgress({ step: '拉取远端代码（git fetch）', pct: 18 })
     await git(['fetch', 'origin', c.branch])

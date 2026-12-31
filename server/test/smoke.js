@@ -498,8 +498,20 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(payRes.data.payment_required, true)
       assert.strictEqual(payRes.data.status, 'pending')
       assert(capturedNotify.endsWith('/api/membership/notify'), '回调地址必须透出 notify 路径')
-      const dynUrl = require('../src/utils/origin').requestUrl({ headers: { host: 'card.example.com' } }, '/api/membership/notify')
+      const origin = require('../src/utils/origin')
+      const dynUrl = origin.requestUrl({ headers: { host: 'card.example.com' } }, '/api/membership/notify')
       assert(dynUrl.includes('card.example.com/api/membership/notify') && !dynUrl.includes('localhost'), '公网域名须动态推导: ' + dynUrl)
+      // 本机 Nginx/宝塔反代自动识别 HTTPS，公网直连伪造转发头绝不采信
+      const loopProxy = origin.requestUrl({
+        headers: { host: '127.0.0.1:3000', 'x-forwarded-host': 'mm.microeco.net', 'x-forwarded-proto': 'https' },
+        socket: { remoteAddress: '127.0.0.1' }
+      }, '/api/membership/notify')
+      assert.strictEqual(loopProxy, 'https://mm.microeco.net/api/membership/notify')
+      const spoof = origin.requestUrl({
+        headers: { host: 'mm.microeco.net', 'x-forwarded-host': 'evil.example.com', 'x-forwarded-proto': 'https' },
+        socket: { remoteAddress: '203.0.113.9' }
+      }, '/api/membership/notify')
+      assert(!spoof.includes('evil.example.com') && spoof.startsWith('http://mm.microeco.net'), '公网请求不得采信伪造转发头: ' + spoof)
       process.env.TRUST_PROXY = '1'
       try {
         const proxyUrl = require('../src/utils/origin').requestUrl({ headers: { host: 'card.example.com', 'x-forwarded-proto': 'https' } }, '/api/membership/notify')
@@ -1142,6 +1154,15 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.strictEqual(E.checkNodeRuntime().ok, true)
         assert.strictEqual(E.checkWritableDir(tmp).ok, true)
         assert.strictEqual(E.isStaleBuild(), false)
+        // 运行时自愈：兼容 Node 零下载、安装包名随平台/arch 自适应、pm2 解释器配置存在
+        const rt = await E.ensureNodeRuntime()
+        assert.strictEqual(rt.ok, true)
+        assert.strictEqual(rt.needed, false)
+        assert(E.archiveName().includes('node-v' + E.NODE_VERSION))
+        assert.strictEqual(typeof E.runtimeNodePath(), 'string')
+        const eco = require('../../ecosystem.config.cjs')
+        assert.strictEqual(eco.apps[0].name, 'matchmaking')
+        assert.strictEqual(eco.apps[0].script, 'scripts/start.js')
         // 识别当前冒烟实例为本项目（/api/health + /api/meta.name）
         const health = await E.checkProjectHealth(port)
         assert.strictEqual(health.isProject, true, JSON.stringify(health))

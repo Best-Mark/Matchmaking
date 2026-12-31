@@ -2,6 +2,7 @@
 // 仓库安装一键环境检测与自愈配置：npm install 自动执行，也可 npm run setup 重复运行
 // 支持 --check（只检测不改动）、--force（强制重建前端）、--quiet（静默）
 const path = require('path')
+const { spawn } = require('child_process')
 const E = require('./lib/env')
 
 const args = process.argv.slice(2)
@@ -121,16 +122,42 @@ async function main() {
     log('✓', '端口 ' + portInfo.port + ' 空闲')
   }
 
+  // 进程托管与 Git 远端自愈：pm2 缺失尽力补装；仓库缺 origin 自动补齐以支持后台自动更新
+  const pm2 = await E.checkPm2()
+  if (pm2.ok) log('✓', 'pm2 已就绪（' + pm2.version + '），可用 pm2 start ecosystem.config.cjs 托管')
+  else if (!checkOnly) {
+    const installed = await E.installPm2()
+    if (installed.ok) log('✓', '已自动安装 pm2，可用 pm2 start ecosystem.config.cjs 托管')
+    else log('!', 'pm2 暂不可用（不影响直接启动）：' + installed.output)
+  } else log('!', 'pm2 未安装，安装时将尝试自动补装')
+  const remote = E.ensureGitRemote(E.DEFAULT_REPO)
+  if (remote.action === 'add') log('✓', '已自动补齐 Git origin：' + remote.url)
+  else if (remote.action === 'keep') log('✓', 'Git origin 已就绪')
+  else if (!checkOnly) log('!', 'Git 远端未就绪（后台自动更新需要 Git 仓库）：' + remote.reason)
+
   if (!quiet) {
     console.log('[setup] ' + (ok ? '环境就绪' : '环境检测未通过'))
-    if (ok) console.log('[setup] 启动：npm start  ·  地址：http://localhost:' + portInfo.port + '  ·  后台：/admin')
+    if (ok) {
+      console.log('[setup] 启动：npm start  ·  地址：http://localhost:' + portInfo.port + '  ·  后台：/admin')
+      console.log('[setup] 反代目标：http://127.0.0.1:' + portInfo.port + '（本机 Nginx 反代自动识别 HTTPS 协议头，无需手配 TRUST_PROXY）')
+    }
   }
   if (!ok) process.exitCode = 1
   return { ok, port: portInfo.port, port_mode: portInfo.mode, data_dir: dataDir }
 }
 
 if (require.main === module) {
-  main().catch(e => { console.error('[setup] 初始化异常：', e.message); process.exitCode = 1 })
+  // 旧 Node 自愈：自动在 .runtime 准备兼容 Node，再用兼容解释器重跑安装
+  if (!E.checkNodeRuntime().ok) {
+    E.ensureNodeRuntime().then(r => {
+      if (!r.ok) { console.error('[setup] ' + r.reason); process.exitCode = 1; return }
+      console.log('[setup] 已切换到项目内兼容 Node ' + r.execPath + '，重新执行安装')
+      const child = spawn(r.execPath, [__filename, ...args], { cwd: E.ROOT, stdio: 'inherit', env: E.cleanNpmEnv() })
+      child.on('exit', code => { process.exitCode = code || 0 })
+    }).catch(e => { console.error('[setup] 运行时自愈异常：', e.message); process.exitCode = 1 })
+  } else {
+    main().catch(e => { console.error('[setup] 初始化异常：', e.message); process.exitCode = 1 })
+  }
 }
 
 module.exports = { main, resolveDataDir }

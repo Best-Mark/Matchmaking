@@ -3,9 +3,10 @@
 const fs = require('fs')
 const path = require('path')
 const http = require('http')
+const https = require('https')
 const net = require('net')
 const crypto = require('crypto')
-const { spawn } = require('child_process')
+const { spawn, execFileSync } = require('child_process')
 
 const ROOT = path.resolve(__dirname, '..', '..')
 const SERVER_DIR = path.join(ROOT, 'server')
@@ -13,6 +14,9 @@ const CLIENT_DIR = path.join(ROOT, 'client')
 const ENV_PATH = path.join(SERVER_DIR, '.env')
 const ENV_EXAMPLE = path.join(SERVER_DIR, '.env.example')
 const DIST_INDEX = path.join(CLIENT_DIR, 'dist', 'index.html')
+const RUNTIME_DIR = path.join(ROOT, '.runtime')
+const NODE_VERSION = String(process.env.NODE_RUNTIME_VERSION || '22.14.0').replace(/^v/, '')
+const DEFAULT_REPO = 'Best-Mark/Matchmaking'
 const PLACEHOLDER_SECRET = /^(change-me|matchmaking-dev-secret|your[_-])/i
 
 function parseEnv(text) {
@@ -285,10 +289,168 @@ function setEnvKey(envPath, key, value) {
   fs.writeFileSync(envPath, text, { encoding: 'utf8', mode: 0o600 })
 }
 
+// ===== 环境自适应：Node 运行时自愈 =====
+const NODE_MIRRORS = [
+  'https://npmmirror.com/mirrors/node',
+  'https://nodejs.org/dist'
+]
+function runtimeNodePath(runtimeDir = RUNTIME_DIR) {
+  const p = process.platform === 'win32'
+    ? path.join(runtimeDir, 'node', 'node.exe')
+    : path.join(runtimeDir, 'node', 'bin', 'node')
+  return fs.existsSync(p) ? p : ''
+}
+function archiveName() {
+  const os = process.platform === 'win32' ? 'win' : (process.platform === 'darwin' ? 'darwin' : 'linux')
+  const arch = process.arch === 'x64' ? 'x64' : (process.arch === 'arm64' ? 'arm64' : '')
+  if (!arch) return ''
+  const ext = os === 'win' ? 'zip' : (os === 'linux' ? 'tar.xz' : 'tar.gz')
+  return `node-v${NODE_VERSION}-${os}-${arch}.${ext}`
+}
+async function httpsFetch(url, { timeoutMs = 15000, maxBytes = 1024 * 1024, redirects = 3 } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: timeoutMs, headers: { 'User-Agent': 'Matchmaking-Setup' } }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && redirects > 0) {
+        res.resume()
+        const next = new URL(res.headers.location, url).toString()
+        httpsFetch(next, { timeoutMs, maxBytes, redirects: redirects - 1 }).then(resolve, reject)
+        return
+      }
+      if (res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return }
+      const chunks = []
+      let size = 0
+      res.on('data', c => {
+        size += c.length
+        if (size > maxBytes) { req.destroy(new Error('下载内容超出上限')); return }
+        chunks.push(c)
+      })
+      res.on('end', () => resolve(Buffer.concat(chunks)))
+      res.on('error', reject)
+    })
+    req.on('timeout', () => req.destroy(new Error('下载超时')))
+    req.on('error', reject)
+  })
+}
+async function downloadFile(url, dest, timeoutMs = 90000) {
+  return new Promise((resolve, reject) => {
+    const req = https.get(url, { timeout: timeoutMs, headers: { 'User-Agent': 'Matchmaking-Setup' } }, res => {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+        res.resume()
+        const next = new URL(res.headers.location, url).toString()
+        downloadFile(next, dest, timeoutMs).then(resolve, reject)
+        return
+      }
+      if (res.statusCode !== 200) { res.resume(); reject(new Error('HTTP ' + res.statusCode)); return }
+      const tmp = dest + '.part'
+      const out = fs.createWriteStream(tmp, { mode: 0o644 })
+      let size = 0
+      res.on('data', c => {
+        size += c.length
+        if (size > 100 * 1024 * 1024) { req.destroy(new Error('安装包超出 100MB 上限')) }
+      })
+      res.pipe(out)
+      out.on('finish', () => {
+        out.close()
+        try { fs.renameSync(tmp, dest); resolve({ size, dest }) }
+        catch (e) { reject(e) }
+      })
+      out.on('error', reject)
+    })
+    req.on('timeout', () => req.destroy(new Error('下载超时')))
+    req.on('error', reject)
+  })
+}
+function sha256File(file) {
+  return crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex')
+}
+async function verifyLocalNode(execPath) {
+  if (!execPath || !fs.existsSync(execPath)) return false
+  const r = await runCommand(execPath, ['-e', "require('node:sqlite');process.stdout.write(process.versions.node)"], { timeoutMs: 10000 })
+  return r.ok && /\d+\.\d+\.\d+/.test(r.output)
+}
+async function ensureNodeRuntime(runtimeDir = RUNTIME_DIR) {
+  const cur = checkNodeRuntime()
+  if (cur.ok) return { ok: true, needed: false, execPath: process.execPath, node: cur.node }
+  const existing = runtimeNodePath(runtimeDir)
+  if (existing && await verifyLocalNode(existing)) {
+    return { ok: true, needed: true, downloaded: false, execPath: existing, node: cur.node, reason: '已存在本地兼容运行时' }
+  }
+  const name = archiveName()
+  if (!name) return { ok: false, needed: true, execPath: '', reason: `不支持当前架构 ${process.platform}/${process.arch}，请安装 Node >= ${cur.required}` }
+  fs.mkdirSync(runtimeDir, { recursive: true })
+  const dest = path.join(runtimeDir, name)
+  let lastError = ''
+  for (const base of NODE_MIRRORS) {
+    try {
+      const url = `${base}/v${NODE_VERSION}/${name}`
+      console.log('[setup] 系统 Node ' + cur.node + ' 不满足要求，正在自动获取兼容运行时：' + url)
+      await downloadFile(url, dest)
+      try {
+        const sums = await httpsFetch(`${base}/v${NODE_VERSION}/SHASUMS256.txt`, { timeoutMs: 10000, maxBytes: 200000 })
+        const line = sums.toString('utf8').split('\n').find(l => l.trim().endsWith(name))
+        const expect = line && line.trim().split(/\s+/)[0]
+        if (expect && expect !== sha256File(dest)) throw new Error('Node 安装包校验和不匹配')
+      } catch (e) {
+        if (/校验和不匹配/.test(e.message)) throw e
+        // 校验文件不可用时仍以 node:sqlite 功能探测为最终准入
+      }
+      const target = path.join(runtimeDir, 'node')
+      fs.rmSync(target, { recursive: true, force: true })
+      fs.mkdirSync(target, { recursive: true })
+      const inv = process.platform === 'win32'
+        ? { cmd: 'tar', args: ['-xf', dest, '-C', target, '--strip-components=1'], shell: false }
+        : { cmd: 'tar', args: ['-xf', dest, '-C', target, '--strip-components=1'], shell: false }
+      const ext = await runCommand(inv.cmd, inv.args, { cwd: runtimeDir, timeoutMs: 120000 })
+      if (!ext.ok) throw new Error('解压失败：' + (ext.output.split('\n').slice(-3).join(' | ') || 'tar error'))
+      const candidate = runtimeNodePath(runtimeDir)
+      if (!(await verifyLocalNode(candidate))) throw new Error('解压后的 Node 不支持 node:sqlite')
+      fs.rmSync(dest, { force: true })
+      return { ok: true, needed: true, downloaded: true, execPath: candidate, node: cur.node, localNode: NODE_VERSION }
+    } catch (e) {
+      lastError = e.message
+      fs.rmSync(dest, { force: true })
+      console.warn('[setup] 镜像获取失败：' + e.message)
+    }
+  }
+  return { ok: false, needed: true, execPath: '', reason: `自动安装 Node ${NODE_VERSION} 失败（${lastError}）；请手动安装 Node >= ${cur.required}` }
+}
+
+async function checkPm2() {
+  const inv = npmInvocation(ROOT, ['list', '-g', 'pm2', '--depth=0', '--json'])
+  const r = await runCommand(inv.cmd, inv.args, { cwd: ROOT, timeoutMs: 8000, env: cleanNpmEnv(), shell: inv.shell })
+  try {
+    const data = JSON.parse(r.output)
+    const dep = (data.dependencies && data.dependencies.pm2) || (data.name === 'pm2' ? data : null)
+    if (dep && dep.version) return { ok: true, version: dep.version }
+  } catch (e) { /* 未全局安装 */ }
+  return { ok: false, version: '' }
+}
+async function installPm2() {
+  const inv = npmInvocation(ROOT, ['install', '-g', 'pm2', '--no-audit', '--no-fund'])
+  const r = await runCommand(inv.cmd, inv.args, { cwd: ROOT, timeoutMs: 180000, env: cleanNpmEnv(), shell: inv.shell })
+  return { ok: r.ok, output: r.output.split('\n').slice(-4).join(' | ') }
+}
+function ensureGitRemote(repo = DEFAULT_REPO, root = ROOT) {
+  if (!fs.existsSync(path.join(root, '.git'))) return { ok: false, action: 'none', reason: '非 Git 仓库' }
+  const opts = { cwd: root, timeout: 5000, stdio: ['ignore', 'pipe', 'ignore'] }
+  try {
+    const url = execFileSync('git', ['remote', 'get-url', 'origin'], opts).toString().trim()
+    return url ? { ok: true, action: 'keep', url } : { ok: false, action: 'none', reason: 'origin 为空' }
+  } catch (e) {
+    try {
+      execFileSync('git', ['remote', 'add', 'origin', `https://github.com/${repo}.git`], opts)
+      return { ok: true, action: 'add', url: `https://github.com/${repo}.git` }
+    } catch (e2) {
+      return { ok: false, action: 'none', reason: e2.message }
+    }
+  }
+}
+
 module.exports = {
-  ROOT, SERVER_DIR, CLIENT_DIR, ENV_PATH, ENV_EXAMPLE, DIST_INDEX,
+  ROOT, SERVER_DIR, CLIENT_DIR, ENV_PATH, ENV_EXAMPLE, DIST_INDEX, RUNTIME_DIR, NODE_VERSION, DEFAULT_REPO,
   parseEnv, randomSecret, isWeakSecret, ensureEnvFile, readEnvValues, compareVersion,
   checkNodeRuntime, checkWritableDir, checkDeps, verifySharp, verifyOcr, verifyOss, verifyDatabase,
   probeTcpPort, httpGetJson, checkProjectHealth, findFreePort, resolvePort,
-  isStaleBuild, npmCmd, npmInvocation, cleanNpmEnv, runCommand, setEnvKey
+  isStaleBuild, npmCmd, npmInvocation, cleanNpmEnv, runCommand, setEnvKey,
+  runtimeNodePath, archiveName, verifyLocalNode, ensureNodeRuntime, checkPm2, installPm2, ensureGitRemote
 }

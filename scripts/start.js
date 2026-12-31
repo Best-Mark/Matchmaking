@@ -1,6 +1,7 @@
 'use strict'
 // 启动包装器：先自愈环境/构建/端口，再加载 server/src/app.js 监听
 const path = require('path')
+const { spawn } = require('child_process')
 const E = require('./lib/env')
 
 process.env.START_SERVER = '1'
@@ -49,4 +50,13 @@ async function main() {
   require('../server/src/app')
 }
 
-main().catch(e => { console.error('[start] 启动自检失败：', e.message); process.exit(1) })
+if (!E.checkNodeRuntime().ok) {
+  E.ensureNodeRuntime().then(r => {
+    if (!r.ok) { console.error('[start] 运行时自愈失败：' + r.reason); process.exit(1); return }
+    console.log('[start] 已切换到项目内兼容 Node：' + r.execPath)
+    const child = spawn(r.execPath, [__filename, ...process.argv.slice(2)], { cwd: E.ROOT, stdio: 'inherit', env: E.cleanNpmEnv() })
+    child.on('exit', code => process.exit(code || 0))
+  }).catch(e => { console.error('[start] 运行时自愈异常：', e.message); process.exit(1) })
+} else {
+  main().catch(e => { console.error('[start] 启动自检失败：', e.message); process.exit(1) })
+}
