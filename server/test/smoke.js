@@ -1171,7 +1171,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         ].join('\n')
         const proxyBlock = N.proxyBlock({ socketPath: '/www/wwwroot/mm.microeco.net/server/data/matchmaking.sock' })
         const p1 = N.patchConfig(fakeSite, proxyBlock, '/www/wwwroot/mm.microeco.net')
-        assert(p1 && p1.changed && p1.text.includes('proxy_pass http://unix:/www/wwwroot/mm.microeco.net/server/data/matchmaking.sock:/;'))
+        assert(p1 && p1.changed && p1.text.includes('proxy_pass http://unix:/www/wwwroot/mm.microeco.net/server/data/matchmaking.sock;'))
         assert(p1.text.includes('location ~ \\.php$') && p1.text.includes('proxy_set_header Host $host;'))
         assert(p1.text.includes('location ^~ /assets/') && p1.text.includes('location ^~ /uploads/'), '静态资源须优先走 Node')
         const p2 = N.patchConfig(p1.text, proxyBlock, '/www/wwwroot/mm.microeco.net')

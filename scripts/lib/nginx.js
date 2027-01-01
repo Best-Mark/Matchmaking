@@ -88,8 +88,10 @@ function siteConfigs(vhostDir = BT_VHOST) {
 }
 
 function proxyBlock({ socketPath, port }) {
+  // 不写 URI 部分（不追加 /），nginx 才把原始请求路径原样透传；
+  // 否则 location ^~ /assets/ 会把 /assets/ 前缀替换成 /，导致 Node 端 404
   const target = socketPath
-    ? `http://unix:${socketPath}:/`
+    ? `http://unix:${socketPath}`
     : `http://127.0.0.1:${port}`
   // 宝塔静态站点常有 location ~ \.(js|css)$ 抢走 /assets 静态资源；
   // ^~ 前缀优先级高于正则，保证构建产物与上传图片必走 Node
@@ -173,7 +175,7 @@ async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhos
   if (!ng || !dirs.length) return result
   result.detected = true
   if (socketPath) ensureSocketTraversable(socketPath, root)
-  const target = socketPath ? `http://unix:${socketPath}:/` : `http://127.0.0.1:${port}`
+  const target = socketPath ? `http://unix:${socketPath}` : `http://127.0.0.1:${port}`
   const block = proxyBlock({ socketPath, port })
   const files = dirs.reduce((acc, d) => acc.concat(siteConfigs(d)), [])
   const touched = []
