@@ -131,7 +131,11 @@ function patchConfig(text, block, root = E.ROOT) {
       if (loc) { region = { start: loc.start, end: loc.end }; indent = loc.indent }
     }
     const existing = region ? text.slice(absStart + region.start, absStart + region.end) : ''
-    if (existing.includes(MARK_BEGIN) && existing.includes(MARK_END) && existing.includes(`proxy_pass ${target};`)) continue
+    // 升级旧版单 location 标记块：必须同时具备高优先级静态资源前缀才算最新
+    const upToDate = existing.includes(MARK_BEGIN) && existing.includes(MARK_END) &&
+      existing.includes('location ^~ /assets/') && existing.includes('location ^~ /uploads/') &&
+      existing.includes('location / {') && existing.includes(`proxy_pass ${target};`)
+    if (upToDate) continue
     const desired = indent + block.replace(/\n/g, '\n' + indent)
     if (region) {
       text = text.slice(0, absStart + region.start) + desired + text.slice(absStart + region.end)
