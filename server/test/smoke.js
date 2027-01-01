@@ -552,6 +552,27 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert(nm1.data.items.some(n => n.type === 'interest_received'))
       assert(nm1.data.items.some(n => n.type === 'arrangement_confirmed'))
       assert(na.data.unread_count > 0)
+      // 四类归类唯一真相源 + 分类未读角标 + 重要互动优先排序
+      const ntSvc = require('../src/services/notifications')
+      assert.deepStrictEqual(Object.keys(ntSvc.CATEGORIES), ['interaction', 'arrangement', 'finance', 'system'])
+      assert.strictEqual(ntSvc.categoryOf('gift_received'), 'interaction')
+      assert.strictEqual(ntSvc.categoryOf('direct_date_incoming'), 'arrangement')
+      assert.strictEqual(ntSvc.categoryOf('order_activated'), 'finance')
+      assert.strictEqual(ntSvc.categoryOf('verification_reviewed'), 'system')
+      for (const t of Object.keys(ntSvc.TYPES)) assert(ntSvc.CATEGORIES[ntSvc.categoryOf(t)])
+      assert.strictEqual(Object.values(na.data.by_category).reduce((a, b) => a + b, 0), na.data.unread_count)
+      const cnt = await call('GET', '/notifications/unread-count', undefined, ta)
+      assert.deepStrictEqual(cnt.data.by_category, na.data.by_category)
+      for (const cat of Object.keys(ntSvc.CATEGORIES)) {
+        const byCat = await call('GET', '/notifications?category=' + cat, undefined, ta)
+        assert.strictEqual(byCat.status, 200)
+        assert(byCat.data.items.every(n => n.category === cat && n.category_label === ntSvc.CATEGORIES[cat]))
+      }
+      assert.strictEqual((await call('GET', '/notifications?category=bogus', undefined, ta)).data.items.length, na.data.items.length)
+      const rank = n => n.read ? 3 : (n.important ? 0 : 1)
+      for (let i = 1; i < na.data.items.length; i++) {
+        assert(rank(na.data.items[i - 1]) <= rank(na.data.items[i]), '重要未读互动应排在已读与其他通知之前')
+      }
       const first = na.data.items[0]
       const rd = await call('POST', '/notifications/read', { id: first.id }, ta)
       assert.strictEqual(rd.data.ok, true)
