@@ -178,10 +178,18 @@ async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhos
     for (const t of touched) { try { fs.writeFileSync(t.file, t.original, { encoding: 'utf8' }) } catch (e) {} }
     return Object.assign(result, { action: 'rollback', reason: 'nginx -t 校验失败已回滚：' + String(test.output || 'nginx -t 未通过').split('\n').slice(-3).join(' | ') })
   }
-  const reloadArgs = ng.conf ? ['-s', 'reload', '-c', ng.conf] : ['-s', 'reload']
-  const reload = await runNginx(ng.bin, reloadArgs)
-  if (!reload.ok) {
-    return Object.assign(result, { action: 'reload_failed', reason: '配置已校验通过但 reload 失败，请手动执行 nginx -s reload：' + String(reload.output || 'reload 未通过').split('\n').slice(-3).join(' | ') })
+  // 部分面板 nginx 的 pid 路径与 -c 参数不匹配，按顺序回退多种 reload 方式
+  const reloads = ng.conf
+    ? [[ng.bin, ['-s', 'reload', '-c', ng.conf]], [ng.bin, ['-s', 'reload']]]
+    : [[ng.bin, ['-s', 'reload']]]
+  if (fs.existsSync('/etc/init.d/nginx')) reloads.push(['/etc/init.d/nginx', ['reload']])
+  let reload = null
+  for (const [cmd, args] of reloads) {
+    reload = await runNginx(cmd, args)
+    if (reload.ok) break
+  }
+  if (!reload || !reload.ok) {
+    return Object.assign(result, { action: 'reload_failed', reason: '配置已校验通过但 reload 失败，请手动执行 nginx -s reload：' + String(reload && reload.output || 'reload 未通过').split('\n').slice(-3).join(' | ') })
   }
   return Object.assign(result, {
     ok: true, action: 'updated', target,
