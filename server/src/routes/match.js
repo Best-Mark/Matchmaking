@@ -63,6 +63,8 @@ router.post('/workbench/withdrawals', ...withdrawAccess, asyncHandler((req, res)
   res.status(201).json(withdrawals.apply(req.user.id, req.body || {}))))
 router.get('/workbench/invitees', ...MM, (req, res) =>
   res.json(commissions.inviteesOf(req.user.id, req.query)))
+router.get('/workbench/circle/:userId/profile', ...MM, asyncHandler((req, res) =>
+  res.json(profile.circleMemberProfile(req.user.id, req.params.userId))))
 router.get('/workbench/cdks', ...MM, (req, res) =>
   res.json({ items: commissions.listCdks({ issuer_id: req.user.id }) }))
 router.post('/workbench/cdks', ...MM, asyncHandler((req, res) =>

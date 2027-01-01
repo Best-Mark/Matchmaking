@@ -25,12 +25,79 @@
       <div v-if="!items.length" class="empty">暂无团成员，把邀请链接发给相亲者即可加入</div>
       <div v-for="c in items" :key="c.user_id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
         <div class="row-between"><strong>{{ c.nickname || '未设置昵称' }}</strong><span class="tag">{{ c.progress_label }}</span></div>
-        <div class="muted" style="margin:4px 0">{{ c.phone }} · 注册 {{ (c.reg_at || '').slice(0, 10) }} · 资料完整度 {{ c.completeness || 0 }}%{{ c.city ? ' · ' + c.city : '' }}</div>
-        <div class="row" style="flex-wrap:wrap;gap:6px">
+        <div class="muted" style="margin:4px 0">{{ c.phone }} · 注册 {{ (c.reg_at || '').slice(0, 10) }}{{ c.city ? ' · ' + c.city : '' }}</div>
+        <div class="row-between" style="gap:10px">
+          <div style="flex:1">
+            <div class="muted" style="font-size:12px">资料完整度 {{ c.completeness || 0 }}%</div>
+            <div class="c-bar"><i :style="{ width: (c.completeness || 0) + '%' }"></i></div>
+          </div>
+          <button class="btn btn-sm btn-ghost" :disabled="detailBusy" @click="openProfile(c)">查看资料 ›</button>
+        </div>
+        <div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px">
           <span v-for="s in stepOptions" :key="s.value" class="tag" :class="c.steps && c.steps[s.value] ? '' : 'tag-gray'">{{ s.label }}</span>
         </div>
       </div>
     </div>
+
+    <template v-if="detailOpen">
+      <div class="mask" @click="detailOpen = false"></div>
+      <div class="sheet">
+        <div class="row-between" style="margin-bottom:10px">
+          <strong>{{ detail.nickname || '未设置昵称' }} · 资料完整度 {{ detail.completeness || 0 }}%</strong>
+          <button class="btn btn-ghost btn-sm" @click="detailOpen = false">关闭</button>
+        </div>
+        <div v-if="detailLoading" class="empty">加载中…</div>
+        <template v-else-if="detail && detail.user_id">
+          <div class="c-bar"><i :style="{ width: (detail.completeness || 0) + '%' }"></i></div>
+          <div class="muted" style="margin-top:6px">{{ detail.completeness_tip }}</div>
+          <div style="margin-top:12px">
+            <div class="c-sub">待补资料（{{ detail.missing_count || 0 }} 项）</div>
+            <div v-if="!detail.missing_count" class="muted">资料已补齐</div>
+            <div v-else style="margin-top:6px">
+              <span v-for="m in detail.missing" :key="m" class="tag tag-gray">{{ m }}</span>
+            </div>
+          </div>
+          <div style="margin-top:12px">
+            <div class="c-sub">基础条件</div>
+            <div class="muted" style="margin-top:4px">{{ basicsOf(detail) || '暂未填写' }}</div>
+          </div>
+          <div v-if="detail.about" style="margin-top:12px">
+            <div class="c-sub">自我介绍</div>
+            <div class="muted" style="margin-top:4px">{{ detail.about }}</div>
+          </div>
+          <div v-if="detail.marriage_view || detail.family_bg || detail.future_plan" style="margin-top:12px">
+            <div class="c-sub">婚恋与家庭</div>
+            <div class="muted" style="margin-top:4px">{{ [detail.marriage_view, detail.family_bg, detail.future_plan].filter(Boolean).join(' · ') }}</div>
+          </div>
+          <div v-if="detail.values_tags && detail.values_tags.length" style="margin-top:12px">
+            <div class="c-sub">价值观 / 生活方式 / 择偶期待</div>
+            <div style="margin-top:6px">
+              <span v-for="t in allTags(detail)" :key="t" class="tag">{{ t }}</span>
+            </div>
+          </div>
+          <div v-if="detail.most_highlight || detail.most_embarrassing" style="margin-top:12px">
+            <div class="c-sub">趣味问答</div>
+            <div v-if="detail.most_highlight && detail.most_highlight.length" class="muted">最精彩的事：{{ detail.most_highlight.join('、') }}</div>
+            <div v-if="detail.most_embarrassing && detail.most_embarrassing.length" class="muted">最糗的事：{{ detail.most_embarrassing.join('、') }}</div>
+          </div>
+          <div style="margin-top:12px">
+            <div class="c-sub">照片与认证</div>
+            <div class="muted" style="margin-top:4px">照片 {{ (detail.photos || []).length }} 张<span v-if="detail.photo_types && detail.photo_types.length"> · {{ detail.photo_types.join('、') }}</span> · 信用等级：{{ detail.trust ? detail.trust.level_label : '—' }}</div>
+            <div v-if="detail.trust && detail.trust.checks" style="margin-top:6px">
+              <span v-for="k in detail.trust.checks" :key="k.key" class="tag"
+                :class="k.status === 'approved' || k.status === 'declared' ? '' : 'tag-gray'">{{ k.label }}：{{ checkLabel(k.status) }}</span>
+            </div>
+          </div>
+          <div v-if="detail.crm" style="margin-top:12px">
+            <div class="c-sub">跟进记录</div>
+            <div class="muted" style="margin-top:4px">阶段：{{ detail.crm.stage || '—' }}<span v-if="detail.crm.next_followup_at"> · 下次跟进 {{ String(detail.crm.next_followup_at).slice(0, 10) }}</span></div>
+            <div v-if="detail.crm.internal_tags && detail.crm.internal_tags.length" style="margin-top:6px">
+              <span v-for="t in detail.crm.internal_tags" :key="t" class="tag tag-gray">{{ t }}</span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </template>
   </div>
 </template>
 <script setup>
@@ -40,12 +107,25 @@ import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
 const busy = ref(false), inviteCode = ref(''), stats = ref({}), total = ref(0), items = ref([])
 const stage = ref(''), keyword = ref('')
+const detailOpen = ref(false), detailBusy = ref(false), detailLoading = ref(false), detail = ref({})
 const progressOptions = [
   { value: '', label: '全部进度' }, { value: 'registered', label: '已注册' }, { value: 'profile', label: '已填资料' },
   { value: 'verified', label: '已实名' }, { value: 'paid', label: '已付费' },
   { value: 'interested', label: '已表达中意' }, { value: 'arranged', label: '已安排约见' }, { value: 'met', label: '已面约' }
 ]
 const stepOptions = progressOptions.slice(1)
+function basicsOf(d) {
+  return [d.gender === 1 ? '男' : (d.gender === 2 ? '女' : ''),
+    d.birth_year ? (new Date().getFullYear() - d.birth_year) + ' 岁' : '',
+    d.height ? d.height + ' cm' : '', d.city, d.education, d.occupation, d.marital]
+    .filter(Boolean).join(' · ')
+}
+function allTags(d) {
+  return [...(d.values_tags || []), ...(d.lifestyle_tags || []), ...(d.partner_expect || [])]
+}
+function checkLabel(s) {
+  return { approved: '已核验', pending: '待复核', declared: '已声明', missing: '未填写' }[s] || '未填写'
+}
 function apply(r) {
   items.value = r.items || []
   total.value = r.total || 0
@@ -55,6 +135,17 @@ async function load() {
   try {
     apply(await api.get('/match/workbench/invitees', { stage: stage.value, keyword: keyword.value }))
   } catch (e) { toast(e.message) }
+}
+async function openProfile(c) {
+  if (detailBusy.value) return
+  detailBusy.value = true
+  detailOpen.value = true
+  detailLoading.value = true
+  detail.value = {}
+  try {
+    detail.value = await api.get('/match/workbench/circle/' + c.user_id + '/profile')
+  } catch (e) { toast(e.message); detailOpen.value = false }
+  finally { detailLoading.value = false; detailBusy.value = false }
 }
 async function share() {
   if (busy.value) return
@@ -76,3 +167,8 @@ onMounted(async () => {
   await load()
 })
 </script>
+<style scoped>
+.c-bar { height: 6px; border-radius: 4px; background: #f1eeec; overflow: hidden; margin-top: 5px; }
+.c-bar i { display: block; height: 100%; background: var(--t-accent); border-radius: 4px; }
+.c-sub { font-size: 13px; font-weight: 600; color: var(--t-text); }
+</style>

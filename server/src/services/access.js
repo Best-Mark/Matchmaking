@@ -27,10 +27,19 @@ function splitProfile(full, deepUnlocked) {
   return { profile, deep_profile: deepUnlocked ? deep : null }
 }
 
+// 红娘归属判定：注册归属红娘或 CRM 接手红娘均算「自己相亲团」
+function isOwnedByMatchmaker(viewer, targetId) {
+  if (!viewer || !viewer.id || !targetId) return false
+  return !!get(`SELECT 1 FROM users u LEFT JOIN crm_profiles c ON c.user_id=u.id
+    WHERE u.id=? AND (u.agent_matchmaker_id=? OR c.matchmaker_id=?)`, [targetId, viewer.id, viewer.id])
+}
+
 function canViewFullInfo(viewer, targetId) {
   if (!viewer) return false
   if (viewer.id === targetId) return true
-  if (viewer.role === 'matchmaker' || viewer.is_admin) return true
+  if (viewer.is_admin) return true
+  // 红娘仅可查看自己相亲团成员完整资料，其他相亲者必须走正常约见/授权链路
+  if (viewer.role === 'matchmaker') return isOwnedByMatchmaker(viewer, targetId)
   // 仅有效约见中的「被约方」可免费查看「约方」资料；已拒绝/超时/关闭的旧记录不授予查看权
   if (get("SELECT 1 FROM direct_dates WHERE from_user=? AND to_user=? AND status IN ('pending','locked','completed','disputed')",
     [targetId, viewer.id])) return true
@@ -480,7 +489,7 @@ function adminArrangements() {
 }
 
 module.exports = {
-  canViewFullInfo, briefProfile, viewProfile, unlockWithCredits, myUnlocks, expressInterest, myInterests, matchmakerInterests,
+  canViewFullInfo, isOwnedByMatchmaker, briefProfile, viewProfile, unlockWithCredits, myUnlocks, expressInterest, myInterests, matchmakerInterests,
   createArrangement, confirmArrangement, scheduleArrangement, cancelArrangement, finishArrangement, expireArrangements,
   arrangementLogs, matchmakerArrangements, myArrangements, adminArrangements
 }

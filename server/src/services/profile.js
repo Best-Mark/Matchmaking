@@ -445,9 +445,56 @@ function inPrivacyZone(profile, lat, lng) {
   })
 }
 
+// 与 calcCompleteness 同口径的待补项清单，供红娘辅导自己相亲团成员完善资料
+const COMPLETENESS_LABELS = {
+  gender: '性别', birth_year: '出生年份', height: '身高', city: '所在城市',
+  education: '学历', occupation: '职业', income: '收入', about: '自我介绍',
+  marriage_view: '婚恋观', values_tags: '价值观标签', most_highlight: '最精彩的事', most_embarrassing: '最糗的事'
+}
+function missingItems(userId) {
+  const p = getProfile(userId)
+  if (!p) return ['尚未填写婚恋资料']
+  const missing = Object.keys(COMPLETENESS_LABELS).filter(k => {
+    const v = p[k]
+    if (v === null || v === undefined || v === '') return true
+    if (k === 'values_tags') { const l = jsonParse(v, []); return !Array.isArray(l) || !l.length }
+    return false
+  }).map(k => COMPLETENESS_LABELS[k])
+  const photos = Array.isArray(p.photos) ? p.photos : jsonParse(p.photos, [])
+  const tags = Array.isArray(p.tags) ? p.tags : jsonParse(p.tags, [])
+  if (photos.length < 3) missing.push('生活照片（至少 3 张）')
+  if (tags.length < 3) missing.push('个性标签（至少 3 个）')
+  if (!all("SELECT 1 FROM verifications WHERE user_id=? AND status='approved' LIMIT 1", [userId]).length) {
+    missing.push('证件实名认证')
+  }
+  return missing
+}
+
+// 红娘查看自己相亲团成员资料：完整度 + 缺项 + 核心婚恋资料 + 认证状态（零身份证明文，归属严格隔离）
+function circleMemberProfile(matchmakerId, userId) {
+  const access = require('./access')
+  if (!access.isOwnedByMatchmaker({ id: matchmakerId }, userId)) {
+    throw Object.assign(new Error('仅可查看自己相亲团成员的资料'), { status: 403 })
+  }
+  const pub = publicProfile(userId, matchmakerId)
+  if (!pub) throw Object.assign(new Error('成员不存在'), { status: 404 })
+  const crm = get('SELECT stage, internal_tags, last_followup_at, next_followup_at FROM crm_profiles WHERE user_id=?', [userId]) || {}
+  const missing = missingItems(userId)
+  return Object.assign({}, pub, {
+    trust: trustProfile(userId),
+    missing,
+    missing_count: missing.length,
+    completeness_tip: pub.completeness >= settings.num('point_complete_threshold', 80)
+      ? '资料已较完整，可重点协助核对认证与约见意向'
+      : '建议优先补齐缺项，资料越完整越容易被匹配与约见',
+    crm: Object.assign({}, crm, { internal_tags: jsonParse(crm.internal_tags, []) })
+  })
+}
+
 module.exports = {
   BADGE_LABELS, VERIFY_TYPES,
   optionChoices, sanitizeOptions, profileOptions, calcCompleteness, getProfile,
+  missingItems, circleMemberProfile,
   badgesOf, trustProfile, publicProfile, matchmakerList, updateProfile,
   submitVerification, myVerifications, reviewVerification, recordVisit, myVisits,
   blockUser, unblockUser, myBlocks, isBlockedEither, inPrivacyZone, fuzzyDistance
