@@ -20,15 +20,46 @@
       </aside>
       <div class="admin-main">
     <template v-if="tab === 'stats'">
-      <div class="card">
-        <h3 class="title" style="font-size:16px">运营概览</h3>
-        <div class="grid3">
-          <div><div class="muted">注册用户</div><strong style="font-size:22px">{{ stats.users || 0 }}</strong></div>
-          <div><div class="muted">待审核认证</div><strong style="font-size:22px">{{ stats.verifications_pending || 0 }}</strong></div>
-          <div><div class="muted">付费订单</div><strong style="font-size:22px">{{ stats.paid_orders || 0 }}</strong></div>
-          <div><div class="muted">GMV (元)</div><strong style="font-size:22px">{{ ((stats.gmv_cents || 0) / 100).toFixed(2) }}</strong></div>
-          <div><div class="muted">面约见单</div><strong style="font-size:22px">{{ stats.arrangements || 0 }}</strong></div>
-          <div><div class="muted">动态数</div><strong style="font-size:22px">{{ stats.moments || 0 }}</strong></div>
+      <div class="card dash-head">
+        <div class="row-between" style="flex-wrap:wrap;gap:10px">
+          <div>
+            <h3 class="title" style="font-size:18px;margin:0">运营看板</h3>
+            <div class="muted" style="margin-top:4px">30 秒自动更新 · 上次刷新 {{ statsUpdated || '—' }}</div>
+          </div>
+          <div class="row" style="gap:8px">
+            <label class="muted row" style="gap:5px;font-size:12px;cursor:pointer"><input type="checkbox" v-model="autoRefresh" />自动刷新</label>
+            <button class="btn btn-sm btn-ghost" :disabled="statsBusy" @click="loadStats()">{{ statsBusy ? '刷新中…' : '立即刷新' }}</button>
+          </div>
+        </div>
+        <div v-if="stats.todos && stats.todos.length" class="dash-todos">
+          <button v-for="t in stats.todos" :key="t.key" class="dash-todo" @click="switchTab(t.tab)">
+            <span>待处理 · {{ t.label }}</span><strong>{{ t.count }}</strong><span class="muted">去处理 ›</span>
+          </button>
+        </div>
+        <div v-else class="muted" style="margin-top:10px">✓ 当前没有待处理的认证、提现或纠纷</div>
+      </div>
+      <div class="dash-kpis">
+        <button v-for="k in kpiCards" :key="k.key" class="dash-kpi" @click="k.tab && switchTab(k.tab)">
+          <div class="row" style="gap:8px"><span class="dash-kpi-icon">{{ k.icon }}</span><span class="muted" style="font-size:12px">{{ k.label }}</span></div>
+          <strong class="dash-kpi-num">{{ k.value }}</strong>
+          <div class="muted" style="font-size:12px">{{ k.hint }}</div>
+        </button>
+      </div>
+      <div class="card dash-trend">
+        <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">近 7 日趋势</h3><span class="muted" style="font-size:12px">新增用户 · 付费订单</span></div>
+        <div class="dash-chart">
+          <div v-for="d in (stats.trend || [])" :key="d.date" class="dash-col"
+            :title="d.date + '：新增 ' + d.users + ' 人 · 付费 ' + d.paid_orders + ' 单 · GMV ¥' + ((d.gmv_cents || 0) / 100).toFixed(2)">
+            <div class="dash-bars">
+              <i class="dash-bar-users" :style="{ height: barHeight(d.users, 'users') }"></i>
+              <i class="dash-bar-orders" :style="{ height: barHeight(d.paid_orders, 'paid_orders') }"></i>
+            </div>
+            <span class="muted" style="font-size:11px">{{ d.day }}</span>
+          </div>
+        </div>
+        <div class="row" style="gap:14px;font-size:12px;margin-top:8px">
+          <span class="muted row" style="gap:5px"><i class="dash-legend dash-bar-users"></i>新增用户</span>
+          <span class="muted row" style="gap:5px"><i class="dash-legend dash-bar-orders"></i>付费订单</span>
         </div>
       </div>
       <div class="card">
@@ -304,7 +335,7 @@
   </div>
 </template>
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, inject } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
@@ -348,6 +379,40 @@ const menuOpen = ref(false), collapsed = ref({})
 function toggleGroup(label) { collapsed.value = Object.assign({}, collapsed.value, { [label]: !collapsed.value[label] }) }
 function switchTab(k) { tab.value = k; menuOpen.value = false; load() }
 const tab = ref('stats'), stats = ref({}), risks = ref([]), groups = ref([]), providers = ref([]), origin = ref(''), busy = ref(false), selfCheck = ref(null)
+const autoRefresh = ref(true), statsBusy = ref(false), statsUpdated = ref('')
+let statsTimer = null
+const kpiCards = computed(() => [
+  { key: 'users', label: '注册用户', icon: '◎', value: stats.value.users || 0, hint: '累计注册', tab: '' },
+  { key: 'verifications', label: '待审核认证', icon: '◈', value: stats.value.verifications_pending || 0, hint: stats.value.verifications_pending ? '需人工复核' : '无积压', tab: 'audit' },
+  { key: 'paid_orders', label: '付费订单', icon: '✦', value: stats.value.paid_orders || 0, hint: '已支付订单', tab: 'membership' },
+  { key: 'gmv', label: 'GMV (元)', icon: '¥', value: ((stats.value.gmv_cents || 0) / 100).toFixed(2), hint: '累计成交额', tab: 'fees' },
+  { key: 'arrangements', label: '面约见单', icon: '❖', value: stats.value.arrangements || 0, hint: '红娘组织约见', tab: 'arrangement' },
+  { key: 'moments', label: '动态数', icon: '◍', value: stats.value.moments || 0, hint: '广场内容', tab: 'content' }
+])
+function barHeight(v, field) {
+  const trend = stats.value.trend || []
+  const max = Math.max(1, ...trend.map(d => Number(d[field] || 0)))
+  const val = Number(v || 0)
+  return (val > 0 ? Math.max(6, Math.round(val / max * 100)) : 0) + '%'
+}
+async function loadStats(silent = false) {
+  if (statsBusy.value) return
+  statsBusy.value = true
+  try {
+    stats.value = await api.get('/admin/stats')
+    statsUpdated.value = new Date().toLocaleTimeString('zh-CN', { hour12: false })
+  } catch (e) { if (!silent) toast(e.message) }
+  finally { statsBusy.value = false }
+}
+function stopStatsTimer() { if (statsTimer) { clearInterval(statsTimer); statsTimer = null } }
+function startStatsTimer() {
+  stopStatsTimer()
+  if (autoRefresh.value) statsTimer = setInterval(() => {
+    if (tab.value === 'stats' && document.visibilityState !== 'hidden') loadStats(true)
+  }, 30000)
+}
+watch(tab, v => { if (v === 'stats') loadStats(true) })
+watch(autoRefresh, () => startStatsTimer())
 const activeGroup = computed(() => {
   const g = (tabs.find(t => t.k === tab.value) || {}).g
   return g ? (groups.value.find(x => x.key === g) || null) : null
@@ -406,7 +471,7 @@ async function load() {
     const cfg = await api.get('/admin/config')
     groups.value = cfg.groups || []; origin.value = cfg.origin
     if (tab.value === 'stats') {
-      stats.value = await api.get('/admin/stats')
+      await loadStats(true)
       risks.value = (await api.get('/admin/risk-logs')).items || []
     } else if (tab.value === 'providers') {
       const r = await api.get('/admin/providers')
@@ -685,8 +750,9 @@ onMounted(() => {
     router.replace({ query: {} })
   }
   load()
+  startStatsTimer()
 })
-onUnmounted(() => clearInterval(pollTimer))
+onUnmounted(() => { clearInterval(pollTimer); stopStatsTimer() })
 </script>
 <style scoped>
 .admin-layout { display: flex; align-items: flex-start; gap: 14px; }
@@ -698,6 +764,25 @@ onUnmounted(() => clearInterval(pollTimer))
 .admin-nav-item.active { background: var(--t-accent); color: #fff; font-weight: 600; }
 .admin-main { flex: 1; min-width: 0; }
 .admin-menu-btn { display: none; }
+.dash-todos { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
+.dash-todo { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--t-accent-soft); background: var(--t-accent-soft); color: var(--t-text); border-radius: 10px; padding: 8px 12px; font-size: 13px; cursor: pointer; }
+.dash-todo:hover { border-color: var(--t-accent); }
+.dash-todo strong { color: var(--t-accent); font-size: 18px; }
+.dash-kpis { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin-bottom: 12px; }
+.dash-kpi { text-align: left; border: 1px solid var(--t-line); background: #fff; border-radius: 14px; padding: 14px 16px; cursor: pointer; box-shadow: 0 1px 4px rgba(20, 20, 30, .04); }
+.dash-kpi:hover { border-color: var(--t-accent); }
+.dash-kpi-icon { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; background: var(--t-accent-soft); color: var(--t-accent); font-size: 15px; }
+.dash-kpi-num { display: block; font-size: 26px; line-height: 1.3; margin-top: 8px; color: var(--t-text); }
+.dash-chart { display: flex; align-items: flex-end; gap: 10px; height: 140px; margin-top: 16px; padding-top: 8px; }
+.dash-col { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; }
+.dash-bars { flex: 1; width: 100%; display: flex; align-items: flex-end; justify-content: center; gap: 4px; }
+.dash-bar-users, .dash-bar-orders { display: block; width: 16px; border-radius: 4px 4px 0 0; }
+.dash-bar-users { background: var(--t-accent); }
+.dash-bar-orders { background: #d9a05b; }
+.dash-legend { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+@media (max-width: 720px) {
+  .dash-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 @media (max-width: 820px) {
   .admin-menu-btn { display: inline-flex; }
   .admin-layout { display: block; }
