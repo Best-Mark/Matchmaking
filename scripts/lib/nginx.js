@@ -135,6 +135,17 @@ function patchConfig(text, block, root = E.ROOT) {
 function runNginx(bin, args) {
   return E.runCommand(bin, args, { cwd: E.ROOT, timeoutMs: 20000 })
 }
+// Nginx worker（如 www）需能穿过数据目录才能连上 0666 套接字，自愈修复目录遍历权限
+function ensureSocketTraversable(socketPath, root = E.ROOT) {
+  if (!socketPath || process.platform === 'win32') return
+  const stop = path.resolve(root)
+  let dir = path.dirname(socketPath)
+  while (dir && dir !== path.dirname(dir) && dir.startsWith(stop) && dir !== stop) {
+    try { fs.chmodSync(dir, 0o755) } catch (e) { /* 权限不足时留给 nginx -t / 连接诊断 */ }
+    dir = path.dirname(dir)
+  }
+  try { fs.chmodSync(stop, 0o755) } catch (e) {}
+}
 
 async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhostDir = '' } = {}) {
   const result = { detected: false, ok: false, action: 'none', files: [], reason: '' }
@@ -146,6 +157,7 @@ async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhos
   const dirs = vhostDir ? [vhostDir].filter(d => fs.existsSync(d)) : candidateVhostDirs()
   if (!ng || !dirs.length) return result
   result.detected = true
+  if (socketPath) ensureSocketTraversable(socketPath, root)
   const target = socketPath ? `http://unix:${socketPath}:/` : `http://127.0.0.1:${port}`
   const block = proxyBlock({ socketPath, port })
   const files = dirs.reduce((acc, d) => acc.concat(siteConfigs(d)), [])
@@ -178,4 +190,4 @@ async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhos
   })
 }
 
-module.exports = { autoConfigure, patchConfig, proxyBlock, serverBlocks, topLevelRootLocation, siteConfigs, nginxBin, candidateVhostDirs, MARK_BEGIN, MARK_END, BT_VHOST, VHOST_DIRS }
+module.exports = { autoConfigure, patchConfig, proxyBlock, serverBlocks, topLevelRootLocation, siteConfigs, nginxBin, candidateVhostDirs, ensureSocketTraversable, MARK_BEGIN, MARK_END, BT_VHOST, VHOST_DIRS }
