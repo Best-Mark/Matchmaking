@@ -13,11 +13,14 @@
         <strong>{{ currentLabel }}</strong>
         <div class="row">
           <button v-if="showCity" class="pc-city" @click="openCitySheet">⌖ {{ cityState.current || cityState.meta.default_city || '成都' }} ▾</button>
-          <router-link to="/notifications" class="pc-bell" aria-label="通知中心">
-            <span>🔔</span><span v-if="unread > 0" class="pc-bell-badge">{{ unread > 99 ? '99+' : unread }}</span>
-          </router-link>
-          <span class="muted">{{ user?.nickname || '未登录' }}</span>
-          <button class="btn btn-ghost btn-sm" @click="logout">退出</button>
+          <template v-if="user">
+            <router-link to="/notifications" class="pc-bell" aria-label="通知中心">
+              <span>🔔</span><span v-if="unread > 0" class="pc-bell-badge">{{ unread > 99 ? '99+' : unread }}</span>
+            </router-link>
+            <span class="muted">{{ user.nickname || '已登录' }}</span>
+            <button class="btn btn-ghost btn-sm" @click="logout">退出</button>
+          </template>
+          <router-link v-else :to="'/login?redirect=' + encodeURIComponent(route.fullPath)" class="btn btn-sm">登录 / 注册</router-link>
         </div>
       </header>
       <main class="pc-content"><slot /></main>
