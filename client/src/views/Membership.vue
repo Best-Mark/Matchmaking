@@ -10,11 +10,13 @@
       </div>
     </div>
     <div class="card">
-      <h3 class="title" style="font-size:16px">分层权益</h3>
-      <div class="muted">未订阅：查看基础条件、认证勋章与模糊照片，可充值获取礼遇值</div>
-      <div class="muted">VIP：订阅有效期内可消耗 {{ m.credit_view_cost || 20 }} 礼遇值查看一位相亲者完整资料（不含联系方式），订阅赠送 {{ m.credit_vip_grant || 100 }} 礼遇值、谁看过我、隐身访问</div>
-      <div class="muted">SVIP：订阅赠送 {{ m.credit_svip_grant || 300 }} 礼遇值 + VIP 全部权益 + 专属红娘 1v1 推荐、线下活动优先权</div>
-      <div class="muted" style="margin-top:6px">原则：花钱买效率与特权，不买匹配排序。</div>
+      <h3 class="title" style="font-size:16px">权益边界对照</h3>
+      <div class="muted" style="margin:4px 0 10px">免费与付费范围逐项列明，所有查看均不含联系方式</div>
+      <div class="row-between bound-row"><strong>免费</strong><span class="muted">发现与广场、脱敏资料摘要（基础条件 + 认证勋章 + 模糊照片）、线下活动浏览与报名</span></div>
+      <div class="row-between bound-row"><strong>会员 VIP</strong><span class="muted">有效期内可用礼遇值按次查看清晰资料（每次 {{ m.credit_view_cost || 20 }} 礼遇值），订阅赠 {{ m.credit_vip_grant || 100 }} 礼遇值、谁看过我、隐身访问</span></div>
+      <div class="row-between bound-row"><strong>会员 SVIP</strong><span class="muted">含 VIP 全部权益、订阅赠 {{ m.credit_svip_grant || 300 }} 礼遇值、专属红娘 1v1 推荐与线下活动优先权</span></div>
+      <div class="row-between bound-row"><strong>礼遇值</strong><span class="muted">充值或订阅赠送获得；用于按次查看资料与赠送礼物，累计赠送达档逐级开放深度档案与约见资格</span></div>
+      <div class="muted" style="margin-top:10px">收费与权益明码标价；会员提升查看与沟通效率，不承诺匹配结果。</div>
     </div>
     <div class="grid2">
       <div v-for="p in m.plans || []" :key="p.code" class="card">
@@ -86,3 +88,8 @@ async function redeem() {
 }
 onMounted(load)
 </script>
+<style scoped>
+.bound-row { align-items: flex-start; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--t-line); }
+.bound-row strong { flex: 0 0 80px; }
+.bound-row .muted { flex: 1; text-align: right; }
+</style>

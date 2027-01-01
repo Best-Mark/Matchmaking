@@ -86,8 +86,12 @@ function matchmakerOverview(user) {
   const toFollow = get(`SELECT COUNT(*) AS n FROM users u LEFT JOIN profiles p ON p.user_id=u.id
     WHERE u.agent_matchmaker_id=? AND u.role='seeker'
       AND (COALESCE(p.completeness,0) < 60 OR NOT EXISTS(SELECT 1 FROM verifications v WHERE v.user_id=u.id AND v.status='approved'))`, [id]).n
+  const followupCnt = match.pendingFollowups(user)
+  const activityMutualCnt = settings.num('activity_followup_hours', 48) > 0 ? match.pendingActivityFollowups(user).length : 0
 
   const todos = []
+  if (activityMutualCnt > 0) todos.push(item('activity_mutual', '活动心动互选待建联回访', '双方现场互选成功，建立中意单后可组织面约见', '/activities', '去建联', 'high', activityMutualCnt))
+  if (followupCnt > 0) todos.push(item('crm_followup', '今日需跟进相亲者', '按预约时间或跟进间隔筛选，记录每次沟通与下次联系时间', '/workbench?tab=crm&due=today', '去跟进', 'high', followupCnt))
   if (verifyCnt > 0) todos.push(item('verifications', '认证材料待人工复核', '查看证件照与 OCR 结果，通过后点亮认证勋章', '/workbench?tab=verifications', '去复核', 'high', verifyCnt))
   if (toConfirm > 0) todos.push(item('arr_confirm', '面约见待确认接单', '双方归属红娘确认后即可排定时间地点', '/workbench?tab=arrangements', '去确认', 'high', toConfirm))
   if (toSchedule > 0) todos.push(item('arr_schedule', '已确认的面约见待排期', '排定时间地点后自动通知双方，超时未排期将自动关闭', '/workbench?tab=arrangements', '去排期', 'high', toSchedule))

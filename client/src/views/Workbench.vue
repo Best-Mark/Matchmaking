@@ -71,14 +71,21 @@
     </div>
 
     <div v-else-if="tab === 'crm'" class="card">
-      <div class="row" style="margin-bottom:10px">
-        <BottomSelect v-model="stage" :options="stageOptions" style="width:160px" />
+      <div class="row" style="margin-bottom:10px;flex-wrap:wrap">
+        <BottomSelect v-model="stage" :options="stageOptions" style="width:150px" />
+        <BottomSelect v-model="due" :options="dueOptions" style="width:160px" />
         <button class="btn btn-sm" @click="load">查询</button>
       </div>
       <div v-for="c in items" :key="c.user_id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
         <div class="row-between"><strong>{{ c.nickname }}</strong><span class="tag">{{ c.stage_label }}</span></div>
         <div class="muted">{{ c.phone }} · 标签：{{ (c.internal_tags || []).join('、') || '无' }}</div>
-        <div class="row" style="margin-top:8px"><button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStage(c.user_id, 'met')">标记已见面</button><button class="btn btn-sm btn-ghost" :disabled="busy" @click="editTags(c)">编辑标签</button></div>
+        <div v-if="c.followups && c.followups.length" class="muted">最近跟进：{{ c.followups[0].summary }}（{{ (c.followups[0].created_at || '').slice(0, 16).replace('T', ' ') }}）</div>
+        <div v-if="c.next_followup_at" class="muted">下次跟进：{{ c.next_followup_at.slice(0, 16).replace('T', ' ') }}</div>
+        <div class="row" style="margin-top:8px;flex-wrap:wrap">
+          <button class="btn btn-sm" :disabled="busy" @click="addFollow(c)">记录跟进</button>
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="setStage(c.user_id, 'met')">标记已见面</button>
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="editTags(c)">编辑标签</button>
+        </div>
       </div>
     </div>
 
@@ -94,7 +101,8 @@
         </div>
         <div v-if="c.fusion" style="margin-top:6px">
           <span class="tag">融合度 {{ c.fusion.score }} 分 · {{ c.fusion.level_label }}</span>
-          <div class="muted" style="margin-top:4px">{{ fusionSummary(c.fusion) }}</div>
+          <div class="muted" style="margin-top:4px">{{ c.fusion.recommendation || fusionSummary(c.fusion) }}</div>
+          <div v-if="c.fusion.icebreakers && c.fusion.icebreakers.length" class="muted">破冰话题：{{ c.fusion.icebreakers.join(' / ') }}</div>
         </div>
       </div>
     </div>
@@ -125,6 +133,10 @@ const stage = ref(''), stageOptions = [
   { value: '', label: '全部阶段' }, { value: 'registered', label: '注册' }, { value: 'active', label: '活跃' },
   { value: 'paid', label: '付费' }, { value: 'matched', label: '已匹配' }, { value: 'met', label: '已见面' },
   { value: 'deal', label: '成交' }, { value: 'lost', label: '流失' }
+]
+const due = ref(route.query.due || ''), dueOptions = [
+  { value: '', label: '全部跟进状态' }, { value: 'today', label: '今日需跟进' },
+  { value: 'overdue', label: '预约已逾期' }, { value: 'idle', label: '超期未跟进' }
 ]
 const refUser = ref(''), refList = ref([])
 const refOptions = computed(() => [{ value: '', label: '不指定（默认排序）' }].concat(
@@ -160,7 +172,11 @@ async function load() {
       candidates: '/match/workbench/candidates'
     }
     let query
-    if (current === 'crm' && stage.value) query = { stage: stage.value }
+    if (current === 'crm') {
+      query = {}
+      if (stage.value) query.stage = stage.value
+      if (due.value) query.due = due.value
+    }
     if (current === 'candidates') {
       if (!refList.value.length) {
         const cr = await api.get('/match/workbench/crm', { size: 100 })
@@ -239,6 +255,19 @@ async function review(v, decision) {
   try { await api.post('/match/workbench/verifications/' + v.id + '/review', { decision }); toast('已复核'); await refresh() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
+}
+function addFollow(c) {
+  if (busy.value) return
+  Object.assign(sheet, {
+    open: true, title: '记录跟进小计', submitText: '保存跟进',
+    fields: [
+      { key: 'summary', label: '本次跟进小计', type: 'textarea', required: true, min: 2, maxlength: 300, placeholder: '如：电话沟通择偶要求，约定周末到店面谈' },
+      { key: 'next_at', label: '下次跟进时间（选填）', required: false, maxlength: 30, placeholder: '如 2026-12-30 或 2026-12-30 14:00' }
+    ],
+    initial: { summary: '', next_at: c.next_followup_at || '' },
+    validate: null,
+    action: v => api.post('/match/workbench/crm/' + c.user_id + '/followups', v).then(() => toast('跟进已记录'))
+  })
 }
 async function setStage(id, st) {
   if (busy.value) return

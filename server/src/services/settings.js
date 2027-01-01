@@ -79,7 +79,8 @@ const GROUPS = [
       { key: 'cdk_prefix', label: 'CDK 前缀', type: 'text' },
       { key: 'matchmaker_min_age', label: '红娘最低年龄', type: 'number' },
       { key: 'matchmaker_max_age', label: '红娘最高年龄', type: 'number' },
-      { key: 'withdraw_min_cents', label: '红娘佣金最低提现额（分）', type: 'number' }
+      { key: 'withdraw_min_cents', label: '红娘佣金最低提现额（分）', type: 'number' },
+      { key: 'crm_followup_overdue_days', label: 'CRM 跟进提醒阈值（天，0=仅按预约时间提醒）', type: 'number', hint: '超过该天数未跟进的相亲者进入「今日需跟进」并汇入红娘待办' }
     ]
   },
   {
@@ -209,6 +210,7 @@ const GROUPS = [
     hint: '结构化选项与资料减负字典在此逐条维护，前台资料页按此渲染点选与常用标签，并直接参与融合度计算；照片类型由用户自标，服务端做尺寸/格式/清晰度校验，取图失败时记录未校验而不阻断主流程。',
     fields: [
       { key: 'activity_default_capacity', label: '线下活动默认名额', type: 'number' },
+      { key: 'activity_followup_hours', label: '活动互选后回访时限（小时，0=不提醒）', type: 'number', hint: '活动开场后互选成功且未建联回访的名单进入红娘待办' },
       { key: 'moment_max_images', label: '动态最多图片数', type: 'number' },
       { key: 'profile_max_photos', label: '资料最多生活照数', type: 'number' },
       { key: 'profile_values_options', label: '价值观标准选项', type: 'json' },

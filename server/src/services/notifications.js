@@ -17,6 +17,7 @@ const TYPES = {
   direct_date_dispute_opened: '约见纠纷待平台介入',
   direct_date_dispute_resolved: '约见纠纷已裁决',
   interest_received: '收到中意',
+  activity_mutual: '线下活动心动互选成功',
   arrangement_created: '红娘面约见已发起',
   arrangement_progress: '红娘面约见进度更新',
   arrangement_confirmed: '红娘面约见已确认',

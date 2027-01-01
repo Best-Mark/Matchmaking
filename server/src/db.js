@@ -167,6 +167,15 @@ function migrate() {
     matchmaker_id TEXT,
     updated_at TEXT NOT NULL
   );
+  CREATE TABLE IF NOT EXISTS crm_followups (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    matchmaker_id TEXT NOT NULL,
+    summary TEXT NOT NULL DEFAULT '',
+    next_at TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_crm_followups_user ON crm_followups(user_id, created_at);
   CREATE TABLE IF NOT EXISTS matchmaker_intros (
     id TEXT PRIMARY KEY,
     matchmaker_id TEXT NOT NULL,
@@ -193,6 +202,12 @@ function migrate() {
     activity_id TEXT NOT NULL,
     user_id TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'signed',
+    checked_in INTEGER NOT NULL DEFAULT 0,
+    checked_in_at TEXT NOT NULL DEFAULT '',
+    heart_user_id TEXT NOT NULL DEFAULT '',
+    heart_at TEXT NOT NULL DEFAULT '',
+    followed_up INTEGER NOT NULL DEFAULT 0,
+    followed_up_at TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
     PRIMARY KEY (activity_id, user_id)
   );
@@ -512,6 +527,16 @@ function migrate() {
   addColumnIfMissing('date_arrangements', 'close_due_at', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('date_arrangements', 'auto_closed', "INTEGER NOT NULL DEFAULT 0")
   exec('CREATE INDEX IF NOT EXISTS idx_arrangements_close ON date_arrangements(status, close_stage, close_due_at)')
+  // 红娘跟进过程化：下次跟进时间与最近跟进时刻
+  addColumnIfMissing('crm_profiles', 'next_followup_at', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('crm_profiles', 'last_followup_at', "TEXT NOT NULL DEFAULT ''")
+  exec('CREATE INDEX IF NOT EXISTS idx_crm_next_followup ON crm_profiles(next_followup_at, last_followup_at)')
+  addColumnIfMissing('activity_signups', 'checked_in', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('activity_signups', 'checked_in_at', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('activity_signups', 'heart_user_id', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('activity_signups', 'heart_at', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('activity_signups', 'followed_up', "INTEGER NOT NULL DEFAULT 0")
+  addColumnIfMissing('activity_signups', 'followed_up_at', "TEXT NOT NULL DEFAULT ''")
   // 老库自愈：净额与实到金额回填（幂等，仅回填尚未写净额的存量行）
   exec("UPDATE commissions SET net_cents=amount_cents - COALESCE(platform_fee_cents,0) WHERE net_cents=0 AND amount_cents>0")
   exec("UPDATE withdrawals SET actual_cents=amount_cents - COALESCE(fee_cents,0) WHERE actual_cents=0 AND amount_cents>0")
@@ -574,6 +599,7 @@ function migrate() {
     ['geo_enabled', '1'],
     // 内容与活动
     ['activity_default_capacity', '20'],
+    ['activity_followup_hours', '48'],
     ['moment_max_images', '9'],
     ['profile_max_photos', '12'],
     // 资料结构化选项与照片质量校验
@@ -643,6 +669,7 @@ function migrate() {
     ['matchmaker_min_age', '22'],
     ['matchmaker_max_age', '55'],
     ['withdraw_min_cents', '10000'],
+    ['crm_followup_overdue_days', '3'],
     ['direct_date_timeout_hours', '48'],
     ['direct_date_complete_timeout_hours', '72'],
     ['direct_date_dispute_window_days', '7'],

@@ -22,6 +22,7 @@
         <div class="muted" style="margin-top:4px">组织红娘：{{ a.matchmaker_a_name || '—' }}{{ a.two_matchmakers ? ' + ' + a.matchmaker_b_name : '' }}</div>
         <div v-if="a.meeting_at" class="muted">时间：{{ a.meeting_at }} · 地点：{{ a.meeting_place }}</div>
         <div v-if="a.current_hint" class="muted">当前进度：{{ a.current_hint }}</div>
+        <div v-if="a.status === 'confirmed' || a.status === 'scheduled'" class="muted">见面提示：公共场所见面，现场核对身份与婚况；平台不提供投资理财、借贷或代收代付服务。</div>
         <div v-if="a.cancel_reason" class="muted">取消原因：{{ a.cancel_reason }}（{{ a.auto_closed ? '超时自动关闭' : '红娘操作' }}）</div>
         <div v-if="a.feedback_a || a.feedback_b" class="muted">反馈：{{ [a.feedback_a, a.feedback_b].filter(Boolean).join(' / ') }}</div>
         <details style="margin-top:6px">

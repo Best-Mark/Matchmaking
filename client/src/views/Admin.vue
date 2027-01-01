@@ -279,7 +279,7 @@
         <div v-if="!activities.length" class="muted">暂无活动</div>
         <div v-for="a in activities" :key="a.id" class="row-between" style="padding:8px 0;border-bottom:1px solid var(--t-line)">
           <div><strong>{{ a.title }}</strong><div class="muted">{{ a.city }} · {{ a.address }} · {{ a.start_at || '时间待定' }}</div></div>
-          <span class="muted">{{ a.signup_count }}/{{ a.capacity }} 人</span>
+          <span class="muted">报名 {{ a.signup_count }}/{{ a.capacity }} · 签到 {{ a.checkin_count || 0 }} · 互选 {{ a.mutual_count || 0 }} 对</span>
         </div>
       </div>
     </template>

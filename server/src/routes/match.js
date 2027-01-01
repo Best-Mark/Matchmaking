@@ -24,6 +24,8 @@ router.get('/workbench/overview', ...MM, (req, res) =>
 router.get('/workbench/crm', ...MM, (req, res) => res.json({ items: match.crmList(req.query, req.user) }))
 router.put('/workbench/crm/:userId', ...MM, asyncHandler((req, res) =>
   res.json(match.updateCrm(req.params.userId, req.body || {}, req.user))))
+router.post('/workbench/crm/:userId/followups', ...MM, asyncHandler((req, res) =>
+  res.status(201).json(match.addFollowup(req.params.userId, req.body || {}, req.user))))
 router.get('/workbench/candidates', ...MM, (req, res) =>
   res.json({ items: match.recommendCandidates(req.user.id, req.query) }))
 router.get('/workbench/fusion', ...MM, (req, res) =>
@@ -71,10 +73,19 @@ router.post('/virtual-phone', authRequired, asyncHandler(async (req, res) =>
   res.json(await require('../services/providers').requestVirtualPhone(req.user.id, req.body || {}))))
 
 // 线下活动
-router.get('/activities', guestReadable, (req, res) => res.json({ items: match.listActivities() }))
+router.get('/activities', guestReadable, (req, res) =>
+  res.json({ items: match.listActivities(req.user && req.user.id) }))
+router.get('/activities/:id', guestReadable, (req, res) =>
+  res.json(match.activityDetail(req.params.id, req.user && req.user.id)))
 router.post('/activities', ...MM, asyncHandler((req, res) =>
   res.status(201).json(match.createActivity(req.body || {}))))
 router.post('/activities/:id/signup', authRequired, asyncHandler((req, res) =>
   res.json(match.signupActivity(req.user.id, req.params.id))))
+router.post('/activities/:id/checkin', authRequired, asyncHandler((req, res) =>
+  res.json(match.checkinActivity(req.user.id, req.params.id, req.body || {}))))
+router.post('/activities/:id/heart', authRequired, asyncHandler((req, res) =>
+  res.json(match.heartActivity(req.user.id, req.params.id, req.body || {}))))
+router.post('/activities/:id/followup', ...MM, asyncHandler((req, res) =>
+  res.json(match.followupMutual(req.user, req.params.id, req.body || {}))))
 
 module.exports = router

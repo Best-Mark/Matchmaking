@@ -4,6 +4,7 @@ export const NAV = [
   { path: '/discover', label: '发现', icon: '◎', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/feed', label: '广场', icon: '◍', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/arrangements', label: '约见', icon: '✦', tab: true, roles: ['seeker', 'matchmaker'] },
+  { path: '/activities', label: '线下活动', icon: '❖', tab: false, roles: ['seeker', 'matchmaker'] },
   { path: '/me', label: '我的', icon: '◉', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/me/credits', label: '礼遇值明细', icon: '✧', tab: false, roles: ['seeker'] },
   { path: '/workbench', label: '红娘工作台', icon: '⚙', tab: false, roles: ['matchmaker'] },

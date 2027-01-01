@@ -2,7 +2,7 @@
 // 付费查看资料（永不含联系信息）+ 中意 + 单/双红娘组织面约见
 const { get, all, run, tx } = require('../db')
 const { now, uid, isVipActive, jsonParse } = require('../utils/helpers')
-const { publicProfile, badgesOf } = require('./profile')
+const { publicProfile, badgesOf, trustProfile } = require('./profile')
 const credits = require('./credits')
 const notifications = require('./notifications')
 const blur = require('./blur')
@@ -65,7 +65,7 @@ function viewProfile(viewer, targetId) {
   // 游客统一走脱敏摘要：不计算融合度、不下发原图与联系方式，登录引导由前端弹层承接
   if (!viewer || !viewer.id) {
     return {
-      locked: true, guest: true, brief: briefProfile(targetId, null),
+      locked: true, guest: true, brief: briefProfile(targetId, null), trust: trustProfile(targetId),
       gift_catalog, gift_progress: null, deep_profile: null, can_request_date: false,
       fusion: null, vip_active: false, view_cost: credits.viewCost(), credit_balance: 0,
       tip: '登录后开通会员并消耗礼遇值可查看清晰照片与资料（不含联系方式）'
@@ -76,7 +76,7 @@ function viewProfile(viewer, targetId) {
   if (!canViewFullInfo(viewer, targetId)) {
     const vipActive = isVipActive(viewer)
     return {
-      locked: true, brief: briefProfile(targetId, viewer.id),
+      locked: true, brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId),
       gift_catalog, gift_progress, deep_profile: null, can_request_date: false, gift_eligible,
       fusion: fusion.brief(viewer.id, targetId),
       vip_active: vipActive, view_cost: credits.viewCost(), credit_balance: credits.balanceOf(viewer.id),
@@ -90,7 +90,8 @@ function viewProfile(viewer, targetId) {
   const split = splitProfile(full, privileged)
   return {
     locked: false, profile: split.profile, deep_profile: split.deep_profile,
-    brief: briefProfile(targetId, viewer.id), gift_catalog, gift_progress, gift_eligible,
+    brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId), gift_catalog, gift_progress, gift_eligible,
+    fusion: fusion.brief(viewer.id, targetId),
     can_request_date: gift_progress.privileges.includes('date_request')
   }
 }

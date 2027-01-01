@@ -98,6 +98,47 @@ function badgesOf(userId) {
   return badges
 }
 
+// 诚信档案：逐项核验状态/方式/等级 + 官方归属红娘核验 + 约见安全边界；绝不返回材料原图、证件号或联系方式
+const TRUST_CHECKS = [
+  { type: 'realname', label: '证件实名' },
+  { type: 'education', label: '学历证明' },
+  { type: 'occupation', label: '职业证明' },
+  { type: 'house', label: '房产证明' },
+  { type: 'car', label: '车辆证明' },
+  { type: 'asset', label: '资产证明' }
+]
+const SAFETY_TIPS = [
+  '见面前再次核对对方身份与婚况声明',
+  '首次见面选公共场所，不向对方转账或出借资金',
+  '平台不提供投资理财、借贷或代收代付服务'
+]
+function trustProfile(userId) {
+  const rows = all('SELECT type,status,ocr_status,reviewed_at FROM verifications WHERE user_id=?', [userId])
+  const approved = new Map(rows.filter(v => v.status === 'approved').map(v => [v.type, v]))
+  const pending = new Set(rows.filter(v => v.status === 'pending' || v.status === 'manual').map(v => v.type))
+  const checks = TRUST_CHECKS.map(c => {
+    const a = approved.get(c.type)
+    return {
+      key: c.type, label: c.label,
+      status: a ? 'approved' : (pending.has(c.type) ? 'pending' : 'missing'),
+      method: a ? (a.ocr_status === 'done' ? '证件 OCR + 人工复核' : '人工复核') : '',
+      at: a && a.reviewed_at ? String(a.reviewed_at).slice(0, 10) : ''
+    }
+  })
+  const p = get('SELECT marital FROM profiles WHERE user_id=?', [userId])
+  checks.push({ key: 'marital', label: '婚况声明', status: p && p.marital ? 'declared' : 'missing', method: '本人填写，见面前请再次确认', at: '' })
+  const count = approved.size
+  const level = count >= 2 ? 'trusted' : (count >= 1 ? 'verified' : 'basic')
+  const agent = get(`SELECT u.id,u.nickname,u.invite_code,u.created_at FROM users u
+    JOIN users s ON s.agent_matchmaker_id=u.id WHERE s.id=?`, [userId])
+  return {
+    level, level_label: { trusted: '多重核验', verified: '已实名核验', basic: '基础资料' }[level],
+    verified_count: count, checks,
+    official_agent: agent ? { id: agent.id, nickname: agent.nickname, invite_code: agent.invite_code, joined_at: agent.created_at } : null,
+    safety_tips: SAFETY_TIPS
+  }
+}
+
 // 严格白名单：只返回展示字段，phone/wx_openid/邮箱等联系信息绝不进入任何资料接口
 function publicProfile(userId, viewerId) {
   const u = get('SELECT id,nickname,avatar,vip_level,vip_expires_at,role,created_at FROM users WHERE id=?', [userId])
@@ -407,7 +448,7 @@ function inPrivacyZone(profile, lat, lng) {
 module.exports = {
   BADGE_LABELS, VERIFY_TYPES,
   optionChoices, sanitizeOptions, profileOptions, calcCompleteness, getProfile,
-  badgesOf, publicProfile, matchmakerList, updateProfile,
+  badgesOf, trustProfile, publicProfile, matchmakerList, updateProfile,
   submitVerification, myVerifications, reviewVerification, recordVisit, myVisits,
   blockUser, unblockUser, myBlocks, isBlockedEither, inPrivacyZone, fuzzyDistance
 }

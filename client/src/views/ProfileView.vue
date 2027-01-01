@@ -17,6 +17,7 @@
           <div style="margin-top:10px">
             <span v-for="b in data.brief.badges" :key="b.type" class="tag">{{ b.label }}</span>
           </div>
+          <div v-if="data.fusion && data.fusion.reasons && data.fusion.reasons.length" class="muted" style="margin-top:8px">契合理由：{{ data.fusion.reasons.join(' · ') }}</div>
           <div class="row-between" style="margin-top:12px"><span class="muted">身高</span><span>{{ data.brief.height || '—' }}</span></div>
           <div class="row-between"><span class="muted">学历</span><span>{{ data.brief.education || '—' }}</span></div>
           <div class="row-between"><span class="muted">职业</span><span>{{ data.brief.occupation || '—' }}</span></div>
@@ -62,7 +63,7 @@
           <div v-if="deep.values_tags && deep.values_tags.length" style="margin-top:6px"><span class="muted">价值观：</span><span v-for="t in deep.values_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
           <div v-if="deep.lifestyle_tags && deep.lifestyle_tags.length" style="margin-top:6px"><span class="muted">生活方式：</span><span v-for="t in deep.lifestyle_tags" :key="t" class="tag" :class="isShared(t) ? '' : 'tag-gray'">{{ t }}</span></div>
           <div v-if="deep.partner_expect && deep.partner_expect.length" style="margin-top:6px"><span class="muted">择偶期待：</span><span v-for="t in deep.partner_expect" :key="t" class="tag tag-gray">{{ t }}</span></div>
-          <div v-if="p.fusion && p.fusion.shared && p.fusion.shared.length" class="muted" style="margin-top:8px">共同标签：{{ p.fusion.shared.join('、') }}</div>
+          <div v-if="p.fusion && p.fusion.reasons && p.fusion.reasons.length" class="muted" style="margin-top:8px">契合理由：{{ p.fusion.reasons.join(' · ') }}</div>
         </div>
         <div v-if="deep && (deep.most_highlight || deep.most_embarrassing)" class="card">
           <h3 class="title" style="font-size:16px">趣味问答</h3>
@@ -85,6 +86,23 @@
           </div>
         </div>
       </template>
+      <div v-if="data.trust" class="card">
+        <div class="row-between"><h3 class="title" style="font-size:16px">诚信档案</h3><span class="tag">{{ data.trust.level_label }}</span></div>
+        <div class="muted" style="margin-top:4px">展示核验状态与方式，材料原件与证件号不对外公开</div>
+        <div class="trust-grid" style="margin-top:8px">
+          <div v-for="c in data.trust.checks" :key="c.key" class="trust-check">
+            <span class="trust-mark" :class="'trust-' + c.status">{{ trustStatus(c.status) }}</span>
+            <strong>{{ c.label }}</strong>
+            <span v-if="c.method" class="muted trust-method">{{ c.method }}<template v-if="c.at"> · {{ c.at }}</template></span>
+          </div>
+        </div>
+        <div v-if="data.trust.official_agent" class="muted" style="margin-top:10px">
+          官方归属红娘：{{ data.trust.official_agent.nickname }}（核验码 {{ data.trust.official_agent.invite_code }}）· 可凭此核对红娘身份
+        </div>
+        <div class="muted trust-tips">
+          <div v-for="(tip, i) in data.trust.safety_tips" :key="i">· {{ tip }}</div>
+        </div>
+      </div>
       <!-- 操作层统一收进 dock -->
       <div v-if="!p || !p.isOwner" class="dock">
         <div class="dock-inner">
@@ -161,6 +179,7 @@ const canRequestDate = computed(() => !!(data.value && data.value.can_request_da
 const vipActive = computed(() => !!(data.value && data.value.vip_active))
 const lockedActionLabel = computed(() => guest.value ? '登录后解锁查看' : (!vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '礼遇值不足 · 去充值' : '消耗 ' + viewCost.value + ' 礼遇值查看')))
 function genderLabel(g) { return g === 1 ? '男' : (g === 2 ? '女' : '性别未填') }
+function trustStatus(s) { return { approved: '已核验', pending: '审核中', declared: '已声明', missing: '未提交' }[s] || '未提交' }
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
 function isShared(t) { return !!(p.value && p.value.fusion && (p.value.fusion.shared || []).includes(t)) }
 function photoTypeLabel(t) { return { closeup: '近身照', half: '半身照', full: '全身照', scene: '场景照' }[t] || '' }
@@ -254,4 +273,12 @@ onMounted(load)
 .gift-item:disabled { opacity: .6; }
 .gift-icon { font-size: 24px; line-height: 1.2; }
 .gift-name { font-weight: 600; font-size: 14px; margin: 4px 0 2px; }
+.trust-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.trust-check { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 8px; border: 1px solid var(--t-line); border-radius: 8px; font-size: 13px; }
+.trust-mark { font-size: 11px; border-radius: 999px; padding: 1px 7px; background: #eceff1; color: #607d8b; }
+.trust-approved { background: rgba(46, 125, 50, 0.12); color: #2e7d32; }
+.trust-pending { background: rgba(217, 119, 6, 0.12); color: #b45309; }
+.trust-declared { background: rgba(54, 116, 183, 0.12); color: #2b5f9e; }
+.trust-method { width: 100%; font-size: 11px; }
+.trust-tips { margin-top: 10px; padding: 8px 10px; background: rgba(0, 0, 0, 0.025); border-radius: 8px; font-size: 12px; line-height: 1.7; }
 </style>

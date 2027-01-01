@@ -67,6 +67,20 @@ function levelOf(score) {
   return { level: 'low', level_label: '可以了解一下' }
 }
 
+// 可核对的契合理由：只陈述共同标签与客观已填条件，不给分数或成功率承诺
+function reasonsOf(a, b, shared) {
+  const reasons = []
+  if (shared && shared.length) reasons.push('共同标签：' + shared.slice(0, 4).join('、'))
+  if (a.city && a.city === b.city) reasons.push('都在' + a.city + '，同城约见更方便')
+  if (a.marital && a.marital === b.marital) reasons.push('婚况一致，均为' + a.marital)
+  const year = new Date().getFullYear()
+  const ageA = a.birth_year ? year - Number(a.birth_year) : null
+  const ageB = b.birth_year ? year - Number(b.birth_year) : null
+  if (ageA != null && ageB != null && Math.abs(ageA - ageB) <= 5) reasons.push('年龄相近，相差 ' + Math.abs(ageA - ageB) + ' 岁')
+  if (!reasons.length) reasons.push('已按结构化资料完成初步比对，可进一步了解具体生活期待')
+  return reasons
+}
+
 // 精确分 + 逐项明细（仅红娘工作台/内部排序消费）
 function full(userA, userB) {
   // 延迟加载避免 profile <-> fusion 循环依赖
@@ -86,10 +100,14 @@ function full(userA, userB) {
   }))
   const score = Math.round(DIMENSIONS.reduce((acc, d) => acc + scores[d.key] * d.weight, 0))
   const shared = [...new Set(v.shared.concat(l.shared))].slice(0, 6)
-  return Object.assign({ score, shared, details }, levelOf(score))
+  const reasons = reasonsOf(a, b, shared)
+  return Object.assign({ score, shared, details, reasons,
+    recommendation: '推荐理由：' + reasons.join('；') + '。建议先从共同话题切入，见面前再次核对双方身份与婚况声明。',
+    icebreakers: shared.slice(0, 3).map(t => '聊聊「' + t + '」：最近一次相关经历是什么？')
+  }, levelOf(score))
 }
 
-// C 端展示口径：只给等级与共同标签，不给具体分数与逐项权重
+// C 端展示口径：只给等级、共同标签与可核对理由，不给具体分数与逐项权重
 function brief(userA, userB) {
   if (!settings.flag('fusion_enabled')) return null
   if (!userA || !userB || userA === userB) return null
@@ -98,7 +116,7 @@ function brief(userA, userB) {
   const b = get('SELECT role FROM users WHERE id=?', [userB])
   if (!a || !b || a.role !== 'seeker' || b.role !== 'seeker') return null
   const r = full(userA, userB)
-  return { level: r.level, level_label: r.level_label, shared: r.shared }
+  return { level: r.level, level_label: r.level_label, shared: r.shared, reasons: r.reasons }
 }
 
-module.exports = { DIMENSIONS, arr, full, brief, levelOf }
+module.exports = { DIMENSIONS, arr, full, brief, levelOf, reasonsOf }
