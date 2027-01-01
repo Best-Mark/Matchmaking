@@ -266,6 +266,24 @@
       </div>
     </template>
 
+    <template v-if="tab === 'content'">
+      <div class="card">
+        <h3 class="title" style="font-size:16px">线下相亲活动</h3>
+        <div class="muted" style="margin:4px 0 10px">活动由平台统一发布与维护，会员可在广场报名；参数在本页下方管理。</div>
+        <div class="row" style="flex-wrap:wrap;margin-bottom:10px">
+          <input v-model.trim="act.title" class="input" placeholder="活动标题" style="flex:1;min-width:160px" />
+          <input v-model.trim="act.city" class="input" placeholder="城市" style="width:110px" />
+          <input v-model.trim="act.address" class="input" placeholder="地址" style="flex:1;min-width:140px" />
+          <button class="btn btn-sm" :disabled="busy" @click="createAct">发布活动</button>
+        </div>
+        <div v-if="!activities.length" class="muted">暂无活动</div>
+        <div v-for="a in activities" :key="a.id" class="row-between" style="padding:8px 0;border-bottom:1px solid var(--t-line)">
+          <div><strong>{{ a.title }}</strong><div class="muted">{{ a.city }} · {{ a.address }} · {{ a.start_at || '时间待定' }}</div></div>
+          <span class="muted">{{ a.signup_count }}/{{ a.capacity }} 人</span>
+        </div>
+      </div>
+    </template>
+
     <ConfigFields v-if="activeGroup" :group="activeGroup" @saved="afterConfigSaved" />
       </div>
     </div>
@@ -336,6 +354,18 @@ const activeGroup = computed(() => {
 })
 function afterConfigSaved() { load() }
 const arrangements = ref([])
+const activities = ref([]), act = ref({ title: '', city: '', address: '' })
+async function createAct() {
+  if (busy.value || !act.value.title) return toast('请填写活动标题')
+  busy.value = true
+  try {
+    await api.post('/match/activities', act.value)
+    toast('活动已发布')
+    act.value = { title: '', city: '', address: '' }
+    await load()
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
 function aStatusText(s) { return { pending: '待双红娘确认', confirmed: '已确认待排期', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
 const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), moments = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
@@ -395,6 +425,8 @@ async function load() {
       disputes.value = (await api.get('/admin/disputes')).items || []
     } else if (tab.value === 'arrangement') {
       arrangements.value = (await api.get('/admin/arrangements')).items || []
+    } else if (tab.value === 'content') {
+      activities.value = (await api.get('/match/activities')).items || []
     } else if (tab.value === 'fees') {
       platformFees.value = (await api.get('/admin/platform-fees')).items || []
     } else if (tab.value === 'lbs') {

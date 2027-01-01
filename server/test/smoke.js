@@ -1600,6 +1600,42 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(db.get('SELECT status FROM date_arrangements WHERE id=?', [a5.data.id]).status, 'pending')
       assert.strictEqual((await call('PUT', '/admin/config/arrangement_confirm_timeout_hours', { value: '24' }, tad)).status, 200)
     })
+    await test('个人中心与红娘工作台待办/收益概览：只给可行动项、职能归位、零联系信息', async () => {
+      // 相亲者待办与礼遇值换算
+      // 冒烟后段 A 已升级为红娘，C 保持相亲者身份
+      const st = await call('GET', '/auth/todos', undefined, tc)
+      assert.strictEqual(st.status, 200)
+      assert(Array.isArray(st.data.todos))
+      assert(st.data.credits && typeof st.data.credits.can_view === 'number', JSON.stringify(st.data).slice(0, 400))
+      assert.strictEqual(st.data.credits.can_view, Math.floor((st.data.credits.balance || 0) / (st.data.credits.view_cost || 1)))
+      assert(st.data.signin && typeof st.data.signin.points === 'number')
+      for (const t of st.data.todos) {
+        assert(t.key && t.label && t.link && t.detail && t.cta && ['high', 'normal'].includes(t.level))
+      }
+      assertNoContact(st.data, '相亲者待办概览')
+      // 待办排序：高优先级在前
+      const levels = st.data.todos.map(t => t.level === 'high' ? 0 : 1)
+      assert.deepStrictEqual(levels, levels.slice().sort((a, b) => a - b))
+
+      // 红娘工作台概览：待办计数、收益与相亲团摘要一致
+      const mo = await call('GET', '/match/workbench/overview', undefined, tm1)
+      assert.strictEqual(mo.status, 200)
+      assert(Array.isArray(mo.data.todos))
+      assert(mo.data.earnings && mo.data.circle)
+      const dist = await call('GET', '/auth/distribution', undefined, tm1)
+      assert.strictEqual(mo.data.earnings.available_cents, dist.data.available_cents)
+      assert.strictEqual(mo.data.earnings.total_cents, dist.data.total_cents)
+      assert.strictEqual(mo.data.circle.seekers, dist.data.seekers)
+      assert.strictEqual(mo.data.circle.subagents, dist.data.subagents)
+      assertNoContact(mo.data, '红娘工作台概览')
+      assert.strictEqual((await call('GET', '/match/workbench/overview', undefined, tc)).status, 403, '相亲者不得访问红娘工作台概览')
+
+      // 职能归位：CDK 发放与活动发布仍由后台管理，工作台只保留红娘日常作业
+      const act = await call('POST', '/match/activities', { title: '后台统一活动', city: '成都', address: '太古里', capacity: 20 }, tad)
+      assert.strictEqual(act.status, 201)
+      const list = await call('GET', '/match/activities')
+      assert(list.data.items.some(a => a.title === '后台统一活动'))
+    })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {
     server.close()

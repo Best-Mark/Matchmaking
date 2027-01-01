@@ -15,6 +15,10 @@ router.post('/sms-code', asyncHandler(async (req, res) =>
 router.post('/register', asyncHandler((req, res) => res.json(users.register(req.body || {}))))
 router.post('/login', asyncHandler((req, res) => res.json(users.login(req.body || {}))))
 router.get('/me', authRequired, (req, res) => res.json({ user: users.getAccount(req.user.id) }))
+router.get('/todos', authRequired, (req, res) => res.json(
+  req.user.role === 'matchmaker'
+    ? require('../services/todos').matchmakerOverview(req.user)
+    : require('../services/todos').seekerOverview(req.user.id)))
 router.put('/profile', authRequired, asyncHandler((req, res) => res.json({ user: users.updateAccount(req.user.id, req.body || {}) })))
 router.get('/invite-code', optionalAuth, (req, res) => {
   // 匿名放行：分享兜底链路会触发，绝不能 401 踢人

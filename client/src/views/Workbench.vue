@@ -1,6 +1,21 @@
 <template>
   <div class="page">
     <h2 class="title">红娘工作台</h2>
+    <TodosCard :todos="overview.todos || []" title="今日待办" subtitle="复核、约见与相亲团待跟进事项，点选直达"
+      empty-text="今日没有待办，可以去发现页看看新成员" />
+    <div class="row wb-summary">
+      <router-link to="/earnings" class="card wb-stat">
+        <div class="muted">我的收益 · 可提现</div>
+        <strong class="wb-money">¥{{ ((overview.earnings && overview.earnings.available_cents || 0) / 100).toFixed(2) }}</strong>
+        <div class="muted">累计 ¥{{ (((overview.earnings && overview.earnings.total_cents) || 0) / 100).toFixed(2) }} · 明细与提现 ›</div>
+      </router-link>
+      <router-link to="/circle" class="card wb-stat">
+        <div class="muted">相亲团</div>
+        <strong class="wb-money">{{ (overview.circle && overview.circle.seekers) || 0 }} <span>位相亲者</span></strong>
+        <div class="muted">下级红娘 {{ (overview.circle && overview.circle.subagents) || 0 }} 位 · 跟进进度 ›</div>
+      </router-link>
+    </div>
+
     <div class="tabs">
       <button v-for="t in tabs" :key="t.k" class="tab" :class="{ active: tab === t.k }" :disabled="busy || loading" @click="switchTab(t.k)">{{ t.label }}</button>
     </div>
@@ -84,28 +99,6 @@
       </div>
     </div>
 
-    <div v-else-if="tab === 'cdks'" class="card">
-      <div class="row" style="margin-bottom:10px">
-        <input v-model.number="count" class="input" type="number" min="1" max="100" style="width:90px" />
-        <input v-model.trim="batch" class="input" placeholder="批次备注（用于邀请归因）" />
-        <button class="btn btn-sm" :disabled="busy" @click="issue">生成 CDK</button>
-      </div>
-      <div v-if="newCodes.length" style="margin-bottom:10px"><div v-for="c in newCodes" :key="c" class="tag">{{ c }}</div></div>
-      <div v-for="c in items" :key="c.id" class="muted" style="padding:6px 0;border-top:1px solid var(--t-line)">{{ c.code }} · {{ c.used_count }}/{{ c.max_uses }} · {{ c.status === 'used' ? '已用完' : (c.status === 'disabled' ? '已停用' : '未使用') }}</div>
-    </div>
-
-    <div v-else-if="tab === 'audit'" class="card">
-      <div v-if="!items.length" class="empty">暂无本地审核记录</div>
-      <div v-for="l in items" :key="l.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ targetText(l.target_type) }} · {{ statusText(l.decision) }} · {{ (l.reasons || []).join('；') }} · {{ (l.created_at || '').slice(0, 19).replace('T', ' ') }}</div>
-    </div>
-
-    <div v-else-if="tab === 'activities'" class="card">
-      <div class="field"><label>活动标题</label><input v-model.trim="act.title" /></div>
-      <div class="field"><label>城市 / 地址</label><div class="row"><input v-model.trim="act.city" placeholder="城市" /><input v-model.trim="act.address" placeholder="地址" /></div></div>
-      <button class="btn btn-sm" :disabled="busy" @click="createAct">发布线下相亲局</button>
-      <div v-for="a in items" :key="a.id" class="row-between" style="padding:8px 0;border-top:1px solid var(--t-line)"><span>{{ a.title }}</span><span class="muted">{{ a.signup_count }}/{{ a.capacity }} 人</span></div>
-    </div>
-
     <FormSheet :open="sheet.open" :title="sheet.title" :fields="sheet.fields" :initial="sheet.initial"
       :submit-text="sheet.submitText" :busy="busy" :validate="sheet.validate"
       @close="sheet.open = false" @submit="submitSheet" />
@@ -113,25 +106,26 @@
 </template>
 <script setup>
 import { ref, reactive, computed, onMounted, inject } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 import FormSheet from '../components/FormSheet.vue'
 import ArrangementTimeline from '../components/ArrangementTimeline.vue'
-const toast = inject('toast')
+import TodosCard from '../components/TodosCard.vue'
+const route = useRoute(), toast = inject('toast')
 const tabs = [
   { k: 'interests', label: '中意单' }, { k: 'arrangements', label: '面约见' },
   { k: 'verifications', label: '人工复核' }, { k: 'crm', label: 'CRM' },
-  { k: 'candidates', label: '候选' }, { k: 'cdks', label: 'CDK' },
-  { k: 'audit', label: '本地审核日志' }, { k: 'activities', label: '活动' }
+  { k: 'candidates', label: '候选' }
 ]
-const tab = ref('interests'), busy = ref(false), items = ref([]), loading = ref(false), loadError = ref('')
+const tab = ref(tabs.some(t => t.k === route.query.tab) ? route.query.tab : 'interests')
+const overview = ref({}), busy = ref(false), items = ref([]), loading = ref(false), loadError = ref('')
 const sheet = reactive({ open: false, title: '', fields: [], initial: {}, submitText: '保存', validate: null, action: null })
 const stage = ref(''), stageOptions = [
   { value: '', label: '全部阶段' }, { value: 'registered', label: '注册' }, { value: 'active', label: '活跃' },
   { value: 'paid', label: '付费' }, { value: 'matched', label: '已匹配' }, { value: 'met', label: '已见面' },
   { value: 'deal', label: '成交' }, { value: 'lost', label: '流失' }
 ]
-const count = ref(1), batch = ref(''), newCodes = ref([]), act = ref({ title: '', city: '', address: '' })
 const refUser = ref(''), refList = ref([])
 const refOptions = computed(() => [{ value: '', label: '不指定（默认排序）' }].concat(
   refList.value.map(u => ({ value: u.user_id, label: u.nickname || u.user_id }))))
@@ -144,10 +138,11 @@ const STATUS_TEXT = {
   approved: '通过', rejected: '驳回', manual: '人工复核', published: '放行', hidden: '隐藏',
   registering: '注册中', arranging: '组织约见中', declined: '已拒绝', active: '生效中', used: '已用完', disabled: '已停用'
 }
-const TARGET_TEXT = { verification: '认证审核', profile: '资料审核', moment: '动态审核', direct_date: '约见审核' }
 function statusText(s) { return STATUS_TEXT[s] || s }
-function targetText(s) { return TARGET_TEXT[s] || s }
 function aStatus(s) { return { pending: '待双红娘确认', confirmed: '已确认', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
+async function loadOverview() {
+  try { overview.value = await api.get('/match/workbench/overview') } catch (e) { console.warn('[workbench] overview failed', e.message) }
+}
 async function switchTab(k) {
   if (busy.value || loading.value || tab.value === k) return
   tab.value = k
@@ -162,8 +157,7 @@ async function load() {
     const map = {
       interests: '/match/workbench/interests', arrangements: '/match/workbench/arrangements',
       verifications: '/match/workbench/verifications', crm: '/match/workbench/crm',
-      candidates: '/match/workbench/candidates', cdks: '/match/workbench/cdks',
-      audit: '/match/workbench/audit-logs', activities: '/match/activities'
+      candidates: '/match/workbench/candidates'
     }
     let query
     if (current === 'crm' && stage.value) query = { stage: stage.value }
@@ -181,17 +175,18 @@ async function load() {
     if (tab.value === current) { items.value = []; loadError.value = '加载失败：' + e.message }
   } finally { loading.value = false }
 }
+async function refresh() { await Promise.all([load(), loadOverview()]) }
 async function createArr(i) {
   if (busy.value) return
   busy.value = true
-  try { await api.post('/match/workbench/arrangements', { interest_id: i.id }); toast('已发起面约见，待对应红娘确认'); tab.value = 'arrangements'; await load() }
+  try { await api.post('/match/workbench/arrangements', { interest_id: i.id }); toast('已发起面约见，待对应红娘确认'); tab.value = 'arrangements'; await refresh() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
 async function confirmArr(a, decision) {
   if (busy.value) return
   busy.value = true
-  try { await api.post('/match/workbench/arrangements/' + a.id + '/confirm', { decision }); toast(decision === 'confirmed' ? '已确认' : '已婉拒'); load() }
+  try { await api.post('/match/workbench/arrangements/' + a.id + '/confirm', { decision }); toast(decision === 'confirmed' ? '已确认' : '已婉拒'); await refresh() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
@@ -234,21 +229,21 @@ async function submitSheet(values) {
   try {
     await sheet.action(values)
     sheet.open = false
-    await load()
+    await refresh()
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
 async function review(v, decision) {
   if (busy.value) return
   busy.value = true
-  try { await api.post('/match/workbench/verifications/' + v.id + '/review', { decision }); toast('已复核'); load() }
+  try { await api.post('/match/workbench/verifications/' + v.id + '/review', { decision }); toast('已复核'); await refresh() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
 async function setStage(id, st) {
   if (busy.value) return
   busy.value = true
-  try { await api.put('/match/workbench/crm/' + id, { stage: st }); toast('已更新'); load() }
+  try { await api.put('/match/workbench/crm/' + id, { stage: st }); toast('已更新'); await refresh() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
@@ -267,19 +262,11 @@ function editTags(c) {
     }).then(() => toast('已更新'))
   })
 }
-async function issue() {
-  if (busy.value) return
-  busy.value = true
-  try { const r = await api.post('/match/workbench/cdks', { count: count.value, batch: batch.value }); newCodes.value = r.codes || []; toast('已生成'); load() }
-  catch (e) { toast(e.message) }
-  finally { busy.value = false }
-}
-async function createAct() {
-  if (busy.value || !act.value.title) return toast('请填写活动标题')
-  busy.value = true
-  try { await api.post('/match/activities', act.value); toast('已发布'); act.value = { title: '', city: '', address: '' }; load() }
-  catch (e) { toast(e.message) }
-  finally { busy.value = false }
-}
-onMounted(load)
+onMounted(() => { load(); loadOverview() })
 </script>
+<style scoped>
+.wb-summary { gap: 10px; flex-wrap: wrap; }
+.wb-stat { flex: 1; min-width: 220px; color: inherit; text-decoration: none; }
+.wb-money { font-size: 22px; color: var(--t-accent); }
+.wb-money span { font-size: 13px; font-weight: 500; }
+</style>

@@ -19,6 +19,8 @@ const withdrawAccess = [authRequired, (req, res, next) => {
 }]
 
 // 红娘工作台
+router.get('/workbench/overview', ...MM, (req, res) =>
+  res.json(require('../services/todos').matchmakerOverview(req.user)))
 router.get('/workbench/crm', ...MM, (req, res) => res.json({ items: match.crmList(req.query, req.user) }))
 router.put('/workbench/crm/:userId', ...MM, asyncHandler((req, res) =>
   res.json(match.updateCrm(req.params.userId, req.body || {}, req.user))))
