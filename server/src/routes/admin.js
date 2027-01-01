@@ -66,6 +66,7 @@ router.get('/risk-logs', (req, res) => res.json({ items: all('SELECT * FROM risk
 router.get('/audit/self-check', (req, res) => res.json(riskLog.selfCheck()))
 router.get('/platform-fees', (req, res) => res.json({ items: fees.list(req.query) }))
 router.get('/disputes', (req, res) => res.json({ items: directDates.listDisputes(req.query) }))
+router.get('/arrangements', (req, res) => res.json({ items: require('../services/access').adminArrangements() }))
 router.post('/disputes/:id/resolve', asyncHandler((req, res) =>
   res.json(directDates.resolveDispute(req.params.id, req.body || {}, req.user.id))))
 router.get('/stats', (req, res) => {

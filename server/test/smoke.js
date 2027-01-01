@@ -1498,6 +1498,108 @@ const server = app.listen(0, '127.0.0.1', async () => {
         return all('SELECT id FROM users WHERE phone=?', ['13900000001'])[0].id
       }
     })
+    await test('红娘面约见流程跟踪：全量节点流水 + 取消原因 + 三段超时兜底 + 不涉及资金', async () => {
+      const db = require('../src/db')
+      const access = require('../src/services/access')
+      const cfg0 = await call('GET', '/admin/config', undefined, tad)
+      const arrGroup = cfg0.data.groups.find(g => g.key === 'arrangement')
+      assert(arrGroup, '后台应归位「红娘面约见」设置组')
+      assert.deepStrictEqual(arrGroup.fields.map(f => f.key).sort(),
+        ['arrangement_confirm_timeout_hours', 'arrangement_meet_timeout_hours', 'arrangement_schedule_timeout_hours'])
+      assert.strictEqual(arrGroup.fields.find(f => f.key === 'arrangement_confirm_timeout_hours').value, '24')
+      const past = new Date(Date.now() - 60000).toISOString()
+      let seq = 0
+      function freshInterest() {
+        const id = 'it_flow_' + (++seq) + '_' + Date.now()
+        db.run("INSERT INTO interests(id,from_user,to_user,status,note,created_at,updated_at) VALUES(?,?,?,'pending','',?,?)",
+          [id, ua, ub, past, past])
+        return id
+      }
+      function closeNodes(id) {
+        return db.all('SELECT node,source FROM date_arrangement_logs WHERE arrangement_id=? ORDER BY created_at ASC, rowid ASC', [id])
+      }
+
+      // ① 待确认超时自动关闭：节点流水、通知、状态与兴趣单同步收敛
+      const it1 = freshInterest()
+      const a1 = await call('POST', '/match/workbench/arrangements', { interest_id: it1 }, tm1)
+      assert.strictEqual(a1.status, 201)
+      assert.strictEqual(a1.data.status, 'pending')
+      assert.strictEqual(a1.data.close_stage, 'confirm')
+      assert(a1.data.close_due_at, '待确认阶段应有超时截止时刻')
+      assert(a1.data.current_hint.includes('待双方红娘确认'))
+      assert.deepStrictEqual(closeNodes(a1.data.id).map(x => x.node), ['created'])
+      assert.strictEqual((await call('GET', '/access/arrangements', undefined, ta)).data.items.find(x => x.id === a1.data.id).logs.length, 1)
+      assert.strictEqual((await call('GET', '/match/workbench/arrangements', undefined, tm2)).data.items.find(x => x.id === a1.data.id).current_hint.includes('待双方红娘确认'), true)
+      const feesBefore = db.get('SELECT COUNT(*) AS n FROM platform_fees').n
+      db.run('UPDATE date_arrangements SET close_due_at=? WHERE id=?', [past, a1.data.id])
+      assert.strictEqual(access.expireArrangements(), 1)
+      const a1After = db.get('SELECT * FROM date_arrangements WHERE id=?', [a1.data.id])
+      assert.strictEqual(a1After.status, 'cancelled')
+      assert.strictEqual(a1After.auto_closed, 1)
+      assert.strictEqual(a1After.cancel_source, 'timeout_confirm')
+      assert(a1After.cancel_reason.includes('确认超时'))
+      assert.strictEqual(a1After.close_stage, '')
+      assert.strictEqual(db.get('SELECT status FROM interests WHERE id=?', [it1]).status, 'declined')
+      assert(closeNodes(a1.data.id).some(x => x.node === 'timeout_closed' && x.source === 'timeout'))
+      const n1 = await call('GET', '/notifications', undefined, ta)
+      assert(n1.data.items.some(n => n.type === 'arrangement_auto_closed' && n.ref_id === a1.data.id))
+      assert.strictEqual(db.get('SELECT COUNT(*) AS n FROM platform_fees').n, feesBefore, '红娘面约见超时不得产生资金台账')
+
+      // ② 已确认待排期超时自动关闭 + 重复确认防重入
+      const it2 = freshInterest()
+      const a2 = await call('POST', '/match/workbench/arrangements', { interest_id: it2 }, tm1)
+      const c2 = await call('POST', '/match/workbench/arrangements/' + a2.data.id + '/confirm', { decision: 'confirmed' }, tm2)
+      assert.strictEqual(c2.data.status, 'confirmed')
+      assert.strictEqual(c2.data.close_stage, 'schedule')
+      assert.strictEqual((await call('POST', '/match/workbench/arrangements/' + a2.data.id + '/confirm', { decision: 'confirmed' }, tm2)).status, 409)
+      db.run('UPDATE date_arrangements SET close_due_at=? WHERE id=?', [past, a2.data.id])
+      assert.strictEqual(access.expireArrangements(), 1)
+      const a2After = db.get('SELECT * FROM date_arrangements WHERE id=?', [a2.data.id])
+      assert.strictEqual(a2After.cancel_source, 'timeout_schedule')
+      assert(closeNodes(a2.data.id).some(x => x.node === 'mm_confirmed'))
+      assert(closeNodes(a2.data.id).some(x => x.node === 'timeout_closed'))
+
+      // ③ 已排期见面时间起超时自动结单（不涉及资金）
+      const it3 = freshInterest()
+      const a3 = await call('POST', '/match/workbench/arrangements', { interest_id: it3 }, tm1)
+      assert.strictEqual((await call('POST', '/match/workbench/arrangements/' + a3.data.id + '/confirm', { decision: 'confirmed' }, tm2)).status, 200)
+      const sch3 = await call('POST', '/match/workbench/arrangements/' + a3.data.id + '/schedule',
+        { meeting_at: '2026-12-30 14:00', meeting_place: '成都太古里' }, tm1)
+      assert.strictEqual(sch3.data.status, 'scheduled')
+      assert.strictEqual(sch3.data.close_stage, 'meet')
+      assert(sch3.data.close_due_at.startsWith('2027-01-02T'), '超时结单截止应按见面时间 + 72h 推导')
+      assert(closeNodes(a3.data.id).some(x => x.node === 'scheduled'))
+      db.run('UPDATE date_arrangements SET close_due_at=? WHERE id=?', [past, a3.data.id])
+      assert.strictEqual(access.expireArrangements(), 1)
+      const a3After = db.get('SELECT * FROM date_arrangements WHERE id=?', [a3.data.id])
+      assert.strictEqual(a3After.status, 'met')
+      assert.strictEqual(a3After.auto_closed, 1)
+      assert.strictEqual(db.get('SELECT status FROM interests WHERE id=?', [it3]).status, 'met')
+      assert(closeNodes(a3.data.id).some(x => x.node === 'timeout_met'))
+      const n3 = await call('GET', '/notifications', undefined, tb)
+      assert(n3.data.items.some(n => n.type === 'arrangement_auto_met' && n.ref_id === a3.data.id))
+      assert.strictEqual(db.get('SELECT COUNT(*) AS n FROM platform_fees').n, feesBefore)
+
+      // ④ 红娘主动取消留痕，取消后不可再记录反馈
+      const it4 = freshInterest()
+      const a4 = await call('POST', '/match/workbench/arrangements', { interest_id: it4 }, tm1)
+      const cancel4 = await call('POST', '/match/workbench/arrangements/' + a4.data.id + '/cancel', { reason: '双方时间暂不合适' }, tm1)
+      assert.strictEqual(cancel4.data.status, 'cancelled')
+      assert.strictEqual(cancel4.data.cancel_source, 'matchmaker')
+      assert.strictEqual(cancel4.data.cancel_reason, '双方时间暂不合适')
+      assert(closeNodes(a4.data.id).some(x => x.node === 'cancelled'))
+      assert.strictEqual((await call('POST', '/match/workbench/arrangements/' + a4.data.id + '/finish', { feedback: '补录' }, tm1)).status, 409)
+      assert.strictEqual((await call('GET', '/admin/arrangements', undefined, tad)).data.items.length >= 5, true)
+
+      // ⑤ 后台 0=不自动处理：无超时截止且超时扫描不误关
+      assert.strictEqual((await call('PUT', '/admin/config/arrangement_confirm_timeout_hours', { value: '0' }, tad)).status, 200)
+      const it5 = freshInterest()
+      const a5 = await call('POST', '/match/workbench/arrangements', { interest_id: it5 }, tm1)
+      assert.strictEqual(a5.data.close_due_at, '')
+      assert.strictEqual(access.expireArrangements(), 0)
+      assert.strictEqual(db.get('SELECT status FROM date_arrangements WHERE id=?', [a5.data.id]).status, 'pending')
+      assert.strictEqual((await call('PUT', '/admin/config/arrangement_confirm_timeout_hours', { value: '24' }, tad)).status, 200)
+    })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {
     server.close()

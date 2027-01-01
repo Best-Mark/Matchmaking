@@ -136,12 +136,17 @@ async function listenUnixSocket() {
 
 if (require.main === module || process.env.START_SERVER === '1') {
   const directDates = require('./services/direct-dates')
-  // 启动自愈：扫描超时未回应的直接约见申请并关闭（旧预扣赠礼原路退还）；定时兜底防止进程长跑遗漏
+  const access = require('./services/access')
+  // 启动自愈：扫描超时未回应的直接约见申请并关闭（旧预扣赠礼原路退还），同时兜底红娘面约见各节点超时
   const expireJob = () => {
     try {
       const n = directDates.settleAll()
       if (n > 0) console.log('[matchmaking] settled direct dates:', n)
     } catch (e) { console.error('[matchmaking] expirePending failed:', e.message) }
+    try {
+      const m = access.expireArrangements()
+      if (m > 0) console.log('[matchmaking] settled arrangements:', m)
+    } catch (e) { console.error('[matchmaking] expireArrangements failed:', e.message) }
   }
   expireJob()
   const timer = setInterval(expireJob, 5 * 60 * 1000)

@@ -24,11 +24,19 @@
         <div class="row-between"><strong>{{ a.user_a_info?.nickname }} ↔ {{ a.user_b_info?.nickname }}</strong><span class="tag">{{ aStatus(a.status) }}</span></div>
         <div class="muted" style="margin:4px 0">组织红娘：{{ a.matchmaker_a_name }}（{{ statusText(a.ma_status) }}）{{ a.two_matchmakers ? ' + ' + a.matchmaker_b_name + '（' + statusText(a.mb_status) + '）' : '' }}</div>
         <div v-if="a.meeting_at" class="muted">时间：{{ a.meeting_at }} · 地点：{{ a.meeting_place }}</div>
+        <div v-if="a.current_hint" class="muted">当前进度：{{ a.current_hint }}</div>
+        <div v-if="a.cancel_reason" class="muted">取消原因：{{ a.cancel_reason }}（{{ a.auto_closed ? '超时自动关闭' : '红娘操作' }}）</div>
+        <div v-if="a.feedback_a || a.feedback_b" class="muted">反馈：{{ [a.feedback_a, a.feedback_b].filter(Boolean).join(' / ') }}</div>
+        <details style="margin-top:6px">
+          <summary class="muted" style="cursor:pointer;font-size:12px">查看流程节点（{{ (a.logs || []).length }}）</summary>
+          <ArrangementTimeline :logs="a.logs || []" />
+        </details>
         <div class="row" style="flex-wrap:wrap;margin-top:8px">
           <button v-if="a.status === 'pending'" class="btn btn-sm" :disabled="busy" @click="confirmArr(a, 'confirmed')">确认接单</button>
           <button v-if="a.status === 'pending'" class="btn btn-sm btn-ghost" :disabled="busy" @click="confirmArr(a, 'declined')">婉拒</button>
           <button v-if="a.status === 'confirmed' || a.status === 'scheduled'" class="btn btn-sm btn-ghost" :disabled="busy" @click="scheduleArr(a)">排定时间地点</button>
           <button v-if="a.status !== 'cancelled' && a.status !== 'met'" class="btn btn-sm btn-ghost" :disabled="busy" @click="finishArr(a)">记录面约反馈</button>
+          <button v-if="a.status !== 'cancelled' && a.status !== 'met'" class="btn btn-sm btn-ghost" :disabled="busy" @click="cancelArr(a)">取消约见</button>
         </div>
       </div>
     </div>
@@ -108,6 +116,7 @@ import { ref, reactive, computed, onMounted, inject } from 'vue'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 import FormSheet from '../components/FormSheet.vue'
+import ArrangementTimeline from '../components/ArrangementTimeline.vue'
 const toast = inject('toast')
 const tabs = [
   { k: 'interests', label: '中意单' }, { k: 'arrangements', label: '面约见' },
@@ -207,6 +216,16 @@ function finishArr(a) {
     initial: { feedback: a.feedback_a || '' },
     validate: null,
     action: v => api.post('/match/workbench/arrangements/' + a.id + '/finish', v).then(() => toast('已记录反馈'))
+  })
+}
+function cancelArr(a) {
+  if (busy.value) return
+  Object.assign(sheet, {
+    open: true, title: '取消面约见', submitText: '确认取消',
+    fields: [{ key: 'reason', label: '取消原因', type: 'textarea', required: true, min: 2, maxlength: 200, placeholder: '填写取消原因，将通知双方并写入约见流水' }],
+    initial: { reason: '' },
+    validate: null,
+    action: v => api.post('/match/workbench/arrangements/' + a.id + '/cancel', v).then(() => toast('约见已取消'))
   })
 }
 async function submitSheet(values) {

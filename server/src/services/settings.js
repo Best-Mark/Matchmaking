@@ -83,6 +83,15 @@ const GROUPS = [
     ]
   },
   {
+    key: 'arrangement', label: '红娘面约见',
+    hint: '红娘发起面约见后，全量节点写入约见单流水并通知双方：发起 → 双方红娘确认 → 排定时间地点 → 面约反馈。各环节超时按下列时限自动关闭或结单（0=不自动处理），仅流程兜底，不涉及资金结算与抽佣；约见单列表与流水在本页下方查看。',
+    fields: [
+      { key: 'arrangement_confirm_timeout_hours', label: '待双方红娘确认超时自动关闭时长（小时，0=不超时）', type: 'number', hint: '自发起起算，超时未获双方确认自动关闭并通知双方' },
+      { key: 'arrangement_schedule_timeout_hours', label: '确认后排定时间地点超时自动关闭时长（小时，0=不超时）', type: 'number', hint: '自双方红娘确认起算，超时未排期自动关闭并通知双方' },
+      { key: 'arrangement_meet_timeout_hours', label: '约定见面时间起自动结单时长（小时，0=不自动结单）', type: 'number', hint: '排期后超时未记录反馈自动结单为已面约，不产生资金结算' }
+    ]
+  },
+  {
     key: 'distribution', label: '三级分销层级',
     hint: '按红娘邀请链逐级计提（一级→二级→三级），每级可独立开关与设置比例（0~1），基数均为订单实付金额；配置即时生效，仅影响此后新订单。相亲者分销开关只控制相亲者自身能否作为分销员拿佣，不影响红娘三级层级成立与提成结算。',
     fields: [

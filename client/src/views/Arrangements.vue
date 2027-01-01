@@ -21,7 +21,13 @@
         <div class="row-between"><strong>{{ a.user_a_info?.nickname }} ↔ {{ a.user_b_info?.nickname }}</strong><span class="tag">{{ aStatus(a.status) }}</span></div>
         <div class="muted" style="margin-top:4px">组织红娘：{{ a.matchmaker_a_name || '—' }}{{ a.two_matchmakers ? ' + ' + a.matchmaker_b_name : '' }}</div>
         <div v-if="a.meeting_at" class="muted">时间：{{ a.meeting_at }} · 地点：{{ a.meeting_place }}</div>
+        <div v-if="a.current_hint" class="muted">当前进度：{{ a.current_hint }}</div>
+        <div v-if="a.cancel_reason" class="muted">取消原因：{{ a.cancel_reason }}（{{ a.auto_closed ? '超时自动关闭' : '红娘操作' }}）</div>
         <div v-if="a.feedback_a || a.feedback_b" class="muted">反馈：{{ [a.feedback_a, a.feedback_b].filter(Boolean).join(' / ') }}</div>
+        <details style="margin-top:6px">
+          <summary class="muted" style="cursor:pointer;font-size:12px">查看流程节点（{{ (a.logs || []).length }}）</summary>
+          <ArrangementTimeline :logs="a.logs || []" />
+        </details>
       </div>
     </div>
 
@@ -103,6 +109,7 @@
 import { ref, onMounted, inject } from 'vue'
 import { api } from '../api'
 import FormSheet from '../components/FormSheet.vue'
+import ArrangementTimeline from '../components/ArrangementTimeline.vue'
 const toast = inject('toast')
 const tabs = [
   { k: 'interests', label: '我的中意' }, { k: 'arrangements', label: '面约见' },

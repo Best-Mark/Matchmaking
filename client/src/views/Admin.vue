@@ -150,6 +150,24 @@
       </div>
     </template>
 
+    <template v-else-if="tab === 'arrangement'">
+      <div class="card">
+        <div class="row-between"><h3 class="title" style="font-size:16px">红娘面约见单与流程节点</h3><button class="btn btn-sm btn-ghost" :disabled="busy" @click="load">刷新</button></div>
+        <div class="muted" style="margin:6px 0 10px">超时兜底参数在本页下方管理；各节点流水与通知全程留痕，本流程不涉及资金结算与抽佣。</div>
+        <div v-if="!arrangements.length" class="muted">暂无面约见单</div>
+        <div v-for="a in arrangements" :key="a.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
+          <div class="row-between"><strong>{{ a.user_a_info?.nickname || '—' }} ↔ {{ a.user_b_info?.nickname || '—' }}</strong><span class="tag">{{ aStatusText(a.status) }}</span></div>
+          <div class="muted" style="margin-top:4px">组织红娘：{{ a.matchmaker_a_name || '—' }}{{ a.two_matchmakers ? ' + ' + a.matchmaker_b_name : '' }} · {{ a.current_hint }}</div>
+          <div v-if="a.meeting_at" class="muted">时间：{{ a.meeting_at }} · 地点：{{ a.meeting_place }}</div>
+          <div v-if="a.cancel_reason" class="muted">取消原因：{{ a.cancel_reason }}（{{ a.auto_closed ? '超时自动关闭' : '红娘操作' }}）</div>
+          <details style="margin-top:6px">
+            <summary class="muted" style="cursor:pointer;font-size:12px">查看流程节点（{{ (a.logs || []).length }}）</summary>
+            <ArrangementTimeline :logs="a.logs || []" />
+          </details>
+        </div>
+      </div>
+    </template>
+
     <template v-else-if="tab === 'disputes'">
       <div class="card">
         <h3 class="title" style="font-size:16px">约见纠纷仲裁</h3>
@@ -273,6 +291,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 import ConfigFields from '../components/ConfigFields.vue'
+import ArrangementTimeline from '../components/ArrangementTimeline.vue'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
 // 每项运营参数都归位到对应功能页；左侧按业务域分组导航，不堆一排平铺菜单
 const navGroups = [
@@ -288,6 +307,7 @@ const navGroups = [
   ] },
   { label: '红娘与分销', items: [
     { k: 'matchmaker', label: '红娘入驻与 CDK', g: 'matchmaker' },
+    { k: 'arrangement', label: '红娘面约见', g: 'arrangement' },
     { k: 'distribution', label: '三级分销层级', g: 'distribution' },
     { k: 'withdrawals', label: '提现审核' }
   ] },
@@ -315,6 +335,8 @@ const activeGroup = computed(() => {
   return g ? (groups.value.find(x => x.key === g) || null) : null
 })
 function afterConfigSaved() { load() }
+const arrangements = ref([])
+function aStatusText(s) { return { pending: '待双红娘确认', confirmed: '已确认待排期', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
 const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), moments = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
 function feeKindLabel(k) { return { gift_tip: '礼物打赏抽佣', gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
@@ -371,6 +393,8 @@ async function load() {
       withdrawals.value = (await api.get('/admin/withdrawals')).items || []
     } else if (tab.value === 'disputes') {
       disputes.value = (await api.get('/admin/disputes')).items || []
+    } else if (tab.value === 'arrangement') {
+      arrangements.value = (await api.get('/admin/arrangements')).items || []
     } else if (tab.value === 'fees') {
       platformFees.value = (await api.get('/admin/platform-fees')).items || []
     } else if (tab.value === 'lbs') {

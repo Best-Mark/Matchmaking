@@ -45,6 +45,8 @@ router.post('/workbench/arrangements/:id/confirm', ...MM, asyncHandler((req, res
   res.json(access.confirmArrangement(req.user.id, req.params.id, req.body.decision || 'confirmed'))))
 router.post('/workbench/arrangements/:id/schedule', ...MM, asyncHandler((req, res) =>
   res.json(access.scheduleArrangement(req.user.id, req.params.id, req.body || {}))))
+router.post('/workbench/arrangements/:id/cancel', ...MM, asyncHandler((req, res) =>
+  res.json(access.cancelArrangement(req.user.id, req.params.id, (req.body || {}).reason))))
 router.post('/workbench/arrangements/:id/finish', ...MM, asyncHandler((req, res) =>
   res.json(access.finishArrangement(req.user.id, req.params.id, req.body || {}))))
 

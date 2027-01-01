@@ -319,6 +319,19 @@ function migrate() {
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_arrangements_mm ON date_arrangements(matchmaker_a, matchmaker_b, status);
+  -- 红娘面约见全量节点流水：发起 / 双红娘确认 / 排期改期 / 完成 / 婉拒 / 超时兜底，全程可追溯
+  CREATE TABLE IF NOT EXISTS date_arrangement_logs (
+    id TEXT PRIMARY KEY,
+    arrangement_id TEXT NOT NULL,
+    node TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT '',
+    actor_id TEXT NOT NULL DEFAULT '',
+    actor_name TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT 'manual',
+    detail TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_arrangement_logs ON date_arrangement_logs(arrangement_id, created_at);
   CREATE TABLE IF NOT EXISTS local_audit_logs (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL,
@@ -489,6 +502,16 @@ function migrate() {
   addColumnIfMissing('verifications', 'ocr_status', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('verifications', 'ocr_text', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('verifications', 'ocr_fields', "TEXT NOT NULL DEFAULT '{}'")
+  // 红娘面约见流程跟踪：节点时刻、当前卡点超时截止、取消与超时归因
+  addColumnIfMissing('date_arrangements', 'cancel_reason', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('date_arrangements', 'cancel_source', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('date_arrangements', 'confirmed_at', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('date_arrangements', 'scheduled_at', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('date_arrangements', 'met_at', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('date_arrangements', 'close_stage', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('date_arrangements', 'close_due_at', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('date_arrangements', 'auto_closed', "INTEGER NOT NULL DEFAULT 0")
+  exec('CREATE INDEX IF NOT EXISTS idx_arrangements_close ON date_arrangements(status, close_stage, close_due_at)')
   // 老库自愈：净额与实到金额回填（幂等，仅回填尚未写净额的存量行）
   exec("UPDATE commissions SET net_cents=amount_cents - COALESCE(platform_fee_cents,0) WHERE net_cents=0 AND amount_cents>0")
   exec("UPDATE withdrawals SET actual_cents=amount_cents - COALESCE(fee_cents,0) WHERE actual_cents=0 AND amount_cents>0")
@@ -623,6 +646,10 @@ function migrate() {
     ['direct_date_timeout_hours', '48'],
     ['direct_date_complete_timeout_hours', '72'],
     ['direct_date_dispute_window_days', '7'],
+    // 红娘面约见流程超时兜底（0=不自动处理，归位到后台「红娘面约见」页）
+    ['arrangement_confirm_timeout_hours', '24'],
+    ['arrangement_schedule_timeout_hours', '72'],
+    ['arrangement_meet_timeout_hours', '72'],
     ['gift_settle_commission_rate', '0'],
     ['commission_settle_fee_rate', '0'],
     ['withdraw_fee_rate', '0.01'],
@@ -663,6 +690,32 @@ function migrate() {
     ['provider_photo_ai_enabled', '0'], ['provider_photo_ai_provider', 'custom'], ['provider_photo_ai_url', ''], ['provider_photo_ai_key', '']
   ]
   for (const [k, v] of seeds) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [k, v, ts])
+  // 一次性存量约见流程自愈：按当前状态补卡点超时截止与发起节点流水，不覆盖已有值、不误关历史单
+  if (!cfg('arrangement_flow_backfill_v1', '')) {
+    const H = 3600 * 1000
+    const n = (k, d) => Number(cfg(k, String(d))) * H
+    const rows = all('SELECT * FROM date_arrangements WHERE close_stage IS NULL OR close_stage=?', [''])
+    tx(() => {
+      for (const a of rows) {
+        const base = Date.parse(a.updated_at || a.created_at || '') || Date.now()
+        let stage = '', due = ''
+        if (a.status === 'pending') { stage = 'confirm'; due = new Date(base + n('arrangement_confirm_timeout_hours', 24)).toISOString() }
+        else if (a.status === 'confirmed') { stage = 'schedule'; due = new Date(base + n('arrangement_schedule_timeout_hours', 72)).toISOString() }
+        else if (a.status === 'scheduled') {
+          const mt = Date.parse(String(a.meeting_at || '').replace(' ', 'T'))
+          stage = 'meet'
+          if (Number.isFinite(mt)) due = new Date(mt + n('arrangement_meet_timeout_hours', 72)).toISOString()
+        }
+        run('UPDATE date_arrangements SET close_stage=?, close_due_at=?, confirmed_at=CASE WHEN confirmed_at=? AND status IN (?,?,?) THEN updated_at ELSE confirmed_at END WHERE id=?',
+          [stage, due, '', 'confirmed', 'scheduled', 'met', a.id])
+        run(`INSERT OR IGNORE INTO date_arrangement_logs(id,arrangement_id,node,status,actor_id,actor_name,source,detail,created_at)
+             VALUES(?,?,?,?,?,?,?,?,?)`,
+          ['log_' + a.id + '_created', a.id, 'created', a.status, a.matchmaker_a || '', '', 'backfill',
+            '存量约见单补录发起节点', a.created_at || ts])
+      }
+      run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['arrangement_flow_backfill_v1', '1', ts])
+    })
+  }
   // 一次性城市种子：按城市名作 code，WGS84 中心转 GCJ-02 落库；仅首次执行，后台删除的城市不会被 resurrect
   if (!cfg('geo_cities_seed_v1', '')) {
     const { CITIES } = require('./utils/city-data')

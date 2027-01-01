@@ -8,6 +8,7 @@ const notifications = require('./notifications')
 const blur = require('./blur')
 const fusion = require('./fusion')
 const gifts = require('./gifts')
+const settings = require('./settings')
 
 // 深度档案字段：付费解锁可看基础清晰资料；深度档案由礼物递进权益逐级开放（运营/红娘始终可见）
 const DEEP_FIELDS = ['most_highlight', 'most_embarrassing', 'values_tags', 'lifestyle_tags',
@@ -186,13 +187,56 @@ function matchmakerInterests(matchmakerId) {
     }))
 }
 
+// ===== 红娘面约见全量流程跟踪（节点流水 + 超时兜底，不涉及资金）=====
+const NODE_LABEL = {
+  created: '发起约见', mm_confirmed: '红娘确认', mm_declined: '红娘婉拒',
+  scheduled: '排定时间地点', met: '记录面约反馈', cancelled: '取消约见',
+  timeout_closed: '超时自动关闭', timeout_met: '超时自动结单'
+}
+const STAGE_LABEL = { confirm: '待双方红娘确认', schedule: '待排定时间地点', meet: '待面约后反馈' }
+const HOUR = 3600 * 1000
+
+function timeoutHours(key, fallback) {
+  return settings.num(key, fallback)
+}
+function addHours(iso, h) {
+  if (!h || h <= 0) return ''
+  const t = Date.parse(iso)
+  return Number.isFinite(t) ? new Date(t + h * HOUR).toISOString() : ''
+}
+function meetingDueAt(text, h) {
+  if (!h || h <= 0) return ''
+  const t = Date.parse(String(text || '').trim().replace(' ', 'T'))
+  return Number.isFinite(t) ? new Date(t + h * HOUR).toISOString() : ''
+}
+function isAdminUser(userId) {
+  const u = get('SELECT is_admin FROM users WHERE id=?', [userId])
+  return !!(u && u.is_admin)
+}
+function isArrangementAgent(a, userId) {
+  return userId === a.matchmaker_a || userId === a.matchmaker_b || isAdminUser(userId)
+}
+function nameOf(userId) {
+  const u = get('SELECT nickname FROM users WHERE id=?', [userId])
+  return u ? u.nickname : ''
+}
+function partyIds(a) {
+  return [a.user_a, a.user_b, a.matchmaker_a, a.matchmaker_b]
+}
+// 流水与状态更新在同一事务内写入，保证状态机与轨迹永不脱节
+function logNode(arrangementId, { node, status = '', actor = '', source = 'manual', detail = '', at = '' } = {}) {
+  run(`INSERT INTO date_arrangement_logs(id,arrangement_id,node,status,actor_id,actor_name,source,detail,created_at)
+       VALUES(?,?,?,?,?,?,?,?,?)`,
+    [uid('log_'), arrangementId, node, status, actor || '', nameOf(actor), source, String(detail || '').slice(0, 300), at || now()])
+}
+
 // 发起面约见：自动识别双方归属红娘，可能同一红娘，也可能两位红娘协作
 function createArrangement(matchmakerId, { interest_id, meeting_at = '', meeting_place = '', note = '' } = {}) {
   const it = get('SELECT * FROM interests WHERE id=?', [interest_id])
   if (!it) throw Object.assign(new Error('中意记录不存在'), { status: 404 })
   const ma = agentOf(it.from_user), mb = agentOf(it.to_user)
   if (!ma && !mb) throw Object.assign(new Error('双方尚未归属红娘'), { status: 400 })
-  if (matchmakerId !== ma && matchmakerId !== mb && !get('SELECT is_admin FROM users WHERE id=?', [matchmakerId])?.is_admin) {
+  if (matchmakerId !== ma && matchmakerId !== mb && !isAdminUser(matchmakerId)) {
     throw Object.assign(new Error('只有双方归属红娘可发起约见'), { status: 403 })
   }
   const sameAgent = ma && ma === mb
@@ -200,12 +244,28 @@ function createArrangement(matchmakerId, { interest_id, meeting_at = '', meeting
   const bConfirmed = (matchmakerId === mb || sameAgent) ? 'confirmed' : 'pending'
   const status = (aConfirmed === 'confirmed' && bConfirmed === 'confirmed') ? 'confirmed' : 'pending'
   const id = uid('ar_'), ts = now()
+  const confirmedAt = status === 'confirmed' ? ts : ''
+  const closeStage = status === 'confirmed' ? 'schedule' : 'confirm'
+  const closeDue = status === 'confirmed'
+    ? addHours(ts, timeoutHours('arrangement_schedule_timeout_hours', 72))
+    : addHours(ts, timeoutHours('arrangement_confirm_timeout_hours', 24))
   tx(() => {
-    run(`INSERT INTO date_arrangements(id,interest_id,user_a,user_b,matchmaker_a,matchmaker_b,status,ma_status,mb_status,meeting_at,meeting_place,note,created_at,updated_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+    run(`INSERT INTO date_arrangements(id,interest_id,user_a,user_b,matchmaker_a,matchmaker_b,status,ma_status,mb_status,
+         meeting_at,meeting_place,note,confirmed_at,close_stage,close_due_at,created_at,updated_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       [id, it.id, it.from_user, it.to_user, ma || '', mb || '', status, aConfirmed, bConfirmed,
-        String(meeting_at).slice(0, 60), String(meeting_place).slice(0, 200), String(note).slice(0, 300), ts, ts])
+        String(meeting_at).slice(0, 60), String(meeting_place).slice(0, 200), String(note).slice(0, 300),
+        confirmedAt, closeStage, closeDue, ts, ts])
     run("UPDATE interests SET status='arranging', updated_at=? WHERE id=?", [ts, it.id])
+    logNode(id, { node: 'created', status, actor: matchmakerId, detail: sameAgent ? '双方归属同一红娘，已发起面约见' : '红娘发起面约见，等待双方归属红娘确认', at: ts })
+    if (status === 'confirmed') {
+      logNode(id, { node: 'mm_confirmed', status, actor: matchmakerId, detail: '双方归属红娘确认完成，进入排期', at: ts })
+    }
+  })
+  notifications.pushMany([it.from_user, it.to_user, mb].filter(x => x && x !== matchmakerId), {
+    type: 'arrangement_created', title: '红娘面约见已发起',
+    body: status === 'confirmed' ? '双方归属红娘已确认，等待排定时间地点' : '红娘已发起面约见，等待双方归属红娘确认',
+    link: '/arrangements', ref_id: id
   })
   return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
 }
@@ -214,19 +274,53 @@ function confirmArrangement(matchmakerId, id, decision = 'confirmed') {
   if (!['confirmed', 'declined'].includes(decision)) throw Object.assign(new Error('操作无效'), { status: 400 })
   const a = get('SELECT * FROM date_arrangements WHERE id=?', [id])
   if (!a) throw Object.assign(new Error('约见不存在'), { status: 404 })
-  if (matchmakerId !== a.matchmaker_a && matchmakerId !== a.matchmaker_b) throw Object.assign(new Error('无权处理该约见'), { status: 403 })
-  const maStatus = matchmakerId === a.matchmaker_a ? decision : a.ma_status
-  const mbStatus = matchmakerId === a.matchmaker_b ? decision : a.mb_status
-  let status = a.status
-  if (decision === 'declined' || maStatus === 'declined' || mbStatus === 'declined') status = 'cancelled'
-  else if (maStatus === 'confirmed' && mbStatus === 'confirmed') status = 'confirmed'
-  run('UPDATE date_arrangements SET ma_status=?, mb_status=?, status=?, updated_at=? WHERE id=?',
-    [maStatus, mbStatus, status, now(), id])
-  if (status === 'cancelled') run("UPDATE interests SET status='declined', updated_at=? WHERE id=?", [now(), a.interest_id])
-  if (status === 'confirmed' && a.status !== 'confirmed') {
-    notifications.pushMany([a.user_a, a.user_b, a.matchmaker_a, a.matchmaker_b], {
+  if (!isArrangementAgent(a, matchmakerId)) throw Object.assign(new Error('无权处理该约见'), { status: 403 })
+  if (a.status === 'cancelled' || a.status === 'met') throw Object.assign(new Error('约见已结束，无法再处理'), { status: 409 })
+  const side = matchmakerId === a.matchmaker_a ? 'a' : (matchmakerId === a.matchmaker_b ? 'b' : '')
+  if (!side) throw Object.assign(new Error('仅双方归属红娘可确认约见'), { status: 403 })
+  const cur = side === 'a' ? a.ma_status : a.mb_status
+  if (cur === 'confirmed' || cur === 'declined') throw Object.assign(new Error('你已处理过该约见'), { status: 409 })
+  const maStatus = side === 'a' ? decision : a.ma_status
+  const mbStatus = side === 'b' ? decision : a.mb_status
+  const ts = now()
+  let status = a.status, closeStage = a.close_stage, closeDue = a.close_due_at, confirmedAt = a.confirmed_at
+  let cancelReason = a.cancel_reason, cancelSource = a.cancel_source
+  const cancelled = decision === 'declined' || maStatus === 'declined' || mbStatus === 'declined'
+  if (cancelled) {
+    status = 'cancelled'; closeStage = ''; closeDue = ''
+    cancelReason = decision === 'declined' ? '归属红娘婉拒' : '一方归属红娘婉拒'
+    cancelSource = 'matchmaker'
+  } else if (maStatus === 'confirmed' && mbStatus === 'confirmed') {
+    status = 'confirmed'; confirmedAt = ts
+    closeStage = 'schedule'
+    closeDue = addHours(ts, timeoutHours('arrangement_schedule_timeout_hours', 72))
+  }
+  tx(() => {
+    run(`UPDATE date_arrangements SET ma_status=?, mb_status=?, status=?, confirmed_at=?, close_stage=?, close_due_at=?,
+         cancel_reason=?, cancel_source=?, updated_at=? WHERE id=?`,
+      [maStatus, mbStatus, status, confirmedAt, closeStage, closeDue, cancelReason, cancelSource, ts, id])
+    logNode(id, { node: decision === 'declined' ? 'mm_declined' : 'mm_confirmed', status,
+      actor: matchmakerId, detail: `${nameOf(matchmakerId)} ${decision === 'declined' ? '婉拒' : '确认接单'}`, at: ts })
+    if (cancelled) {
+      logNode(id, { node: 'cancelled', status, actor: matchmakerId, detail: cancelReason, at: ts })
+      run("UPDATE interests SET status='declined', updated_at=? WHERE id=?", [ts, a.interest_id])
+    }
+  })
+  if (cancelled) {
+    notifications.pushMany(partyIds(a), {
+      type: 'arrangement_declined', title: '红娘面约见已婉拒',
+      body: cancelReason, link: '/arrangements', ref_id: id
+    })
+  } else if (status === 'confirmed' && a.status !== 'confirmed') {
+    notifications.pushMany(partyIds(a), {
       type: 'arrangement_confirmed', title: '红娘面约见已确认',
       body: '双方归属红娘已确认，等待排定时间地点',
+      link: '/arrangements', ref_id: id
+    })
+  } else {
+    notifications.pushMany([a.user_a, a.user_b, a.matchmaker_a, a.matchmaker_b].filter(x => x && x !== matchmakerId), {
+      type: 'arrangement_progress', title: '红娘面约见进度更新',
+      body: `${nameOf(matchmakerId)} 已确认接单，等待另一方红娘确认`,
       link: '/arrangements', ref_id: id
     })
   }
@@ -236,14 +330,43 @@ function confirmArrangement(matchmakerId, id, decision = 'confirmed') {
 function scheduleArrangement(matchmakerId, id, { meeting_at, meeting_place }) {
   const a = get('SELECT * FROM date_arrangements WHERE id=?', [id])
   if (!a) throw Object.assign(new Error('约见不存在'), { status: 404 })
-  if (matchmakerId !== a.matchmaker_a && matchmakerId !== a.matchmaker_b) throw Object.assign(new Error('无权安排该约见'), { status: 403 })
+  if (!isArrangementAgent(a, matchmakerId)) throw Object.assign(new Error('无权安排该约见'), { status: 403 })
   if (a.status !== 'confirmed' && a.status !== 'scheduled') throw Object.assign(new Error('需双方红娘确认后再排定时间地点'), { status: 409 })
-  run("UPDATE date_arrangements SET status='scheduled', meeting_at=?, meeting_place=?, updated_at=? WHERE id=?",
-    [String(meeting_at || '').slice(0, 60), String(meeting_place || '').slice(0, 200), now(), id])
-  notifications.pushMany([a.user_a, a.user_b], {
+  const at = String(meeting_at || '').trim().slice(0, 60)
+  const place = String(meeting_place || '').trim().slice(0, 200)
+  if (!at || !place) throw Object.assign(new Error('请填写面约时间与地点'), { status: 400 })
+  const due = meetingDueAt(at, timeoutHours('arrangement_meet_timeout_hours', 72))
+  const ts = now()
+  tx(() => {
+    run("UPDATE date_arrangements SET status='scheduled', meeting_at=?, meeting_place=?, scheduled_at=?, close_stage='meet', close_due_at=?, updated_at=? WHERE id=?",
+      [at, place, ts, due, ts, id])
+    logNode(id, { node: 'scheduled', status: 'scheduled', actor: matchmakerId,
+      detail: (a.status === 'scheduled' ? '改期：' : '') + at + ' · ' + place, at: ts })
+  })
+  notifications.pushMany(partyIds(a), {
     type: 'arrangement_scheduled', title: '红娘面约见已排期',
-    body: [meeting_at, meeting_place].filter(Boolean).join(' · ') || '红娘已排定面约见时间地点',
-    link: '/arrangements', ref_id: id
+    body: `${at} · ${place}`, link: '/arrangements', ref_id: id
+  })
+  return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
+}
+
+// 红娘主动取消（与婉拒区分，记录原因并通知全链路）
+function cancelArrangement(matchmakerId, id, reason = '') {
+  const a = get('SELECT * FROM date_arrangements WHERE id=?', [id])
+  if (!a) throw Object.assign(new Error('约见不存在'), { status: 404 })
+  if (!isArrangementAgent(a, matchmakerId)) throw Object.assign(new Error('无权取消该约见'), { status: 403 })
+  if (a.status === 'cancelled' || a.status === 'met') throw Object.assign(new Error('约见已结束，无法取消'), { status: 409 })
+  const ts = now()
+  const text = String(reason || '').trim().slice(0, 200) || '红娘取消约见'
+  tx(() => {
+    run(`UPDATE date_arrangements SET status='cancelled', cancel_reason=?, cancel_source='matchmaker',
+         close_stage='', close_due_at='', updated_at=? WHERE id=?`, [text, ts, id])
+    run("UPDATE interests SET status='declined', updated_at=? WHERE id=?", [ts, a.interest_id])
+    logNode(id, { node: 'cancelled', status: 'cancelled', actor: matchmakerId, detail: text, at: ts })
+  })
+  notifications.pushMany(partyIds(a), {
+    type: 'arrangement_declined', title: '红娘面约见已取消',
+    body: text, link: '/arrangements', ref_id: id
   })
   return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
 }
@@ -251,24 +374,93 @@ function scheduleArrangement(matchmakerId, id, { meeting_at, meeting_place }) {
 function finishArrangement(matchmakerId, id, { feedback = '' } = {}) {
   const a = get('SELECT * FROM date_arrangements WHERE id=?', [id])
   if (!a) throw Object.assign(new Error('约见不存在'), { status: 404 })
-  if (matchmakerId !== a.matchmaker_a && matchmakerId !== a.matchmaker_b) throw Object.assign(new Error('无权记录反馈'), { status: 403 })
+  if (!isArrangementAgent(a, matchmakerId)) throw Object.assign(new Error('无权记录反馈'), { status: 403 })
+  if (a.status === 'cancelled') throw Object.assign(new Error('约见已取消，无法记录面约反馈'), { status: 409 })
   const field = matchmakerId === a.matchmaker_a ? 'feedback_a' : 'feedback_b'
+  const ts = now()
+  const text = String(feedback || '').slice(0, 500)
   tx(() => {
-    run(`UPDATE date_arrangements SET ${field}=?, status='met', updated_at=? WHERE id=?`, [String(feedback).slice(0, 500), now(), id])
-    run("UPDATE interests SET status='met', updated_at=? WHERE id=?", [now(), a.interest_id])
-    run("UPDATE crm_profiles SET stage='met', updated_at=? WHERE user_id=? OR user_id=?", [now(), a.user_a, a.user_b])
+    run(`UPDATE date_arrangements SET ${field}=?, status='met', met_at=?, close_stage='', close_due_at='', updated_at=? WHERE id=?`,
+      [text, ts, ts, id])
+    run("UPDATE interests SET status='met', updated_at=? WHERE id=?", [ts, a.interest_id])
+    run("UPDATE crm_profiles SET stage='met', updated_at=? WHERE user_id=? OR user_id=?", [ts, a.user_a, a.user_b])
+    logNode(id, { node: 'met', status: 'met', actor: matchmakerId, detail: text || '已记录面约反馈', at: ts })
+  })
+  notifications.pushMany(partyIds(a), {
+    type: 'arrangement_met', title: '红娘面约见已完成',
+    body: text || '红娘已记录面约反馈，双方可前往约见单查看进展',
+    link: '/arrangements', ref_id: id
   })
   return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
 }
 
+// 超时兜底：待确认/待排期超时自动关闭，约定见面时间起超时未反馈自动结单；启动与定时扫描共用
+function expireArrangements() {
+  const ts = now()
+  const rows = all("SELECT * FROM date_arrangements WHERE status IN ('pending','confirmed','scheduled') AND close_stage<>'' AND close_due_at<>'' AND close_due_at<=?", [ts])
+  let n = 0
+  for (const a of rows) {
+    const cur = get('SELECT * FROM date_arrangements WHERE id=?', [a.id])
+    if (!cur || cur.status !== a.status || cur.close_stage !== a.close_stage || cur.close_due_at !== a.close_due_at) continue
+    if (cur.close_stage === 'meet') {
+      tx(() => {
+        run("UPDATE date_arrangements SET status='met', met_at=?, close_stage='', close_due_at='', auto_closed=1, updated_at=? WHERE id=?", [ts, ts, cur.id])
+        run("UPDATE interests SET status='met', updated_at=? WHERE id=?", [ts, cur.interest_id])
+        run("UPDATE crm_profiles SET stage='met', updated_at=? WHERE user_id=? OR user_id=?", [ts, cur.user_a, cur.user_b])
+        logNode(cur.id, { node: 'timeout_met', status: 'met', source: 'timeout',
+          detail: '约定见面时间起超时未记录反馈，系统自动结单（不涉及资金）', at: ts })
+      })
+      notifications.pushMany(partyIds(cur), {
+        type: 'arrangement_auto_met', title: '红娘面约见已自动结单',
+        body: '约定见面时间起超时未反馈，约见单已自动结单',
+        link: '/arrangements', ref_id: cur.id
+      })
+    } else {
+      const reason = cur.close_stage === 'confirm'
+        ? '双方红娘确认超时，系统自动关闭约见'
+        : '排定时间地点超时，系统自动关闭约见'
+      tx(() => {
+        run(`UPDATE date_arrangements SET status='cancelled', cancel_reason=?, cancel_source=?, auto_closed=1,
+             close_stage='', close_due_at='', updated_at=? WHERE id=?`,
+          [reason, 'timeout_' + cur.close_stage, ts, cur.id])
+        run("UPDATE interests SET status='declined', updated_at=? WHERE id=?", [ts, cur.interest_id])
+        logNode(cur.id, { node: 'timeout_closed', status: 'cancelled', source: 'timeout', detail: reason, at: ts })
+      })
+      notifications.pushMany(partyIds(cur), {
+        type: 'arrangement_auto_closed', title: '红娘面约见超时关闭',
+        body: reason, link: '/arrangements', ref_id: cur.id
+      })
+    }
+    n++
+  }
+  return n
+}
+
+function arrangementLogs(id) {
+  return all('SELECT * FROM date_arrangement_logs WHERE arrangement_id=? ORDER BY created_at ASC, rowid ASC LIMIT 80', [id])
+    .map(l => Object.assign({}, l, { node_label: NODE_LABEL[l.node] || l.node }))
+}
+
 function decorateArrangement(a) {
   if (!a) return null
+  let hint = ''
+  if (a.status === 'pending') hint = STAGE_LABEL.confirm
+  else if (a.status === 'confirmed') hint = STAGE_LABEL.schedule
+  else if (a.status === 'scheduled') hint = STAGE_LABEL.meet
+  else if (a.status === 'met') hint = a.auto_closed ? '已面约（超时自动结单）' : '已面约'
+  else if (a.status === 'cancelled') hint = a.cancel_reason || '约见已取消'
+  if (a.close_due_at && ['pending', 'confirmed', 'scheduled'].includes(a.status)) {
+    hint += ' · 超时截止 ' + a.close_due_at.slice(0, 16).replace('T', ' ')
+  }
   return Object.assign({}, a, {
     user_a_info: publicProfile(a.user_a, null),
     user_b_info: publicProfile(a.user_b, null),
     matchmaker_a_name: agentName(a.matchmaker_a),
     matchmaker_b_name: agentName(a.matchmaker_b),
-    two_matchmakers: !!(a.matchmaker_a && a.matchmaker_b && a.matchmaker_a !== a.matchmaker_b)
+    two_matchmakers: !!(a.matchmaker_a && a.matchmaker_b && a.matchmaker_a !== a.matchmaker_b),
+    current_hint: hint,
+    close_stage_label: STAGE_LABEL[a.close_stage] || '',
+    logs: arrangementLogs(a.id)
   })
 }
 
@@ -282,8 +474,12 @@ function myArrangements(userId) {
     [userId, userId]).map(decorateArrangement)
 }
 
+function adminArrangements() {
+  return all('SELECT * FROM date_arrangements ORDER BY created_at DESC LIMIT 100').map(decorateArrangement)
+}
+
 module.exports = {
   canViewFullInfo, briefProfile, viewProfile, unlockWithCredits, myUnlocks, expressInterest, myInterests, matchmakerInterests,
-  createArrangement, confirmArrangement, scheduleArrangement, finishArrangement,
-  matchmakerArrangements, myArrangements
+  createArrangement, confirmArrangement, scheduleArrangement, cancelArrangement, finishArrangement, expireArrangements,
+  arrangementLogs, matchmakerArrangements, myArrangements, adminArrangements
 }
