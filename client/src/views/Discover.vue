@@ -56,7 +56,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { getToken } from '../utils/auth'
 import { isPC, onDeviceChange } from '../utils/device'
-import { cityState, openCitySheet, applyCity, syncOrigin, setCityMeta, onCityChange } from '../utils/city'
+import { cityState, cityLabel, openCitySheet, applyCity, syncOrigin, setCityMeta, onCityChange } from '../utils/city'
 import BottomSelect from '../components/BottomSelect.vue'
 import CityPicker from '../components/CityPicker.vue'
 const router = useRouter(), toast = inject('toast')
@@ -70,7 +70,7 @@ const origin = ref({ city: '', source: '', quality: '' })
 const selectedCity = computed(() => cityState.current)
 const radiusOptions = computed(() => (meta.value.radius_options || [5]).map(n =>
   ({ value: n, label: n >= (meta.value.nearby_max_km || 50) ? '全城' : n + ' 公里' })))
-const originCity = computed(() => selectedCity.value || origin.value.city || meta.value.default_city || '成都')
+const originCity = computed(() => cityLabel(selectedCity.value || origin.value.city))
 const originQuality = computed(() => ({ ip: 'IP 定位', default: '默认城市', manual: '所选城市' }[origin.value.quality] || ''))
 const cityTip = computed(() => origin.value.source === 'default' ? '按默认城市推荐，可点城市切换' : '按城市与距离排序，距离分级模糊展示')
 let offCity = null
@@ -112,7 +112,7 @@ async function locate() {
       if (ip && ip.city) {
         origin.value = { city: ip.city, source: ip.source, quality: ip.quality || 'ip' }
         syncOrigin(origin.value)
-        toast('已定位到 ' + ip.city + '，可点城市切换')
+        toast('已定位到 ' + cityLabel(ip.city) + '，可点城市切换')
         await load()
         return
       }

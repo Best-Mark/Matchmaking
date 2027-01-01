@@ -31,7 +31,7 @@ function guestNearby({ city, gender, limit = 30 } = {}) {
   let sql = `SELECT p.user_id FROM profiles p JOIN users u ON u.id=p.user_id
              WHERE u.role='seeker' AND u.status='active' AND p.invisible=0`
   const params = []
-  if (city) { sql += ' AND REPLACE(p.city,\'市\',\'\')=?'; params.push(geo.normCity(city)) }
+  if (city) { sql += ' AND REPLACE(p.city,\'市\',\'\')=?'; params.push(geo.canonicalCity(city) || geo.normCity(city)) }
   if (gender) { sql += ' AND p.gender=?'; params.push(Number(gender)) }
   sql += ' ORDER BY (u.vip_level * 10 + p.completeness + (SELECT COUNT(*) FROM badges b WHERE b.user_id=p.user_id) * 5) DESC, p.updated_at DESC LIMIT ?'
   params.push(Math.min(50, Math.max(1, Number(limit) || 30)))
@@ -39,7 +39,7 @@ function guestNearby({ city, gender, limit = 30 } = {}) {
     .filter(x => x.user_id)
   return {
     items, total: items.length, guest: true,
-    origin: { city: geo.normCity(city) || '', source: city ? 'city' : 'guest', quality: city ? 'manual' : 'default' },
+    origin: { city: geo.canonicalCity(city) || geo.normCity(city) || '', source: city ? 'city' : 'guest', quality: city ? 'manual' : 'default' },
     radius_options: settings.radiusOptions(),
     tip: '游客可浏览脱敏概览；登录后按距离与契合度筛选，并查看清晰照片与完整资料'
   }
@@ -47,7 +47,7 @@ function guestNearby({ city, gender, limit = 30 } = {}) {
 
 // 服务端自动定位原点：所选城市中心 → 公网 IP 定位 → 后台兜底城市中心（用户不参与坐标上报）
 async function resolveOrigin({ city } = {}, req = null) {
-  const wantCity = geo.normCity(city)
+  const wantCity = geo.canonicalCity(city) || geo.normCity(city)
   if (wantCity) {
     const center = geo.cityCenter(wantCity)
     if (center && geo.validCoords(center.lat, center.lng)) {

@@ -1258,6 +1258,16 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(byOtherCity.data.origin.quality, 'manual')
       assert.strictEqual(byOtherCity.data.origin.lat, undefined)
       assert(!JSON.stringify(byOtherCity.data.items).includes('distance_km'))
+      // 外部 IP/逆地理返回英文或拼音城市名时归一到后台中文城市库，绝不把 Beijing 之类透传到界面
+      const geo = require('../src/services/geo')
+      assert.strictEqual(geo.canonicalCity('Beijing'), '北京')
+      assert.strictEqual(geo.canonicalCity('beijing'), '北京')
+      assert.strictEqual(geo.canonicalCity('BJ'), '北京')
+      assert.strictEqual(geo.canonicalCity('北京市'), '北京')
+      assert.strictEqual(geo.canonicalCity('Atlantis'), '')
+      const byPinyin = await call('GET', '/discover/nearby?radius_km=50&city=Beijing', undefined, tc)
+      assert.strictEqual(byPinyin.data.origin.city, '北京')
+      assert(!/^[A-Za-z\s]+$/.test(ip.data.city), 'IP 定位城市名不得为英文/拼音')
     })
     await test('基础信息减负字典 + 本地图片上传 + 白名单与真模糊', async () => {
       const meta = await call('GET', '/meta')

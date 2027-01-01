@@ -16,13 +16,23 @@ export function onCityChange(fn) {
   return () => listeners.delete(fn)
 }
 export function openCitySheet() { cityState.open = true }
+// 展示兜底：外部定位可能残留英文/拼音名，按后台城市库归一为中文，绝不把拼音显示在界面上
+export function cityLabel(name) {
+  const raw = String(name || '').trim()
+  if (!raw) return cityState.meta.default_city || '成都'
+  if (/[\u4e00-\u9fa5]/.test(raw)) return raw
+  const key = raw.toUpperCase().replace(/\s+/g, '')
+  const hit = (cityState.meta.cities || []).find(c =>
+    String(c.py || '').toUpperCase() === key || String(c.code || '').toUpperCase() === key || String(c.name || '') === raw)
+  return hit ? hit.name : (cityState.meta.default_city || '成都')
+}
 export function setCityMeta(meta) {
   if (meta && typeof meta === 'object') cityState.meta = Object.assign({}, cityState.meta, meta)
 }
 // 服务端自动定位结果只更新展示，不触发重复加载
 export function syncOrigin(origin) {
   if (!origin) return
-  cityState.current = origin.city || cityState.current
+  cityState.current = origin.city ? cityLabel(origin.city) : cityState.current
   cityState.quality = origin.quality || ''
   cityState.source = origin.source || ''
 }

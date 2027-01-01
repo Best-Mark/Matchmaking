@@ -10,9 +10,11 @@
     </aside>
     <div class="pc-main">
       <header class="pc-top">
-        <strong>{{ currentLabel }}</strong>
+        <div class="row" style="gap:14px">
+          <strong>{{ currentLabel }}</strong>
+          <button v-if="showCity" class="pc-city" @click="openCitySheet">⌖ {{ cityLabel(cityState.current) }} ▾</button>
+        </div>
         <div class="row">
-          <button v-if="showCity" class="pc-city" @click="openCitySheet">⌖ {{ cityState.current || cityState.meta.default_city || '成都' }} ▾</button>
           <template v-if="user">
             <router-link to="/notifications" class="pc-bell" aria-label="通知中心">
               <span>🔔</span><span v-if="unread > 0" class="pc-bell-badge">{{ unread > 99 ? '99+' : unread }}</span>
@@ -35,7 +37,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { navForRole, NAV } from '../config/nav'
 import { currentUser, clearToken, saveUser, authVersion } from '../utils/auth'
 import { unread, refreshUnread } from '../utils/notifications'
-import { cityState, openCitySheet, applyCity, ensureCityMeta } from '../utils/city'
+import { cityState, cityLabel, openCitySheet, applyCity, ensureCityMeta } from '../utils/city'
 import CityPicker from '../components/CityPicker.vue'
 const route = useRoute()
 const router = useRouter()

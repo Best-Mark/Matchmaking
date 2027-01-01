@@ -65,6 +65,44 @@ function centerFromRectangle(rect) {
 
 function normCity(name) { return String(name || '').replace(/市$/, '').trim() }
 
+// 免费 IP/逆地理接口常返回英文或全拼城市名（如 Beijing）；后台城市库 py 仅存首字母，这里补全拼/英文别名归一
+const CITY_EN = {
+  beijing: '北京', tianjin: '天津', shanghai: '上海', chongqing: '重庆',
+  shijiazhuang: '石家庄', tangshan: '唐山', qinhuangdao: '秦皇岛', handan: '邯郸', xingtai: '邢台',
+  baoding: '保定', langfang: '廊坊', cangzhou: '沧州', taiyuan: '太原', datong: '大同',
+  hohhot: '呼和浩特', shenyang: '沈阳', dalian: '大连', anshan: '鞍山', changchun: '长春',
+  jilin: '吉林', harbin: '哈尔滨', daqing: '大庆', nanjing: '南京', wuxi: '无锡',
+  xuzhou: '徐州', changzhou: '常州', suzhou: '苏州', nantong: '南通', yangzhou: '扬州',
+  hangzhou: '杭州', ningbo: '宁波', wenzhou: '温州', jiaxing: '嘉兴', shaoxing: '绍兴',
+  hefei: '合肥', wuhu: '芜湖', fuzhou: '福州', xiamen: '厦门', quanzhou: '泉州',
+  nanchang: '南昌', jinan: '济南', qingdao: '青岛', yantai: '烟台', weifang: '潍坊',
+  zhengzhou: '郑州', luoyang: '洛阳', nanyang: '南阳', wuhan: '武汉', yichang: '宜昌',
+  changsha: '长沙', zhuzhou: '株洲', guangzhou: '广州', shenzhen: '深圳', zhuhai: '珠海',
+  foshan: '佛山', dongguan: '东莞', zhongshan: '中山', huizhou: '惠州', shantou: '汕头',
+  nanning: '南宁', guilin: '桂林', haikou: '海口', sanya: '三亚', chengdu: '成都',
+  mianyang: '绵阳', deyang: '德阳', guiyang: '贵阳', kunming: '昆明', xian: '西安',
+  xianyang: '咸阳', lanzhou: '兰州', xining: '西宁', yinchuan: '银川', urumqi: '乌鲁木齐',
+  lhasa: '拉萨', hongkong: '香港', macau: '澳门', taipei: '台北'
+}
+
+function canonicalCity(raw) {
+  const name = normCity(raw)
+  if (!name) return ''
+  let target = name
+  if (!/[\u4e00-\u9fa5]/.test(name)) {
+    const key = name.toLowerCase().replace(/[^a-z]/g, '')
+    target = CITY_EN[key] || ''
+    if (!target) {
+      const upper = name.toUpperCase().replace(/\s+/g, '')
+      const row = get('SELECT name FROM geo_cities WHERE enabled=1 AND UPPER(py)=? ORDER BY sort LIMIT 1', [upper])
+      target = row ? row.name : ''
+    }
+    if (!target) return ''
+  }
+  const row = get('SELECT name FROM geo_cities WHERE enabled=1 AND name=? LIMIT 1', [target])
+  return row ? row.name : (/[\u4e00-\u9fa5]/.test(name) ? name : '')
+}
+
 // 腾讯位置服务 Web API：返回 GCJ-02 坐标；status=0 为成功
 async function tencentJson(pathAndQuery) {
   const conf = settings.mapConfig()
@@ -76,7 +114,7 @@ async function tencentIp(ip) {
   const d = await tencentJson('/ws/location/v1/ip?ip=' + encodeURIComponent(ip))
   if (!d || d.status !== 0 || !d.result) return null
   const loc = d.result.location || {}, ad = d.result.ad_info || {}
-  const city = normCity(ad.city)
+  const city = canonicalCity(ad.city)
   const coord = validCoords(loc.lat, loc.lng) ? { lat: Number(loc.lat), lng: Number(loc.lng) } : cityCenter(city)
   if (!city && !validCoords(loc.lat, loc.lng)) return null
   return { city: city || coord.city, province: String(ad.province || '').slice(0, 30),
@@ -89,23 +127,24 @@ async function tencentGeocode(address, hintCity = '') {
   const loc = d.result.location, ac = d.result.address_component || {}
   if (!validCoords(loc.lat, loc.lng)) return null
   return { lat: Number(loc.lat), lng: Number(loc.lng),
-    city: normCity(ac.city) || normCity(hintCity), source: 'tencent' }
+    city: canonicalCity(ac.city) || canonicalCity(hintCity), source: 'tencent' }
 }
 async function tencentRegeo(lat, lng) {
   const d = await tencentJson('/ws/geocoder/v1/?location=' + Number(lat).toFixed(6) + ',' + Number(lng).toFixed(6))
   if (!d || d.status !== 0 || !d.result) return null
   const ac = d.result.address_component || {}
-  return { city: normCity(ac.city) || normCity(ac.province), province: String(ac.province || ''),
+    return { city: canonicalCity(ac.city) || canonicalCity(ac.province), province: String(ac.province || ''),
     district: String(ac.district || ''), source: 'tencent' }
 }
 
 // 城市中心坐标（GCJ-02）：优先按名称/编码查后台 geo_cities，再回落兜底城市
 function cityCenter(name) {
   const conf = settings.mapConfig()
-  const target = normCity(name) || normCity(conf.defaultCity)
+  const fallback = normCity(conf.defaultCity)
+  const target = canonicalCity(name) || fallback
   let row = get('SELECT name,province,lat,lng FROM geo_cities WHERE enabled=1 AND (name=? OR code=?) ORDER BY sort LIMIT 1', [target, target])
-  if ((!row || !validCoords(row.lat, row.lng)) && target !== normCity(conf.defaultCity)) {
-    row = get('SELECT name,province,lat,lng FROM geo_cities WHERE enabled=1 AND (name=? OR code=?) ORDER BY sort LIMIT 1', [normCity(conf.defaultCity), normCity(conf.defaultCity)])
+  if ((!row || !validCoords(row.lat, row.lng)) && target !== fallback) {
+    row = get('SELECT name,province,lat,lng FROM geo_cities WHERE enabled=1 AND (name=? OR code=?) ORDER BY sort LIMIT 1', [fallback, fallback])
   }
   if (row && validCoords(row.lat, row.lng)) {
     return { city: row.name, province: row.province || '', lat: row.lat, lng: row.lng, source: 'city_center', quality: 'default' }
@@ -156,8 +195,13 @@ async function freeIpLocate(api, ip) {
   const d = await httpGetJson(ip ? api.url.replace(/\?/, '?ip=' + encodeURIComponent(ip) + '&') : api.url, 3000)
   if (!d) return null
   const lat = Number(api.lat(d)), lng = Number(api.lng(d))
-  const city = normCity(api.city(d))
+  const city = canonicalCity(api.city(d))
   if (!validCoords(lat, lng) && !city) return null
+  // 英文/拼音城市名无法归一到中文城市库时，不把拼音透传给界面；坐标有效也按兜底中文城市展示
+  if (!city) {
+    const c = cityCenter(settings.mapConfig().defaultCity)
+    return { city: c.city, province: '', lat: c.lat, lng: c.lng, source: 'ip_api', quality: 'ip' }
+  }
   const g = validCoords(lat, lng) ? wgs84ToGcj02(lat, lng) : cityCenter(city)
   return {
     city: city || g.city,
@@ -195,7 +239,7 @@ async function ipLocate(req) {
       const u = 'https://restapi.amap.com/v3/ip?key=' + encodeURIComponent(conf.amapKey) + '&ip=' + encodeURIComponent(ip)
       const d = await httpGetJson(u)
       if (!d || d.status !== '1') return null
-      const city = normCity(Array.isArray(d.city) ? '' : d.city)
+      const city = canonicalCity(Array.isArray(d.city) ? '' : d.city)
       const rect = centerFromRectangle(d.rectangle)
       if (!city && !rect) return null
       const coord = rect || cityCenter(city)
@@ -223,7 +267,7 @@ async function probeExternal() {
     tasks.push(async () => {
       const d = await httpGetJson('https://restapi.amap.com/v3/ip?key=' + encodeURIComponent(conf.amapKey))
       if (!d || d.status !== '1') return null
-      const city = normCity(Array.isArray(d.city) ? '' : d.city)
+      const city = canonicalCity(Array.isArray(d.city) ? '' : d.city)
       if (!city) return null
       const c = cityCenter(city)
       return { city, province: '', lat: c.lat, lng: c.lng, source: 'amap_ip', quality: 'default' }
@@ -248,7 +292,7 @@ async function reverseGeocode(lat, lng) {
     const c = d && d.regeocode && d.regeocode.addressComponent
     if (c) {
       return {
-        city: normCity(Array.isArray(c.city) ? '' : c.city) || normCity(c.province),
+        city: canonicalCity(Array.isArray(c.city) ? '' : c.city) || canonicalCity(c.province),
         province: Array.isArray(c.province) ? '' : String(c.province || ''),
         district: Array.isArray(c.district) ? '' : String(c.district || ''),
         source: 'amap'
@@ -260,7 +304,7 @@ async function reverseGeocode(lat, lng) {
     const d = await httpGetJson('https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1&lat=' +
       w.lat.toFixed(6) + '&lon=' + w.lng.toFixed(6), 3000)
     const a = d && d.address
-    if (a) return { city: normCity(a.city || a.town || a.county || a.state), province: String(a.state || ''), district: String(a.suburb || ''), source: 'osm' }
+    if (a) return { city: canonicalCity(a.city || a.town || a.county || a.state), province: String(a.state || ''), district: String(a.suburb || ''), source: 'osm' }
   }
   return null
 }
@@ -283,7 +327,7 @@ async function geocode(address, hintCity = '') {
     if (hit && validCoords(parts[1], parts[0])) {
       const ac = hit.addressComponent || {}
       return { lat: Number(parts[1]), lng: Number(parts[0]),
-        city: normCity(Array.isArray(ac.city) ? '' : ac.city) || normCity(hintCity), source: 'amap' }
+        city: canonicalCity(Array.isArray(ac.city) ? '' : ac.city) || canonicalCity(hintCity), source: 'amap' }
     }
   }
   if (conf.geoEnabled) {
@@ -319,7 +363,7 @@ async function testConnectivity() {
 }
 
 module.exports = {
-  validCoords, clientIp, httpGetJson, firstValid, centerFromRectangle, normCity,
+  validCoords, clientIp, httpGetJson, firstValid, centerFromRectangle, normCity, canonicalCity,
   cityCenter, cityList, saveCity, deleteCity, ipLocate, probeExternal, reverseGeocode, geocode, testConnectivity,
   DEFAULT_CENTER
 }
