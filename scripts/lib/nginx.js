@@ -91,9 +91,10 @@ function proxyBlock({ socketPath, port }) {
   const target = socketPath
     ? `http://unix:${socketPath}:/`
     : `http://127.0.0.1:${port}`
-  return [
-    MARK_BEGIN,
-    'location / {',
+  // 宝塔静态站点常有 location ~ \.(js|css)$ 抢走 /assets 静态资源；
+  // ^~ 前缀优先级高于正则，保证构建产物与上传图片必走 Node
+  const loc = (match) => [
+    `location ${match} {`,
     `    proxy_pass ${target};`,
     '    proxy_set_header Host $host;',
     '    proxy_set_header X-Real-IP $remote_addr;',
@@ -101,9 +102,9 @@ function proxyBlock({ socketPath, port }) {
     '    proxy_set_header X-Forwarded-Host $host;',
     '    proxy_set_header X-Forwarded-Proto $scheme;',
     '    client_max_body_size 20m;',
-    '}',
-    MARK_END
+    '}'
   ].join('\n')
+  return [MARK_BEGIN, loc('^~ /assets/'), loc('^~ /uploads/'), loc('/'), MARK_END].join('\n')
 }
 
 function patchConfig(text, block, root = E.ROOT) {
@@ -111,21 +112,31 @@ function patchConfig(text, block, root = E.ROOT) {
   const rootRe = new RegExp('(?:^|\\s)root\\s+' + root.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '\\s*;', 'm')
   const blocks = serverBlocks(text).filter(b => rootRe.test(b.body) || new RegExp('\\b' + name.replace(/\./g, '\\.') + '\\b').test(b.body))
   if (!blocks.length) return null
+  const target = block.match(/proxy_pass ([^;]+);/)[1]
   // 从后往前替换，避免前面的偏移影响后面的区间
   let changed = false
   for (let k = blocks.length - 1; k >= 0; k--) {
     const b = blocks[k]
-    const loc = topLevelRootLocation(b.body)
     const absStart = b.open + 1
-    const existing = loc ? text.slice(absStart + loc.start, absStart + loc.end) : ''
-    const desired = (loc ? loc.indent : '    ') + block.replace(/\n/g, '\n' + (loc ? loc.indent : '    '))
-    const target = block.match(/proxy_pass ([^;]+);/)[1]
-    if (b.body.includes(MARK_BEGIN) && b.body.includes(MARK_END) && existing.includes(`proxy_pass ${target};`)) continue
-    if (loc) {
-      text = text.slice(0, absStart + loc.start) + desired + text.slice(absStart + loc.end)
+    const beginLine = b.body.indexOf(MARK_BEGIN)
+    const endLine = b.body.indexOf(MARK_END)
+    let region = null, indent = '    '
+    if (beginLine >= 0 && endLine > beginLine) {
+      const lineStart = b.body.lastIndexOf('\n', beginLine - 1) + 1
+      const lineEnd = b.body.indexOf('\n', endLine + MARK_END.length)
+      region = { start: lineStart, end: lineEnd < 0 ? b.body.length : lineEnd + 1 }
+      indent = b.body.slice(lineStart, beginLine)
     } else {
-      const insert = '\n' + desired + '\n'
-      text = text.slice(0, b.close) + insert + text.slice(b.close)
+      const loc = topLevelRootLocation(b.body)
+      if (loc) { region = { start: loc.start, end: loc.end }; indent = loc.indent }
+    }
+    const existing = region ? text.slice(absStart + region.start, absStart + region.end) : ''
+    if (existing.includes(MARK_BEGIN) && existing.includes(MARK_END) && existing.includes(`proxy_pass ${target};`)) continue
+    const desired = indent + block.replace(/\n/g, '\n' + indent)
+    if (region) {
+      text = text.slice(0, absStart + region.start) + desired + text.slice(absStart + region.end)
+    } else {
+      text = text.slice(0, b.close) + '\n' + desired + '\n' + text.slice(b.close)
     }
     changed = true
   }
