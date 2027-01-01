@@ -78,7 +78,7 @@
         <span>每日签到</span>
         <span class="muted">{{ overview.signin && overview.signin.done ? '今日已签到' : ('+' + signinPoints + ' 积分 ›') }}</span>
       </div>
-      <div class="row-between me-link" style="cursor:pointer" @click="logout"><span style="color:var(--t-accent)">退出登录</span><span class="muted">›</span></div>
+      <div v-if="!pc" class="row-between me-link" style="cursor:pointer" @click="logout"><span style="color:var(--t-accent)">退出登录</span><span class="muted">›</span></div>
     </div>
   </div>
   <template v-if="rechargeOpen">
@@ -102,8 +102,11 @@ import { useRouter, useRoute } from 'vue-router'
 import { api } from '../api'
 import { clearToken, saveUser, getToken } from '../utils/auth'
 import { unread } from '../utils/notifications'
+import { isPC, onDeviceChange } from '../utils/device'
 import TodosCard from '../components/TodosCard.vue'
 const router = useRouter(), route = useRoute(), toast = inject('toast')
+const pc = ref(isPC())
+onDeviceChange(() => { pc.value = isPC() })
 const acc = ref({}), overview = ref({}), signing = ref(false), token = ref(getToken())
 const packs = ref([]), selected = ref(''), rechargeOpen = ref(false), payBusy = ref(false), viewCost = ref(20)
 const signinPoints = computed(() => (overview.value.signin && overview.value.signin.points) || 5)

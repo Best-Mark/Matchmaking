@@ -5,7 +5,7 @@ export const NAV = [
   { path: '/feed', label: '广场', icon: '◍', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/arrangements', label: '约见', icon: '✦', tab: true, roles: ['seeker', 'matchmaker'] },
   { path: '/activities', label: '线下活动', icon: '❖', tab: false, roles: ['seeker', 'matchmaker'] },
-  { path: '/me', label: '我的', icon: '◉', tab: true, roles: ['seeker', 'matchmaker'] },
+  { path: '/me', label: '我的', icon: '◉', tab: true, pcHidden: true, roles: ['seeker', 'matchmaker'] },
   { path: '/me/credits', label: '礼遇值明细', icon: '✧', tab: false, roles: ['seeker'] },
   { path: '/workbench', label: '红娘工作台', icon: '⚙', tab: false, roles: ['matchmaker'] },
   { path: '/circle', label: '相亲团', icon: '◈', tab: false, roles: ['matchmaker'] },
@@ -13,11 +13,11 @@ export const NAV = [
   { path: '/admin', label: '管理后台', icon: '▤', tab: false, roles: ['matchmaker'], adminOnly: true }
 ]
 
-export function navForRole(user, tabOnly = false) {
+export function navForRole(user, tabOnly = false, desktop = false) {
   const guest = !user
   const role = user?.role || 'seeker'
   const isAdmin = !!user?.is_admin
-  return NAV.filter(n => (!tabOnly || n.tab) && n.roles.includes(role) && (!n.adminOnly || isAdmin)
+  return NAV.filter(n => (!tabOnly || n.tab) && (!desktop || !n.pcHidden) && n.roles.includes(role) && (!n.adminOnly || isAdmin)
     && (n.path !== '/earnings' || user?.can_distribute)
     && (!guest || n.path !== '/arrangements'))
 }

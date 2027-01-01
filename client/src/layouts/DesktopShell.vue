@@ -55,9 +55,10 @@ const route = useRoute()
 const router = useRouter()
 const userMenu = ref(false)
 const user = computed(() => { void authVersion.value; return currentUser() })
-const items = computed(() => navForRole(user.value))
+const items = computed(() => navForRole(user.value, false, true))
 const showCity = computed(() => route.path === '/discover')
-const currentLabel = computed(() => (NAV.find(n => n.path === route.path) || (route.path === '/notifications' ? { label: '通知中心' } : {})).label || '同城缘')
+const currentLabel = computed(() => (route.path === '/me' ? '个人中心'
+  : (NAV.find(n => n.path === route.path) || (route.path === '/notifications' ? { label: '通知中心' } : {})).label) || '同城缘')
 watch(showCity, v => { if (!v) cityState.open = false })
 watch(() => route.fullPath, () => { userMenu.value = false })
 function closeUserMenu() { userMenu.value = false }
