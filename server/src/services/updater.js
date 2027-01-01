@@ -39,7 +39,20 @@ function releaseBusyOnError() {
 }
 
 const badRequest = msg => Object.assign(new Error(msg), { status: 400 })
-const git = args => runCmd('git', args, { cwd: ROOT, maxBuffer: 12 * 1024 * 1024, timeout: EXEC_TIMEOUT })
+const NET_ERR = /Connection reset|Recv failure|GnuTLS|early EOF|Could not connect|timeout|TLS|unable to access/i
+// 瞬时网络抖动自愈：仅对 fetch/pull 等传输错误退避重试，认证/冲突类错误立即抛出
+async function git(args, attempts = 3) {
+  let last = null
+  for (let i = 0; i < attempts; i++) {
+    try { return await runCmd('git', args, { cwd: ROOT, maxBuffer: 12 * 1024 * 1024, timeout: EXEC_TIMEOUT }) }
+    catch (e) {
+      last = e
+      if (!NET_ERR.test(String(e.message || e)) || i === attempts - 1) throw e
+      await new Promise(r => setTimeout(r, 800 * (i + 1)))
+    }
+  }
+  throw last
+}
 const npm = args => runCmd(process.platform === 'win32' ? 'npm.cmd' : 'npm', args, {
   cwd: ROOT, shell: process.platform === 'win32', maxBuffer: 12 * 1024 * 1024, timeout: EXEC_TIMEOUT
 })

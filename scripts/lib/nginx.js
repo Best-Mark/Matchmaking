@@ -8,13 +8,20 @@ const E = require('./env')
 const BT_VHOST = '/www/server/panel/vhost/nginx'
 const BT_NGINX = '/www/server/nginx/sbin/nginx'
 const BT_CONF = '/www/server/nginx/conf/nginx.conf'
+const VHOST_DIRS = [BT_VHOST, '/etc/nginx/conf.d', '/etc/nginx/sites-enabled']
 const MARK_BEGIN = '# >>> matchmaking-auto-proxy >>>'
 const MARK_END = '# <<< matchmaking-auto-proxy <<<'
 
 function nginxBin() {
-  if (fs.existsSync(BT_NGINX)) return { bin: BT_NGINX, conf: fs.existsSync(BT_CONF) ? BT_CONF : '' }
-  if (fs.existsSync('/usr/sbin/nginx')) return { bin: '/usr/sbin/nginx', conf: '' }
+  for (const bin of [BT_NGINX, '/usr/sbin/nginx', '/usr/local/nginx/sbin/nginx', '/usr/local/bin/nginx']) {
+    if (!fs.existsSync(bin)) continue
+    const conf = (bin === BT_NGINX ? [BT_CONF] : []).concat(['/etc/nginx/nginx.conf', '/usr/local/nginx/conf/nginx.conf']).find(p => fs.existsSync(p)) || ''
+    return { bin, conf }
+  }
   return null
+}
+function candidateVhostDirs() {
+  return VHOST_DIRS.filter(d => fs.existsSync(d))
 }
 
 // 跳过注释与引号，找到与 openIdx 处 '{' 匹配的 '}'
@@ -129,18 +136,19 @@ function runNginx(bin, args) {
   return E.runCommand(bin, args, { cwd: E.ROOT, timeoutMs: 20000 })
 }
 
-async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhostDir = BT_VHOST } = {}) {
+async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhostDir = '' } = {}) {
   const result = { detected: false, ok: false, action: 'none', files: [], reason: '' }
   if (process.env.MATCHMAKING_NGINX_AUTO === '0') return Object.assign(result, { reason: '已通过 MATCHMAKING_NGINX_AUTO=0 禁用' })
   if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
     return Object.assign(result, { reason: '需 root 权限才能修改 Nginx 配置' })
   }
   const ng = nginxBin()
-  if (!ng || !fs.existsSync(vhostDir)) return result
+  const dirs = vhostDir ? [vhostDir].filter(d => fs.existsSync(d)) : candidateVhostDirs()
+  if (!ng || !dirs.length) return result
   result.detected = true
   const target = socketPath ? `http://unix:${socketPath}:/` : `http://127.0.0.1:${port}`
   const block = proxyBlock({ socketPath, port })
-  const files = siteConfigs(vhostDir)
+  const files = dirs.reduce((acc, d) => acc.concat(siteConfigs(d)), [])
   const touched = []
   for (const file of files) {
     const original = fs.readFileSync(file, 'utf8')
@@ -170,4 +178,4 @@ async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhos
   })
 }
 
-module.exports = { autoConfigure, patchConfig, proxyBlock, serverBlocks, topLevelRootLocation, siteConfigs, MARK_BEGIN, MARK_END, BT_VHOST }
+module.exports = { autoConfigure, patchConfig, proxyBlock, serverBlocks, topLevelRootLocation, siteConfigs, nginxBin, candidateVhostDirs, MARK_BEGIN, MARK_END, BT_VHOST, VHOST_DIRS }

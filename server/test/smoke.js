@@ -1177,6 +1177,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.strictEqual(p2.changed, false, '重复配置须幂等')
         const nr = await N.autoConfigure({ vhostDir: path.join(envDir, 'no-nginx') })
         assert.strictEqual(typeof nr.ok, 'boolean', 'autoConfigure 须返回 Promise 结果对象')
+        assert(N.VHOST_DIRS.includes('/etc/nginx/conf.d') && N.VHOST_DIRS.includes('/etc/nginx/sites-enabled'), '须兼容通用 Nginx 目录')
         // 运行时自愈：兼容 Node 零下载、安装包名随平台/arch 自适应、pm2 解释器配置存在
         const rt = await E.ensureNodeRuntime()
         assert.strictEqual(rt.ok, true)

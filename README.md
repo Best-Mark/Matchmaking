@@ -38,7 +38,7 @@ npm run dev:client
 - **Node 运行时**：系统 Node 低于 `22.5.0` 或 `node:sqlite` 不可用时，自动从 npmmirror / nodejs.org 拉取 Node 22 LTS 到项目内 `.runtime/`（校验 SHA256 与 `node:sqlite` 可加载性，失败不阻断并给出明确提示），随后用兼容解释器重跑安装/启动；`.runtime/` 不入库。
 - **端口与密钥**：检测到 3000 上已是本项目（`/api/health` + `/api/meta.name`）则直接复用，被其它程序占用则顺延至空闲端口并写回 `server/.env`（显式设置环境变量 `PORT` 时不覆盖 `.env`）；弱密钥自动轮换。
 - **反向代理**：本机 Nginx/宝塔反代（`remoteAddress` 为回环地址）自动采信 `X-Forwarded-Host`/`X-Forwarded-Proto`，HTTPS 与域名零手配；`TRUST_PROXY=0` 显式关闭、`=1` 强制信任（Docker 内网反代），公网直连伪造转发头绝不采信。Linux 下服务额外监听 `DATA_DIR/matchmaking.sock`（权限 0666、退出自动清理），Nginx 反代绑定该套接字即可完全不受 TCP 端口顺延影响：`proxy_pass http://unix:/path/to/data/matchmaking.sock:/;`。
-- **Nginx 环境自愈**：宝塔环境（`root` 权限 + `/www/server/panel/vhost/nginx`）下，`scripts/lib/nginx.js` 按站点 `root <项目目录>` 或 `server_name` 自动定位本项目 80/443 server 块，幂等写入 `location /` 反代（Unix 套接字优先，端口顺延无需改 Nginx，HTTP/HTTPS 头自动透传），先 `nginx -t` 校验再 reload，失败自动回滚且绝不触碰其它站点；非宝塔/非 root 仅提示不阻断安装。支持 `npm run proxy:setup` 随时重配、`npm run proxy:setup -- --check` 仅检测、`MATCHMAKING_NGINX_AUTO=0` 关闭自动改 Nginx。
+- **Nginx 环境自愈**：`root` 权限下自动识别宝塔 `/www/server/panel/vhost/nginx` 及通用 `/etc/nginx/conf.d`、`/etc/nginx/sites-enabled`，按站点 `root <项目目录>` 或 `server_name` 定位本项目 80/443 server 块，幂等写入 `location /` 反代（Unix 套接字优先，端口顺延无需改 Nginx，HTTP/HTTPS 头自动透传），先 `nginx -t` 校验再 reload，失败自动回滚且绝不触碰其它站点；无 nginx/非 root 仅提示不阻断安装。支持 `npm run proxy:setup` 随时重配、`npm run proxy:setup -- --check` 仅检测、`MATCHMAKING_NGINX_AUTO=0` 关闭自动改 Nginx。
 - **进程与更新**：缺 pm2 时安装阶段尽力补装；`ecosystem.config.cjs` 自动选中兼容 Node；Git 仓库缺 `origin` 在安装或自动更新时自动补齐真实仓库地址。
 
 源码零写死生产域名，`.env` 不入库。
@@ -94,7 +94,7 @@ npm run dev:client
 
 管理后台「自动更新」页签对接 `server/src/services/updater.js`（参照 MCard 成熟实现），支持检查更新、立即更新、重启服务与定时自动检查/应用（默认自动检查开、自动应用关，间隔 6 小时）。检查优先读 GitHub Release，失败回退 `git fetch origin <branch>`，再失败使用上次检查缓存并标注过期；执行时按变更范围自动安装 server/client 依赖并重建前端，server 有变更且由 pm2 托管时 2 秒后自动重启。
 
-自愈措施：子进程 180s 超时防死锁、busy 异常必释放、本地脏改动先 stash 后 ff-only pull、重建失败 `git reset --hard` 回滚到旧 commit、pull 失败还原 stash、缺 origin 自动补齐、启动即做账目守恒只读自检并检测「磁盘 commit 已更新但运行进程仍是旧 commit」提醒重启。生产部署需将进程交由 pm2 托管并命名 `matchmaking`（`pm2 start ecosystem.config.cjs`），否则自动重启按钮会提示手动执行 `pm2 restart matchmaking`。
+自愈措施：子进程 180s 超时防死锁、busy 异常必释放、git 传输层瞬时断连（TLS reset/超时）退避重试 3 次、本地脏改动先 stash 后 ff-only pull、重建失败 `git reset --hard` 回滚到旧 commit、pull 失败还原 stash、缺 origin 自动补齐、启动即做账目守恒只读自检并检测「磁盘 commit 已更新但运行进程仍是旧 commit」提醒重启。生产部署需将进程交由 pm2 托管并命名 `matchmaking`（`pm2 start ecosystem.config.cjs`），否则自动重启按钮会提示手动执行 `pm2 restart matchmaking`。
 
 ## LBS 与地图定位
 

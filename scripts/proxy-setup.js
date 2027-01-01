@@ -18,8 +18,9 @@ const checkOnly = process.argv.includes('--check')
 const target = resolveTarget()
 async function main() {
   if (checkOnly) {
-    const configs = N.siteConfigs()
-    console.log('[proxy] Nginx 配置目录：' + N.BT_VHOST + '（' + configs.length + ' 个站点）')
+    const dirs = N.candidateVhostDirs()
+    const configs = dirs.reduce((acc, d) => acc.concat(N.siteConfigs(d)), [])
+    console.log('[proxy] Nginx 配置目录：' + (dirs.join(', ') || '未检测到') + '（' + configs.length + ' 个站点）')
     console.log('[proxy] 目标：' + (target.socketPath ? 'http://unix:' + target.socketPath + ':/' : 'http://127.0.0.1:' + target.port))
     console.log('[proxy] 仅检测模式，未改动文件')
     return
