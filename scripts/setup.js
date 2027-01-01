@@ -125,7 +125,7 @@ async function main() {
 
   // Nginx 环境自愈：宝塔站点自动写入反代并校验重载；非宝塔/非 root 时仅提示，不阻断安装
   if (!checkOnly) {
-    const proxy = N.autoConfigure({
+    const proxy = await N.autoConfigure({
       port: portInfo.port,
       socketPath: process.platform === 'win32' ? '' : path.join(dataDir, 'matchmaking.sock'),
       root: E.ROOT

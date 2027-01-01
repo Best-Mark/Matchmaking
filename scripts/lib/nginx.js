@@ -129,7 +129,7 @@ function runNginx(bin, args) {
   return E.runCommand(bin, args, { cwd: E.ROOT, timeoutMs: 20000 })
 }
 
-function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhostDir = BT_VHOST } = {}) {
+async function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhostDir = BT_VHOST } = {}) {
   const result = { detected: false, ok: false, action: 'none', files: [], reason: '' }
   if (process.env.MATCHMAKING_NGINX_AUTO === '0') return Object.assign(result, { reason: '已通过 MATCHMAKING_NGINX_AUTO=0 禁用' })
   if (process.platform !== 'win32' && process.getuid && process.getuid() !== 0) {
@@ -153,15 +153,15 @@ function autoConfigure({ port = 3000, socketPath = '', root = E.ROOT, vhostDir =
   }
   if (!touched.length) return Object.assign(result, { ok: true, action: 'unchanged', target, reason: '反代配置已是最新或未找到匹配站点' })
   const testArgs = ng.conf ? ['-t', '-c', ng.conf] : ['-t']
-  const test = runNginx(ng.bin, testArgs)
+  const test = await runNginx(ng.bin, testArgs)
   if (!test.ok) {
     for (const t of touched) { try { fs.writeFileSync(t.file, t.original, { encoding: 'utf8' }) } catch (e) {} }
-    return Object.assign(result, { action: 'rollback', reason: 'nginx -t 校验失败已回滚：' + test.output.split('\n').slice(-3).join(' | ') })
+    return Object.assign(result, { action: 'rollback', reason: 'nginx -t 校验失败已回滚：' + String(test.output || 'nginx -t 未通过').split('\n').slice(-3).join(' | ') })
   }
   const reloadArgs = ng.conf ? ['-s', 'reload', '-c', ng.conf] : ['-s', 'reload']
-  const reload = runNginx(ng.bin, reloadArgs)
+  const reload = await runNginx(ng.bin, reloadArgs)
   if (!reload.ok) {
-    return Object.assign(result, { action: 'reload_failed', reason: '配置已校验通过但 reload 失败，请手动执行 nginx -s reload：' + reload.output.split('\n').slice(-3).join(' | ') })
+    return Object.assign(result, { action: 'reload_failed', reason: '配置已校验通过但 reload 失败，请手动执行 nginx -s reload：' + String(reload.output || 'reload 未通过').split('\n').slice(-3).join(' | ') })
   }
   return Object.assign(result, {
     ok: true, action: 'updated', target,
