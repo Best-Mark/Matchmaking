@@ -48,6 +48,15 @@ router.get('/verify-expiry', (req, res) => {
   })
 })
 router.post('/verify-expiry/remind', (req, res) => res.json(require('../services/verify-expiry').scan()))
+// 支付参数与第三方登录：状态/诊断/证书上传（证书仅服务端落盘 0600，绝不回显私钥内容）
+router.get('/payment/status', (req, res) => res.json(require('../services/payment').status()))
+router.post('/payment/probe', (req, res) => res.json(require('../services/payment').probe()))
+router.post('/payment/cert/upload', asyncHandler((req, res) => {
+  const b = req.body || {}
+  const buf = Buffer.from(String(b.content || ''), 'base64')
+  res.json(require('../services/payment').uploadCert(b.type, buf, b.filename))
+}))
+router.get('/oauth/status', (req, res) => res.json({ items: require('../services/oauth').status() }))
 router.get('/providers', (req, res) => res.json({ items: settings.providerStatus(), oss: oss.status() }))
 router.post('/providers/probe/:key', asyncHandler(async (req, res) => {
   const key = String(req.params.key || '')

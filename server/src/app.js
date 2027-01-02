@@ -67,6 +67,8 @@ app.get('/api/meta', (req, res) => {
     origin: requestOrigin(req), name: '同城缘 · 严肃婚恋相亲',
     seeker_distribution_enabled: settings.flag('seeker_distribution_enabled'),
     guest_mode_enabled: settings.guestMode(),
+    oauth_channels: require('./services/oauth').available(),
+    pay_public: require('./services/payment').publicStatus(),
     profile_options: require('./services/profile').profileOptions()
   })
 })

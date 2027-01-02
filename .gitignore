@@ -6,4 +6,5 @@ data/
 .env.local
 *.log
 .smoke-tmp/
+server/src/certs/
 .DS_Store

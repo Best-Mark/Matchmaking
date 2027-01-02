@@ -40,6 +40,10 @@ const OPT = {
     { value: 'day', label: '按自然日' },
     { value: 'week', label: '按自然周（周一至周日）' },
     { value: 'month', label: '按自然月' }
+  ]),
+  oauthScope: opt([
+    { value: 'snsapi_base', label: 'snsapi_base（静默授权，无感）' },
+    { value: 'snsapi_userinfo', label: 'snsapi_userinfo（获取昵称头像）' }
   ])
 }
 function optionsForKey(key, map) {
@@ -65,7 +69,8 @@ function optionsForKey(key, map) {
     provider_content_audit_provider: OPT.contentAudit,
     provider_photo_ai_provider: OPT.photoAi,
     provider_training_verify_provider: OPT.trainingVerify,
-    certificate_quota_period: OPT.certificateQuotaPeriod
+    certificate_quota_period: OPT.certificateQuotaPeriod,
+    oauth_wechat_mp_scope: OPT.oauthScope
   })[key] || null
 }
 
@@ -273,6 +278,47 @@ const GROUPS = [
     ]
   },
   {
+    key: 'pay', label: '支付参数（微信 V3 / 支付宝）',
+    hint: '参照 MShop 支付配置范式：每种支付方式独立开关 + 独立必填参数；证书在「支付参数」页上传，配置存相对路径（certs/...），密钥与私钥只写不回显。回调地址按当前请求域名动态推导，无需手填。任一真实通道参数配齐后即关闭演示免单模式，未开启的通道一律拒绝下单；全部未配置时才允许演示桩支付。',
+    fields: [
+      { key: 'pay_wechat_enabled', label: '启用微信支付 V3', type: 'switch' },
+      { key: 'pay_wechat_app_id', label: '微信 AppID', type: 'text' },
+      { key: 'pay_wechat_mch_id', label: '微信商户号 MchID', type: 'text' },
+      { key: 'pay_wechat_api_v3_key', label: '微信 APIv3 密钥（只写不回显）', type: 'password' },
+      { key: 'pay_wechat_serial_no', label: '商户 API 证书序列号', type: 'text' },
+      { key: 'pay_wechat_private_key_path', label: '商户私钥文件路径（certs/apiclient_key.pem，由本页上传）', type: 'text' },
+      { key: 'pay_wechat_public_key_id', label: '微信支付公钥 ID（公钥模式，PUB_KEY_ID_ 开头）', type: 'text' },
+      { key: 'pay_wechat_public_key_path', label: '平台证书/微信支付公钥路径（certs/...，由本页上传）', type: 'text' },
+      { key: 'pay_alipay_enabled', label: '启用支付宝开放平台支付', type: 'switch' },
+      { key: 'pay_alipay_app_id', label: '支付宝 AppID', type: 'text' },
+      { key: 'pay_alipay_private_key', label: '支付宝应用私钥（只写不回显，支持裸 Base64 或完整 PEM）', type: 'secret_text' },
+      { key: 'pay_alipay_pub_key', label: '支付宝公钥（只写不回显，支持裸 Base64 或完整 PEM）', type: 'secret_text' },
+      { key: 'pay_alipay_gateway', label: '支付宝网关地址（留空用默认 openapi.alipay.com/gateway.do）', type: 'url' },
+      { key: 'pay_notify_secret', label: '回调验签密钥（只写不回显，留空用站点密钥）', type: 'password' }
+    ]
+  },
+  {
+    key: 'oauth', label: '第三方登录',
+    hint: '参照 MShop OAuth 范式：配置驱动、未配齐即不启用；未配置的渠道不会出现在登录页。公众号网页授权未单独配置时可复用微信支付 AppID/密钥。第三方身份与本站账号按 (provider, openid) 唯一绑定，首次登录须绑定手机号与红娘码，绝不跨渠道串号。回调地址按当前域名动态推导。',
+    fields: [
+      { key: 'oauth_wechat_mp_enabled', label: '启用微信公众号网页授权登录（仅微信内）', type: 'switch' },
+      { key: 'oauth_wechat_mp_app_id', label: '公众号 AppID（留空复用支付 AppID）', type: 'text' },
+      { key: 'oauth_wechat_mp_app_secret', label: '公众号 AppSecret（只写不回显）', type: 'password' },
+      { key: 'oauth_wechat_mp_scope', label: '公众号授权范围', type: 'text', options: true },
+      { key: 'oauth_wechat_open_enabled', label: '启用微信开放平台扫码登录（PC 浏览器）', type: 'switch' },
+      { key: 'oauth_wechat_open_app_id', label: '微信开放平台网站应用 AppID', type: 'text' },
+      { key: 'oauth_wechat_open_app_secret', label: '微信开放平台 AppSecret（只写不回显）', type: 'password' },
+      { key: 'oauth_qq_enabled', label: '启用 QQ 互联登录', type: 'switch' },
+      { key: 'oauth_qq_app_id', label: 'QQ 互联 AppID', type: 'text' },
+      { key: 'oauth_qq_app_key', label: 'QQ 互联 AppKey（只写不回显）', type: 'password' },
+      { key: 'oauth_alipay_enabled', label: '启用支付宝网页授权登录', type: 'switch' },
+      { key: 'oauth_alipay_app_id', label: '支付宝登录 AppID', type: 'text' },
+      { key: 'oauth_alipay_private_key', label: '支付宝登录应用私钥（只写不回显，支持裸 Base64 或完整 PEM）', type: 'secret_text' },
+      { key: 'oauth_alipay_pub_key', label: '支付宝登录支付宝公钥（只写不回显，支持裸 Base64 或完整 PEM）', type: 'secret_text' },
+      { key: 'oauth_alipay_gateway', label: '支付宝登录网关地址（留空用默认）', type: 'url' }
+    ]
+  },
+  {
     key: 'providers', label: '第三方服务接入',
     hint: '全部第三方服务的服务商、端点与密钥均在此管理，未配置或外部异常时自动走内置实现/人工复核/功能入口，主链路不受影响。密钥类字段只写不回显；「第三方服务」页签可看缺参诊断与连通检测。',
     fields: [
@@ -327,8 +373,8 @@ const ALL_KEYS = GROUPS.reduce((acc, g) => acc.concat(g.fields.map(f => f.key)),
 const FIELD_MAP = {}
 for (const g of GROUPS) for (const f of g.fields) FIELD_MAP[f.key] = Object.assign({ group: g.key }, f)
 
-// 敏感字段掩码：只写不回显
-function isSecret(key) { return FIELD_MAP[key] && FIELD_MAP[key].type === 'password' }
+// 敏感字段掩码：只写不回显（password 单行、secret_text 支持 PEM 多行）
+function isSecret(key) { return !!FIELD_MAP[key] && (FIELD_MAP[key].type === 'password' || FIELD_MAP[key].type === 'secret_text') }
 
 function num(key, fallback) {
   const v = Number(cfg(key, ''))
@@ -414,13 +460,14 @@ function providerStatus() {
     { key: 'education', label: '学历在线核验（学信网）', fallback: '人工复核学历材料', group: '认证', required: '学历核验服务地址' },
     { key: 'occupation', label: '职业/在职证明核验', fallback: '人工复核工牌/在职证明', group: '认证', required: '职业核验服务地址' },
     { key: 'asset', label: '房产/车产核验', fallback: '人工复核房产证/行驶证', group: '认证', required: '资产核验服务地址' },
-    { key: 'pay', label: '微信/支付宝支付', fallback: '内置模拟支付桩（下单→确认即时生效）', group: '商业化', required: '支付网关地址与商户密钥' },
+    { key: 'pay', label: '微信/支付宝支付（V3 / 开放平台）', fallback: '内置演示支付桩（仅未配置任何真实通道时开放）', group: '商业化', required: '微信 V3 或支付宝必填参数' },
     { key: 'sms', label: '短信验证码', fallback: '手机号密码注册登录（无需短信）', group: '账户', required: '短信服务地址与签名模板' },
     { key: 'virtual_phone', label: '线下见面虚拟号码', fallback: '功能入口已预留，待服务商确定', group: '安全', required: '虚拟号码服务地址' },
     { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '本地审核引擎 + 红娘人工审核 + 风控日志', group: '风控', required: '内容风控服务地址' },
     { key: 'photo_ai', label: '照片近身/远身视觉识别', fallback: '用户自标 + sharp 尺寸/清晰度校验', group: '资料', required: '人像识别服务地址' },
     { key: 'map', label: '地图 Web 服务（IP 定位/逆地理/地理编码）', fallback: '免费 IP API + 后台城市中心坐标兜底', group: 'LBS', required: '地图 Web 服务 Key' },
-    { key: 'training_verify', label: '红娘结业编号机构查询', fallback: '合作机构库 + 编号规则/查重 + 人工复核', group: '红娘资质', required: '培训机构查询服务地址' }
+    { key: 'training_verify', label: '红娘结业编号机构查询', fallback: '合作机构库 + 编号规则/查重 + 人工复核', group: '红娘资质', required: '培训机构查询服务地址' },
+    { key: 'oauth', label: '第三方登录（微信/QQ/支付宝）', fallback: '手机号密码登录（第三方登录入口自动隐藏）', group: '账户', required: '对应开放平台 AppID 与密钥' }
   ]
   const needFields = pairs => pairs.filter(([k]) => !String(cfg(k, '') || '').trim()).map(([, label]) => label)
   return svc.map(s => {
@@ -480,6 +527,22 @@ function providerStatus() {
         configured = enabled && !missing.length
         modeLabel = '第三方 OCR'
       }
+    } else if (s.key === 'oauth') {
+      const ready = require('./oauth').available()
+      provider = ready.map(x => x.key).join(', ') || 'none'
+      configured = ready.length > 0
+      enabled = configured
+      local = !configured
+      modeLabel = configured ? ('已启用 ' + ready.map(x => x.name).join(' / ')) : '手机号密码登录'
+      missing = ['至少一个第三方登录渠道的 AppID 与密钥']
+    } else if (s.key === 'pay') {
+      const st = require('./payment').status()
+      provider = st.channels.filter(c => c.ready).map(c => c.key).join(', ') || 'none'
+      enabled = st.experience_mode || st.channels.some(c => c.ready)
+      configured = st.channels.some(c => c.ready) || st.custom_gateway_ready
+      local = st.experience_mode
+      modeLabel = configured ? ('已启用 ' + (provider === 'none' ? '自定义网关' : provider)) : '演示支付桩'
+      missing = st.channels.filter(c => c.params_ready && !c.enabled).map(c => c.label + '开关未启用')
     } else {
       enabled = flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)
       provider = providerOf(s.key, 'custom') || 'custom'
@@ -606,6 +669,13 @@ function set(key, rawValue, { allowNew = false, clear = false, rankCheck = true 
     }
     if (key === 'oss_bucket' && v && !/^[A-Za-z0-9._-]{1,100}$/.test(v)) {
       throw Object.assign(new Error('Bucket 名称无效'), { status: 400 })
+    }
+    if ((key === 'pay_wechat_private_key_path' || key === 'pay_wechat_public_key_path') && v) {
+      const p = String(v).trim().replace(/\\/g, '/')
+      if (p.length > 160 || /[<>?*"'\r\n]/.test(p) || p.includes('..') || (p.startsWith('/') && !p.includes('certs/'))) {
+        throw Object.assign(new Error('证书路径无效，请通过后台上传或填写 certs/ 下的相对路径'), { status: 400 })
+      }
+      v = p
     }
     if (key === 'oss_region' && v && !/^[A-Za-z0-9-]{1,40}$/.test(v)) {
       throw Object.assign(new Error('地域 Region 无效'), { status: 400 })

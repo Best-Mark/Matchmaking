@@ -24,6 +24,10 @@
 | GET | /distribution | 我的收益数据（邀请码、团队奖励层级配置、下级红娘、收益明细、可提现余额；相亲者在开关开启时可查看自身收益；C 端对应 `/earnings`） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
+| GET | /oauth/channels | 已配齐的第三方登录渠道（匿名，仅 key/name/scene/label，不含凭据） |
+| GET | /oauth/:provider/url?redirect= | 获取授权跳转 URL（`state` 为 HMAC 无状态签名 10 分钟 TTL，回调地址按动态域名推导；未配齐返回 400） |
+| GET | /oauth/:provider/callback | OAuth 回调：验 state + code 换身份；已绑定则以 `#token=` 回跳，未绑定回 `/login?oauth_ticket=...` 引导绑定手机号与红娘码 |
+| POST | /oauth/bind | 用一次性 `oauth_ticket` 将第三方身份唯一绑定到当前登录账号（同一第三方身份重复绑他人返回 409） |
 
 ## 资料 `/api/profile`
 | 方法 | 路径 | 说明 |
@@ -134,7 +138,7 @@
 | POST | /orders/matchmaker | 红娘入驻订单 |
 | POST | /orders/:id/pay | 支付确认（幂等激活并结算分佣；真实支付网关返回 `status='pending', payment_required=true`，不误报成功） |
 | POST | /redeem-points | 积分兑换时长 |
-| POST | /notify | 第三方支付网关异步回调入口：仅启用真实支付网关时开放，须带 `X-Pay-Timestamp`（±5 分钟）与 `X-Pay-Sign`（HMAC-SHA256(`order_id|trade_no|timestamp`, `provider_pay_notify_secret` 或站点密钥)），验签后幂等激活 |
+| POST | /notify | 第三方支付网关异步回调入口：仅启用真实支付网关时开放，须带 `X-Pay-Timestamp`（±5 分钟）与 `X-Pay-Sign`（HMAC-SHA256(`order_id|trade_no|timestamp`, `pay_notify_secret` / `provider_pay_notify_secret` 或站点密钥)），验签后幂等激活 |
 
 ## 通知中心 `/api/notifications`（登录用户）
 | 方法 | 路径 | 说明 |
@@ -166,7 +170,7 @@
 | POST | /certificates/:id/revoke | 撤销未使用的结业编号 |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/verify-expiry`（到期名单，支持 `state`/`type`）、POST `/verify-expiry/remind`（幂等提醒）、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/rank`（榜单快照）、POST `/rank/recalc`（按当前权重与阈值立即重算榜单与等级）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/verify-expiry`（到期名单，支持 `state`/`type`）、POST `/verify-expiry/remind`（幂等提醒）、GET `/providers`、GET `/payment/status`（微信 V3/支付宝通道与证书状态、体验模式、动态回调路径）、POST `/payment/probe`（配置自检，不回显密钥）、POST `/payment/cert/upload`（`type`/`content` Base64/`filename`，证书 0600 落盘 `certs/` 存相对路径）、GET `/oauth/status`（各渠道开关/就绪/缺失参数/动态回调路径）、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/rank`（榜单快照）、POST `/rank/recalc`（按当前权重与阈值立即重算榜单与等级）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
 
 ## 后台自动更新 `/api/admin/update`（`is_admin`）
 | 方法 | 路径 | 说明 |

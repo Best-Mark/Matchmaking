@@ -1,4 +1,5 @@
 'use strict'
+const crypto = require('crypto')
 const express = require('express')
 const router = express.Router()
 const users = require('../services/users')
@@ -55,6 +56,49 @@ router.get('/distribution', authRequired, (req, res) => {
     return res.status(403).json({ error: '分销未开放' })
   }
   res.json(commissions.myDistribution(req.user.id))
+})
+
+// 第三方登录（MShop 范式）：配置驱动，未配齐的渠道不出现在列表、也不允许发起授权
+const oauth = require('../services/oauth')
+const { signToken } = require('../utils/auth')
+function safeRedirect(raw) {
+  const s = String(raw || '')
+  return s.startsWith('/') && !s.startsWith('//') && !s.includes('\\') && s.length < 200 ? s : '/discover'
+}
+router.get('/oauth/channels', (req, res) => res.json({ items: oauth.available() }))
+router.get('/oauth/:provider/url', (req, res) => {
+  const provider = String(req.params.provider || '')
+  if (!oauth.PROVIDER_META.some(p => p.key === provider)) return res.status(404).json({ error: '第三方登录渠道不存在' })
+  const st = oauth.resolveProvider(provider)
+  if (!st.ok) return res.status(400).json({ error: '该第三方登录方式未启用或未配齐：' + st.missing.join('、') })
+  const rt = safeRedirect(req.query.redirect)
+  const state = oauth.signTicket('oauth_state', { provider, rt, nonce: crypto.randomBytes(6).toString('hex') })
+  try {
+    const url = oauth.buildAuthorizeUrl(provider, { req, state })
+    res.json({ url, provider })
+  } catch (e) { res.status(e.status || 400).json({ error: e.message }) }
+})
+router.get('/oauth/:provider/callback', asyncHandler(async (req, res) => {
+  const provider = String(req.params.provider || '')
+  const st = oauth.verifyTicket(String(req.query.state || ''), 'oauth_state')
+  if (!st || st.provider !== provider || !req.query.code) {
+    return res.status(400).send('第三方授权凭证无效或已过期，请返回登录页重新授权')
+  }
+  const profile = await oauth.fetchProfile(provider, String(req.query.code), { req })
+  const found = oauth.resolveAccount(provider, profile)
+  const origin = requestOrigin(req)
+  const rt = safeRedirect(st.rt)
+  if (found.user) {
+    const token = signToken({ uid: found.user.id })
+    return res.redirect(origin + rt + '#token=' + encodeURIComponent(token))
+  }
+  const q = 'oauth_ticket=' + encodeURIComponent(found.bind_ticket) + '&provider=' + encodeURIComponent(provider) +
+    '&redirect=' + encodeURIComponent(rt)
+  return res.redirect(origin + '/login?' + q)
+}))
+router.post('/oauth/bind', authRequired, (req, res) => {
+  const u = oauth.bindToUser((req.body || {}).ticket, req.user.id)
+  res.json({ ok: true, user: users.publicUser(u) })
 })
 
 module.exports = router

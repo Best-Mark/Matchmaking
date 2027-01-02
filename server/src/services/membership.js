@@ -5,6 +5,7 @@ const { withProvider } = require('../utils/http')
 const settings = require('./settings')
 const commissions = require('./commissions')
 const credits = require('./credits')
+const payment = require('./payment')
 
 function plans() {
   const p = settings.json('plans', [])
@@ -37,7 +38,8 @@ function reusablePending(userId, orderType, planCode) {
 }
 
 // 充值获得礼遇值：下单金额与礼遇值数量均来自后台配置档位
-function createCreditOrder(userId, { pack_code } = {}) {
+function createCreditOrder(userId, { pack_code, pay_channel = 'mock' } = {}) {
+  payment.assertChannel(pay_channel)
   const pack = credits.packs().find(p => p.code === pack_code)
   if (!pack) throw Object.assign(new Error('充值档位不存在'), { status: 400 })
   let out = null
@@ -57,6 +59,7 @@ function createCreditOrder(userId, { pack_code } = {}) {
 }
 
 function createOrder(userId, { plan_code, pay_channel = 'mock' }) {
+  payment.assertChannel(pay_channel)
   const plan = plans().find(p => p.code === plan_code)
   if (!plan) throw Object.assign(new Error('套餐不存在'), { status: 400 })
   let out = null
@@ -77,6 +80,7 @@ function createOrder(userId, { plan_code, pay_channel = 'mock' }) {
 
 // 单次付费解锁查看某位相亲者的资料（不含任何联系信息）
 function createViewUnlockOrder(userId, targetId, { pay_channel = 'mock' } = {}) {
+  payment.assertChannel(pay_channel)
   if (!targetId || targetId === userId) throw Object.assign(new Error('解锁对象无效'), { status: 400 })
   const target = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [targetId])
   if (!target) throw Object.assign(new Error('用户不存在'), { status: 404 })
@@ -89,6 +93,7 @@ function createViewUnlockOrder(userId, targetId, { pay_channel = 'mock' } = {}) 
 
 // 红娘入驻付费订单（前期种子红娘可使用平台发放的入驻费抵扣码抵付）
 function createMatchmakerOrder(userId, { pay_channel = 'mock' } = {}) {
+  payment.assertChannel(pay_channel)
   const u = get('SELECT role FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
@@ -150,14 +155,18 @@ async function payOrder(userId, orderId, { pay_channel = 'mock' } = {}, req = nu
   if (!o) throw Object.assign(new Error('订单不存在'), { status: 404 })
   if (o.status === 'paid') return activateOrder(o.id)
   if (o.status !== 'pending') throw Object.assign(new Error('订单状态不允许支付'), { status: 409 })
-  const payUrl = settings.flag('provider_pay_enabled', 'PROVIDER_PAY_ENABLED')
-    ? settings.providerUrl('provider_pay_url', 'PAY_PROVIDER_URL') : ''
-  if (payUrl) {
-    const key = settings.cfg('provider_pay_key', '')
-    const r = await withProvider(payUrl, '/pay/create', {
+  const gate = payment.assertChannel(pay_channel)
+  if (gate.mode === 'real') {
+    // 真实商户参数已配置：严禁降级演示免单；正式下单签名待服务商签约后开启
+    throw Object.assign(new Error('已配置真实支付参数，演示免单已关闭；' + gate.channel + ' 正式下单签名待服务商签约后接入，请勿以演示方式支付'),
+      { status: 501, code: 'PAY_GATEWAY_PENDING' })
+  }
+  if (gate.mode === 'custom') {
+    const conf = payment.loadConfig()
+    const r = await withProvider(conf.custom.url, '/pay/create', {
       method: 'POST',
-      headers: key ? { 'X-Api-Key': key } : {},
-      body: { order_id: o.id, amount_cents: o.amount_cents, channel: pay_channel, notify_url: require('../utils/origin').requestUrl(req || { headers: {} }, '/api/membership/notify') }
+      headers: conf.custom.key ? { 'X-Api-Key': conf.custom.key } : {},
+      body: { order_id: o.id, amount_cents: o.amount_cents, channel: 'custom', notify_url: require('../utils/origin').requestUrl(req || { headers: {} }, '/api/membership/notify') }
     })
     if (r.error) throw Object.assign(new Error('支付服务暂时不可用：' + r.error), { status: 502 })
     // 真实网关下单后订单仍为待支付：必须显式标记，前端绝不误提示成功

@@ -24,6 +24,15 @@
           <button class="btn btn-sm btn-ghost" :disabled="busy" @click="save(f, draft[f.key])">保存</button>
         </div>
       </template>
+      <template v-else-if="f.type === 'secret_text'">
+        <textarea v-model="draft[f.key]" class="input" rows="3"
+          :placeholder="f.value ? '已配置，粘贴新 PEM / Base64 后保存；不填保持不变' : '粘贴私钥或公钥内容（支持完整 PEM 或裸 Base64）'" />
+        <div v-if="f.hint" class="muted" style="font-size:12px;margin-top:4px">{{ f.hint }}</div>
+        <div class="row" style="margin-top:6px">
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="save(f, draft[f.key])">保存</button>
+          <button v-if="f.value" class="btn btn-sm btn-ghost" :disabled="busy" @click="clearSecret(f)">清除密钥</button>
+        </div>
+      </template>
       <template v-else>
         <input v-model="draft[f.key]" :type="f.type === 'password' ? 'password' : 'text'"
           :placeholder="f.type === 'password' ? (f.value ? '已配置，输入新值后保存；不填保持不变' : '请输入') : ''" />
@@ -47,7 +56,7 @@ const busy = ref(false), draft = ref({})
 function syncDraft() {
   const next = {}
   for (const f of (props.group && props.group.fields) || []) {
-    if (f.type !== 'switch' && f.type !== 'json') next[f.key] = f.type === 'password' ? '' : (f.value || '')
+    if (f.type !== 'switch' && f.type !== 'json') next[f.key] = (f.type === 'password' || f.type === 'secret_text') ? '' : (f.value || '')
   }
   draft.value = next
 }
@@ -60,7 +69,7 @@ function optionsOf(f) {
 }
 async function save(f, value, clear = false) {
   if (busy.value) return
-  if (f.type === 'password' && !clear && !String(value == null ? '' : value).trim()) {
+  if ((f.type === 'password' || f.type === 'secret_text') && !clear && !String(value == null ? '' : value).trim()) {
     toast('请输入新值后保存；如需清空请点「清除密钥」')
     return
   }

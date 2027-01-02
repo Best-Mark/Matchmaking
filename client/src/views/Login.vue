@@ -9,6 +9,9 @@
         <button class="tab" :class="{ active: mode === 'login' }" @click="mode = 'login'">登录</button>
         <button class="tab" :class="{ active: mode === 'register' }" @click="mode = 'register'">注册</button>
       </div>
+      <div v-if="oauthTicket" class="tag" style="display:block;margin-bottom:10px;line-height:1.6">
+        已通过{{ oauthProviderLabel }}验证，绑定手机号后即可完成登录 / 注册
+      </div>
       <div class="field"><label>手机号</label><input v-model.trim="phone" placeholder="请输入手机号" maxlength="11" inputmode="numeric" /></div>
       <div class="field"><label>密码</label><input v-model.trim="password" type="password" placeholder="至少 6 位" /></div>
       <div v-if="mode === 'register'" class="field">
@@ -24,6 +27,12 @@
         <input v-model.trim="inviter_code" placeholder="填写对方的邀请码" />
       </div>
       <button class="btn" style="width:100%" :disabled="busy" @click="submit">{{ busy ? '请稍候…' : (mode === 'login' ? '登录' : '注册并进入') }}</button>
+      <template v-if="visibleOauth.length">
+        <div class="muted" style="text-align:center;margin:14px 0 8px;font-size:12px">其他登录方式</div>
+        <div class="row" style="justify-content:center;flex-wrap:wrap;gap:8px">
+          <button v-for="ch in visibleOauth" :key="ch.key" class="btn btn-sm btn-ghost" :disabled="busy" @click="startOAuth(ch)">{{ ch.label }}</button>
+        </div>
+      </template>
       <div class="muted" style="margin-top:12px;font-size:12px">演示账号：平台管理员 13800000000 / admin123456，红娘 13900000000 / matchmaker123；演示红娘码 M0000024</div>
       <div v-if="guestEnabled" style="text-align:center;margin-top:10px"><router-link to="/discover" class="muted" style="text-decoration:none">先逛逛 »</router-link></div>
       <div style="text-align:center;margin-top:8px"><router-link to="/org/login" class="muted" style="text-decoration:none;font-size:12px">培训机构入口 »</router-link></div>
@@ -31,14 +40,26 @@
   </div>
 </template>
 <script setup>
-import { ref, watch, onMounted, inject } from 'vue'
+import { ref, computed, watch, onMounted, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import { setToken, saveUser } from '../utils/auth'
 const route = useRoute(), router = useRouter(), toast = inject('toast')
 const mode = ref('login'), phone = ref(''), password = ref(''), agent_code = ref(''), inviter_code = ref(''), busy = ref(false)
 const seekerDistOpen = ref(false), guestEnabled = ref(false), agentInfo = ref(null), agentState = ref('idle')
+const oauthChannels = ref([]), oauthTicket = ref(''), oauthProvider = ref('')
+const inWechat = typeof navigator !== 'undefined' && /MicroMessenger/i.test(navigator.userAgent || '')
+const visibleOauth = computed(() => oauthChannels.value.filter(ch => inWechat ? ch.scene !== 'browser' : ch.scene !== 'wechat'))
+const oauthProviderLabel = computed(() => (oauthChannels.value.find(ch => ch.key === oauthProvider.value) || {}).name || '第三方账号')
 let checkTimer = null, checkSeq = 0
+async function startOAuth(ch) {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const r = await api.get('/auth/oauth/' + ch.key + '/url', { redirect: route.query.redirect || '/discover' })
+    location.href = r.url
+  } catch (e) { toast(e.message); busy.value = false }
+}
 watch(agent_code, code => {
   clearTimeout(checkTimer)
   const clean = String(code || '').trim().toUpperCase().replace(/\s+/g, '')
@@ -71,16 +92,23 @@ async function submit() {
       : { phone: phone.value, password: password.value }
     const res = await api.post('/auth/' + (mode.value === 'register' ? 'register' : 'login'), body)
     setToken(res.token); saveUser(res.user)
+    if (oauthTicket.value) {
+      try { await api.post('/auth/oauth/bind', { ticket: oauthTicket.value }) }
+      catch (e) { toast('第三方账号绑定未成功：' + e.message) }
+    }
     router.replace(route.query.redirect || '/discover')
   } catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
 onMounted(async () => {
   try {
-    const meta = await api.get('/meta')
+    const [meta, ch] = await Promise.all([api.get('/meta'), api.get('/auth/oauth/channels')])
     seekerDistOpen.value = !!meta.seeker_distribution_enabled
     guestEnabled.value = meta.guest_mode_enabled !== false
+    oauthChannels.value = ch.items || []
   } catch (e) { /* 读操作失败沿用默认 */ }
+  oauthTicket.value = String(route.query.oauth_ticket || '')
+  oauthProvider.value = String(route.query.provider || '')
   if (route.query.invite) { mode.value = 'register'; agent_code.value = String(route.query.invite).toUpperCase() }
   if (route.query.inviter) { mode.value = 'register'; inviter_code.value = String(route.query.inviter) }
 })

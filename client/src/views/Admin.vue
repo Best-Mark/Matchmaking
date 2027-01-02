@@ -123,6 +123,57 @@
       </div>
     </template>
 
+    <template v-else-if="tab === 'payment'">
+      <div class="muted" style="margin-bottom:12px">支付参数参照 MShop 范式按渠道独立配置；证书上传后仅服务端 0600 落盘、配置存相对路径；回调地址按当前动态域名推导。任真实通道参数配齐即关闭演示免单。参数在本页下方管理，密钥只写不回显。</div>
+      <div class="card">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px">
+          <h3 class="title" style="font-size:16px;margin:0">支付通道状态</h3>
+          <div class="row" style="gap:8px">
+            <span class="tag" :class="payInfo.experience_mode ? 'tag-gray' : ''">{{ payInfo.experience_mode ? '演示支付桩（真实通道未配置）' : '真实支付参数已配置 · 演示免单已关闭' }}</span>
+            <button class="btn btn-sm btn-ghost" :disabled="payBusy" @click="probePay">{{ payBusy ? '检测中…' : '配置自检' }}</button>
+          </div>
+        </div>
+        <div class="muted" style="margin:8px 0;line-height:1.8">
+          异步回调地址：{{ (origin || '') + (payInfo.notify_path || '/api/membership/notify') }}<br />
+          可用支付渠道：{{ payInfo.available_methods && payInfo.available_methods.length ? payInfo.available_methods.join('、') : '暂无已启用渠道' }}
+        </div>
+        <div v-for="c in (payInfo.channels || [])" :key="c.key" class="row-between muted" style="padding:7px 0;border-top:1px solid var(--t-line);flex-wrap:wrap">
+          <span><strong style="color:var(--t-text)">{{ c.label }}</strong> · {{ c.enabled ? (c.ready ? '已启用' : '待补参数/文件') : '未启用' }}</span>
+          <span v-if="(c.missing || []).length" style="color:var(--t-accent)">待补：{{ c.missing.join('、') }}</span>
+          <span v-else>✓ 参数齐备</span>
+        </div>
+        <div v-if="payProbe" class="muted" style="margin-top:10px">
+          <div v-for="(ck, i) in (payProbe.checks || [])" :key="i">{{ ck.ok ? '✓ ' : '· ' }}{{ ck.name }}：{{ ck.detail }}</div>
+        </div>
+      </div>
+      <div class="card">
+        <h3 class="title" style="font-size:16px">微信支付证书上传</h3>
+        <div class="muted" style="margin-bottom:8px">证书仅落盘到服务端 DATA_DIR/certs 目录（0600），后台不回显私钥内容；更换域名或迁移部署目录时相对路径自动生效。</div>
+        <div v-for="cert in (payInfo.certs || [])" :key="cert.type" class="row-between muted" style="padding:8px 0;border-bottom:1px solid var(--t-line);flex-wrap:wrap">
+          <span><strong style="color:var(--t-text)">{{ cert.label }}</strong> · {{ cert.path }} · {{ cert.exists ? (cert.size + ' bytes · ' + cert.updated_at) : '未上传' }}</span>
+          <label class="btn btn-sm btn-ghost" style="cursor:pointer">
+            {{ cert.exists ? '重新上传' : '上传证书' }}
+            <input type="file" accept=".pem,.key,.crt,.cer,.txt" style="display:none" @change="uploadCert(cert.type, $event)" />
+          </label>
+        </div>
+      </div>
+    </template>
+
+    <template v-else-if="tab === 'oauth'">
+      <div class="muted" style="margin-bottom:12px">第三方登录按渠道独立配置，未配齐的渠道不会出现在登录页；公众号网页授权可复用微信支付 AppID。回调地址按当前动态域名推导；首次授权须绑定本站手机号与红娘码。</div>
+      <div class="card">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px">
+          <h3 class="title" style="font-size:16px;margin:0">登录渠道状态</h3>
+          <button class="btn btn-sm btn-ghost" :disabled="oauthBusy" @click="loadOauth">刷新</button>
+        </div>
+        <div v-for="c in oauthChannels" :key="c.key" class="row-between muted" style="padding:9px 0;border-bottom:1px solid var(--t-line);flex-wrap:wrap">
+          <span><strong style="color:var(--t-text)">{{ c.name }} · {{ c.label }}</strong> · {{ c.scene === 'wechat' ? '微信内' : (c.scene === 'browser' ? '浏览器' : '通用') }}<br />
+            回调：{{ (origin || '') + c.callback_path }}</span>
+          <span :class="c.ready ? '' : 'tag-gray'" class="tag">{{ c.ready ? '已启用' : (c.enabled ? '待补：' + c.missing.join('、') : '未启用') }}</span>
+        </div>
+      </div>
+    </template>
+
     <template v-else-if="tab === 'matchmaker'">
       <div class="card">
         <h3 class="title" style="font-size:16px">结业编号时段配额</h3>
@@ -431,6 +482,7 @@ const navGroups = [
     { k: 'credits', label: '礼遇值与充值', g: 'credits' },
     { k: 'gifts', label: '礼物打赏与权益', g: 'gifts' },
     { k: 'fees', label: '抽佣与手续费', g: 'fees' },
+    { k: 'payment', label: '支付参数', g: 'pay' },
     { k: 'points', label: '积分与成长', g: 'points' }
   ] },
   { label: '红娘与分销', items: [
@@ -452,6 +504,7 @@ const navGroups = [
     { k: 'lbs', label: 'LBS 与地图定位', g: 'lbs' },
     { k: 'oss', label: '对象存储 OSS', g: 'oss' },
     { k: 'providers', label: '第三方服务', g: 'providers' },
+    { k: 'oauth', label: '第三方登录', g: 'oauth' },
     { k: 'update', label: '自动更新' }
   ] }
 ]
@@ -607,6 +660,8 @@ const updInfo = ref({}), updCfg = ref({}), updResult = ref(null), updProgress = 
 const updBusy = ref(false), restartBusy = ref(false)
 const lbsBusy = ref(false), lbsCities = ref([]), lbsTest = ref(null), cityQ = ref(''), citySheet = ref(false)
 const ossInfo = ref({}), ossBusy = ref(false), ossProbeResult = ref(null)
+const payInfo = ref({}), payBusy = ref(false), payProbe = ref(null)
+const oauthChannels = ref([]), oauthBusy = ref(false)
 const probeBusy = ref(false), probeResults = ref({}), probeKeys = ['oss', 'sms', 'map']
 const ossProviderLabel = computed(() => ({ local: '本地存储', aliyun: '阿里云 OSS', tencent: '腾讯云 COS' }[ossInfo.value.provider] || ossInfo.value.provider || '—'))
 const ossModeLabel = computed(() => ossInfo.value.configured ? (ossInfo.value.synced ? 'OSS 优先已开启' : '云端已配置') : '本地存储兜底')
@@ -625,6 +680,10 @@ async function load() {
       ossInfo.value = r.oss || {}
     } else if (tab.value === 'oss') {
       ossInfo.value = await api.get('/admin/oss/status')
+    } else if (tab.value === 'payment') {
+      payInfo.value = await api.get('/admin/payment/status')
+    } else if (tab.value === 'oauth') {
+      await loadOauth()
     } else if (tab.value === 'matchmaker') {
       const [cdkList, instList, adminList, quotaList] = await Promise.all([
         api.get('/admin/cdks'), api.get('/admin/credentials/institutions'),
@@ -685,6 +744,39 @@ async function ossSync() {
     toast(r.ok ? ('存量同步完成，成功 ' + ((r.migration && r.migration.done) || 0) + ' 张') : '同步未完成，仍使用本地存储')
   } catch (e) { toast(e.message) }
   finally { ossBusy.value = false }
+}
+async function loadOauth() {
+  oauthBusy.value = true
+  try { oauthChannels.value = (await api.get('/admin/oauth/status')).items || [] }
+  catch (e) { toast(e.message) }
+  finally { oauthBusy.value = false }
+}
+async function probePay() {
+  if (payBusy.value) return
+  payBusy.value = true
+  try {
+    payProbe.value = await api.post('/admin/payment/probe', {})
+    payInfo.value = await api.get('/admin/payment/status')
+    toast(payProbe.value.ok ? '支付参数自检完成' : '支付参数待补')
+  } catch (e) { toast(e.message) }
+  finally { payBusy.value = false }
+}
+async function uploadCert(type, ev) {
+  const file = ev && ev.target && ev.target.files && ev.target.files[0]
+  if (!file) return
+  if (file.size > 64 * 1024) return toast('证书文件不能超过 64KB')
+  payBusy.value = true
+  try {
+    const content = await new Promise((resolve, reject) => {
+      const r = new FileReader()
+      r.onload = () => resolve(String(r.result || '').split(',').pop())
+      r.onerror = () => reject(new Error('读取证书失败'))
+      r.readAsDataURL(file)
+    })
+    await api.post('/admin/payment/cert/upload', { type, content, filename: file.name })
+    toast('证书已上传并保存相对路径'); await probePay()
+  } catch (e) { toast(e.message) }
+  finally { payBusy.value = false; if (ev && ev.target) ev.target.value = '' }
 }
 async function probeProvider(key) {
   if (probeBusy.value) return

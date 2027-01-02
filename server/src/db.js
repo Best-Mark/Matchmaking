@@ -544,6 +544,19 @@ function migrate() {
   );
   CREATE INDEX IF NOT EXISTS idx_cert_inst_issued ON certificate_numbers(institution_id, issued_at DESC);
   CREATE UNIQUE INDEX IF NOT EXISTS idx_cert_used_by ON certificate_numbers(used_by) WHERE used_by IS NOT NULL;
+  -- 第三方登录绑定：同一开放渠道的 openid 唯一绑定一个本站账号，绝不跨渠道串号
+  CREATE TABLE IF NOT EXISTS oauth_accounts (
+    provider TEXT NOT NULL,
+    openid TEXT NOT NULL,
+    unionid TEXT NOT NULL DEFAULT '',
+    user_id TEXT NOT NULL,
+    nickname TEXT NOT NULL DEFAULT '',
+    avatar TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (provider, openid)
+  );
+  CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user ON oauth_accounts(user_id);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -813,6 +826,17 @@ function migrate() {
     ['provider_education_enabled', '0'], ['provider_education_provider', 'custom'], ['provider_education_url', ''],
     ['provider_pay_enabled', '0'], ['provider_pay_provider', 'custom'], ['provider_pay_url', ''], ['provider_pay_key', ''],
     ['provider_pay_app_id', ''], ['provider_pay_mch_id', ''],
+    // 支付参数（MShop 范式）与第三方登录：全部后台化，密钥只写不回显，回调地址按动态域名推导
+    ['pay_wechat_enabled', '0'], ['pay_wechat_app_id', ''], ['pay_wechat_mch_id', ''],
+    ['pay_wechat_api_v3_key', ''], ['pay_wechat_serial_no', ''],
+    ['pay_wechat_private_key_path', ''], ['pay_wechat_public_key_id', ''], ['pay_wechat_public_key_path', ''],
+    ['pay_alipay_enabled', '0'], ['pay_alipay_app_id', ''], ['pay_alipay_private_key', ''],
+    ['pay_alipay_pub_key', ''], ['pay_alipay_gateway', ''], ['pay_notify_secret', ''],
+    ['oauth_wechat_mp_enabled', '0'], ['oauth_wechat_mp_app_id', ''], ['oauth_wechat_mp_app_secret', ''], ['oauth_wechat_mp_scope', 'snsapi_base'],
+    ['oauth_wechat_open_enabled', '0'], ['oauth_wechat_open_app_id', ''], ['oauth_wechat_open_app_secret', ''],
+    ['oauth_qq_enabled', '0'], ['oauth_qq_app_id', ''], ['oauth_qq_app_key', ''],
+    ['oauth_alipay_enabled', '0'], ['oauth_alipay_app_id', ''], ['oauth_alipay_private_key', ''],
+    ['oauth_alipay_pub_key', ''], ['oauth_alipay_gateway', ''],
     ['provider_sms_enabled', '0'], ['provider_sms_provider', 'custom'], ['provider_sms_url', ''],
     ['provider_sms_access_key_id', ''], ['provider_sms_access_key_secret', ''], ['provider_sms_sign_name', ''],
     ['provider_sms_template_code', ''], ['provider_sms_sdk_app_id', ''], ['provider_sms_region', 'ap-guangzhou'],
@@ -912,6 +936,21 @@ function migrate() {
       }
     } catch (e) { console.warn('[db] ocr_text redaction skipped:', e.message) }
     run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['ocr_text_redact_v1', '1', ts])
+  }
+  // 一次性支付参数归位：把旧通用支付字段带入结构化微信 V3 参数，仅填空、绝不覆盖后台已存值
+  if (!cfg('pay_oauth_config_v1', '')) {
+    tx(() => {
+      const map = [
+        ['provider_pay_app_id', 'pay_wechat_app_id'],
+        ['provider_pay_mch_id', 'pay_wechat_mch_id'],
+        ['provider_pay_notify_secret', 'pay_notify_secret']
+      ]
+      for (const [from, to] of map) {
+        const old = cfg(from, '')
+        if (old && !cfg(to, '')) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [to, old, ts])
+      }
+      run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['pay_oauth_config_v1', '1', ts])
+    })
   }
   try { exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_view_unlocks_unique ON view_unlocks(viewer_id,target_id)') } catch (e) {}
   try { exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_orders_trade_no_unique ON orders(trade_no) WHERE trade_no <> ''") } catch (e) {}
