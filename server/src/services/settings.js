@@ -248,8 +248,16 @@ const GROUPS = [
     ]
   },
   {
+    key: 'personality', label: '性格测试与相处维度',
+    hint: '性格测试为辅助相处参考，不做心理诊断、不承诺匹配成功率。题库主题在「性格测试题库」页启停与轮换上线；仅双方完成同一主题且已解锁时才展示对照。权重设 0 即从融合度计算中移除，未测试者不受影响。',
+    fields: [
+      { key: 'personality_enabled', label: '启用性格测试', type: 'switch' },
+      { key: 'personality_fusion_weight', label: '性格维度在融合度中的权重（0~0.30，0=仅展示不参与计算）', type: 'number' }
+    ]
+  },
+  {
     key: 'matching', label: '匹配融合度',
-    hint: '融合度由价值观、生活方式、择偶期待、基础条件、资料与认证五个维度加权计算（0~100）。C 端只展示契合等级与共同标签，红娘工作台展示精确分数与逐项明细；后台权重仅影响此后推荐排序，不硬性过滤候选。',
+    hint: '融合度由价值观、生活方式、择偶期待、基础条件、资料与认证五个基础维度加权计算；双方完成同一性格测试主题时，按后台权重追加「性格与相处」辅助维度（归一化后仍为 0~100）。C 端只展示契合等级、共同点与可沟通差异，红娘工作台展示精确分数与逐项明细；后台权重仅影响此后推荐排序，不硬性过滤候选。',
     fields: [
       { key: 'fusion_enabled', label: '启用融合度计算与排序加权', type: 'switch' },
       { key: 'fusion_weight', label: '融合度在推荐综合分中的权重（0~1）', type: 'number', hint: '0=只做展示不参与排序；建议 0.2~0.4' },
@@ -592,7 +600,8 @@ const RATE_MAX = {
   rank_weight_met: 1, rank_weight_mutual: 1, rank_weight_rate: 1,
   rank_level1_min: 100, rank_level2_min: 100, rank_level3_min: 100, rank_level4_min: 100,
   seeker_distribution_rate: 1, withdraw_fee_rate: 1,
-  gift_tip_commission_rate: 0.5, gift_settle_commission_rate: 0.5, commission_settle_fee_rate: 0.5
+  gift_tip_commission_rate: 0.5, gift_settle_commission_rate: 0.5, commission_settle_fee_rate: 0.5,
+  personality_fusion_weight: 0.3
 }
 function normalizeCodes(key, rawJson) {
   const prefix = CODE_PREFIX[key]

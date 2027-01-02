@@ -14,6 +14,7 @@ const routes = [
   { path: '/me', component: () => import('../views/Me.vue'), meta: { guest: true } },
   { path: '/me/account', component: () => import('../views/AccountProfile.vue') },
   { path: '/me/profile', component: () => import('../views/ProfileEdit.vue') },
+  { path: '/me/personality', component: () => import('../views/Personality.vue') },
   { path: '/me/membership', component: () => import('../views/Membership.vue') },
   { path: '/me/credits', component: () => import('../views/Credits.vue') },
   { path: '/me/become-matchmaker', component: () => import('../views/BecomeMatchmaker.vue') },

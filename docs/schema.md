@@ -63,8 +63,16 @@
 | 项 | 说明 |
 |---|---|
 | `services/profile.js` | `values_tags`/`lifestyle_tags`/`partner_expect` 按后台 `profile_*_options` 白名单校验（每项最多 10 项）；`most_highlight`/`most_embarrassing` ≤300 字并纳入本地审核联系方式/敏感词检测；`calcCompleteness()` 计入结构化字段；选项字典由 `GET /api/meta` 与 `GET /api/profile/options` 下发 |
-| `services/fusion.js` | 融合度 0~100：价值观 0.35 + 生活方式 0.20 + 择偶期待 0.15 + 基础条件 0.20 + 资料与认证 0.10；缺数据给中性 50 不臆断；`brief()` 仅两位 `seeker` 之间返回等级与共同标签（C 端零分数），`full()` 提供精确分与逐项明细（红娘工作台） |
+| `services/fusion.js` | 融合度 0~100：价值观 0.35 + 生活方式 0.20 + 择偶期待 0.15 + 基础条件 0.20 + 资料与认证 0.10；双方完成同一性格测试主题且 `personality_fusion_weight > 0`（默认 0.10，后台可配 0~0.30）时追加第六维「性格与相处」，权重归一化后总分仍 0~100；缺数据给中性 50 不臆断；`brief()` 仅两位 `seeker` 之间返回等级与共同标签（C 端零分数，解锁时附 `analysis.common_points`/`differences` 中性措辞），`full()` 提供精确分、逐项明细与共同/差异分析（红娘工作台） |
+| `services/personality.js` | 性格测试唯一真相源：后台多套主题题库轮换上线（同一时刻仅一个 `active=1`，切换时仅对完成过旧主题且未完成新主题的用户推一次 `personality_new_theme`）；`submit()` 校验全题并按双极坐标轴均值生成画像；单题答案仅本人可读，`comparison()` 仅在「已解锁对方资料 + 双方完成同一主题」时返回轴对照，零单题答案；`fusionDimension()` 供 `fusion.full()` 追加第六维 |
 | `services/photo-check.js` | 用户自标 `closeup`/`half`/`full`/`scene`；`sharp` 校验 JPG/PNG/WebP、最短边 ≥ 后台阈值（默认 300px）、拉普拉斯方差 ≥ 清晰度阈值（默认 12）；外部图片不可达或校验关闭只记 `checked:false` 不阻断资料保存；第三方视觉识别 `provider_photo_ai_*` 可插拔，结果仅作未标注项的 AI 建议 |
+
+## 性格测试题库与结果
+
+| 表 | 说明 |
+|---|---|
+| `personality_themes` | (id, code UNIQUE, title, subtitle, description, axes JSON, questions JSON, active INTEGER, notified_at, sort, created_at, updated_at) 后台轮换上线的主题题库；内置 `communication`/`conflict`/`rhythm` 三套，每套 2 条双极坐标轴 + 4 道场景题，选项映射轴分 0~100；`active=1` 同一时刻仅一条，`notified_at` 保证新主题提醒仅发一次 |
+| `personality_results` | (user_id, theme_id, answers JSON, profile JSON, summary, completed_at, PRIMARY KEY(user_id,theme_id)) 用户按主题作答结果与画像；`answers` 仅本人读取接口返回，对照接口与公开资料零下发 |
 
 ## 认证有效期与原地更新
 
@@ -109,7 +117,7 @@
 | `crm_profiles` | 红娘内部标签、生命周期 stage(registered→active→paid→matched→met→deal/lost)、归属红娘 `matchmaker_id`、备注 |
 | `activities` / `activity_signups` | 线下相亲局与报名 |
 | `point_logs` / `visit_logs` / `blocks` | 积分流水、谁看过我、双向屏蔽 |
-| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣与抽佣比例、礼物目录与递进档位、本地审核词典与开关、LBS 与地图定位、积分、第三方接入、游客模式、融合度权重），后台可改；`amap_key`/`tencent_map_key`/`oss_access_key`/`oss_secret_key` 及全部 `provider_*_key`/`provider_*_access_key_secret` 只写不回显；另存 `update_*` 键供 `services/updater.js` 记录自动更新配置、上次检查时间与结果、`geo_cities_seed_v1` 一次性城市种子标记与 `oss_sync_state` 存量同步标记 |
+| `config` | 运营参数唯一真相源（套餐定价、解锁/入驻费、分佣与抽佣比例、礼物目录与递进档位、本地审核词典与开关、LBS 与地图定位、积分、第三方接入、游客模式、融合度权重、性格测试开关与第六维权重），后台可改；`amap_key`/`tencent_map_key`/`oss_access_key`/`oss_secret_key` 及全部 `provider_*_key`/`provider_*_access_key_secret` 只写不回显；另存 `update_*` 键供 `services/updater.js` 记录自动更新配置、上次检查时间与结果、`geo_cities_seed_v1` 一次性城市种子标记与 `oss_sync_state` 存量同步标记 |
 
 ## 对象存储与第三方服务参数
 

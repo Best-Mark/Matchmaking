@@ -104,7 +104,7 @@
 |---|---|---|---|
 | GET/PUT | /workbench/crm | 红娘/管理员 | CRM 列表 `{items}` / 打标签与生命周期 |
 | GET | /workbench/candidates | 红娘/管理员 | 系统初筛推荐候选；传 `for_user` 时按该会员与候选的融合度精确分降序返回，条目含 `fusion`（`score`/`level`/`details`） |
-| GET | /workbench/fusion | 红娘/管理员 | 两位相亲者的精确融合度明细（`user_a`,`user_b` → `score`,`level`,`shared`,`details` 逐项得分与权重，`analysis` 含 `common_points`/`differences`/`dimensions` 五维共同与可沟通差异对照） |
+| GET | /workbench/fusion | 红娘/管理员 | 两位相亲者的精确融合度明细（`user_a`,`user_b` → `score`,`level`,`shared`,`details` 逐项得分与权重，`analysis` 含 `common_points`/`differences`/`dimensions` 五维共同与可沟通差异对照，双方完成同一性格测试主题时追加第六维「性格与相处」） |
 | GET | /workbench/verifications | 红娘/管理员 | 待人工复核认证 |
 | POST | /workbench/verifications/:id/review | 红娘/管理员 | 审核通过/驳回（授勋章） |
 | GET | /workbench/audit-logs | 红娘/管理员 | 本地审核日志 |
@@ -148,7 +148,19 @@
 | POST | /read | 标为已读（`id`），返回最新未读数 |
 | POST | /read-all | 全部已读 |
 
-触达事件：礼物打赏收到/递进权益解锁、直接约见申请与红娘提示/锁约/完成/拒绝/超时关闭/排期更新/纠纷介入与裁决、收到中意、红娘约见确认/排期、认证审核结果、提现审核/打款、订单生效；按 `(user_id,type,ref_id)` 幂等去重。
+触达事件：礼物打赏收到/递进权益解锁、直接约见申请与红娘提示/锁约/完成/拒绝/超时关闭/排期更新/纠纷介入与裁决、收到中意、红娘约见确认/排期、认证审核结果、提现审核/打款、订单生效、性格测试新主题上线（`personality_new_theme`，仅提醒完成过旧主题的用户一次）；按 `(user_id,type,ref_id)` 幂等去重。
+
+## 性格测试 `/api/personality`
+| 方法 | 路径 | 权限 | 说明 |
+|---|---|---|---|
+| GET | /themes | 游客可读 | 主题库、开关 `personality_enabled`、融合度权重 `personality_fusion_weight` 与当前上线主题（不含单题答案与用户结果） |
+| GET | /active | 游客可读 | 当前上线主题与我的作答结果（仅自己） |
+| GET | /mine | 登录用户 | 我已完成的所有主题测试与画像 |
+| GET | /result/:themeId | 登录用户 | 我在指定主题的画像与轴分（单题答案仅本人可读） |
+| POST | /submit | 登录用户 | 提交主题答案（`theme_id`,`answers`），须答全全部场景题，按双极坐标轴均值生成画像 |
+| GET | /compare | 登录用户 | 与指定对象的性格对照（`user_id`,可选 `theme_id`）；仅在已解锁对方资料且双方完成同一主题时返回对照，绝不暴露单题答案 |
+
+后台另有 `GET /admin/personality/themes`、`POST /admin/personality/activate`（同一时刻仅一个主题上线，切换时幂等提醒旧主题完成者）、`POST /admin/personality/notify`（对指定主题未完成用户一键补发提醒）。
 
 ## 动态 `/api/feed`
 | 方法 | 路径 | 说明 |
@@ -170,7 +182,7 @@
 | POST | /certificates/:id/revoke | 撤销未使用的结业编号 |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/verify-expiry`（到期名单，支持 `state`/`type`）、POST `/verify-expiry/remind`（幂等提醒）、GET `/providers`、GET `/payment/status`（微信 V3/支付宝通道与证书状态、体验模式、动态回调路径）、POST `/payment/probe`（配置自检，不回显密钥）、POST `/payment/cert/upload`（`type`/`content` Base64/`filename`，证书 0600 落盘 `certs/` 存相对路径）、GET `/oauth/status`（各渠道开关/就绪/缺失参数/动态回调路径）、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/rank`（榜单快照）、POST `/rank/recalc`（按当前权重与阈值立即重算榜单与等级）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、GET `/personality/themes`、POST `/personality/activate`、POST `/personality/notify`、PUT `/config/:key`、POST `/config/bulk`、GET `/verify-expiry`（到期名单，支持 `state`/`type`）、POST `/verify-expiry/remind`（幂等提醒）、GET `/providers`、GET `/payment/status`（微信 V3/支付宝通道与证书状态、体验模式、动态回调路径）、POST `/payment/probe`（配置自检，不回显密钥）、POST `/payment/cert/upload`（`type`/`content` Base64/`filename`，证书 0600 落盘 `certs/` 存相对路径）、GET `/oauth/status`（各渠道开关/就绪/缺失参数/动态回调路径）、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/rank`（榜单快照）、POST `/rank/recalc`（按当前权重与阈值立即重算榜单与等级）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
 
 ## 后台自动更新 `/api/admin/update`（`is_admin`）
 | 方法 | 路径 | 说明 |

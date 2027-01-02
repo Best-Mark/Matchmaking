@@ -73,6 +73,7 @@
     <div class="card me-group">
       <div class="me-group-title">我的资料与关系</div>
       <router-link class="row-between me-link" to="/me/profile"><span>编辑婚恋资料</span><span class="muted">›</span></router-link>
+      <router-link class="row-between me-link" to="/me/personality"><span>性格测试</span><span class="muted">相处画像 · 契合对照 ›</span></router-link>
       <router-link class="row-between me-link" to="/arrangements"><span>中意与面约见</span><span class="muted">›</span></router-link>
       <router-link class="row-between me-link" to="/me/membership"><span>会员与订单</span><span class="muted">›</span></router-link>
       <router-link v-if="acc.role === 'seeker'" class="row-between me-link" to="/me/credits"><span>礼遇值明细</span><span class="muted">›</span></router-link>

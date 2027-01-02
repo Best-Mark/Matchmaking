@@ -93,7 +93,7 @@ function tagDiff(xs, ys) {
 }
 const cityKey = c => String(c || '').trim().replace(/市$/, '')
 
-function analysisOf(a, b) {
+function analysisOf(a, b, personality = null) {
   const common_points = [], differences = []
   const dimensionGaps = {}
   for (const [key, label] of [['values_tags', '价值观'], ['lifestyle_tags', '生活方式'], ['partner_expect', '择偶期待']]) {
@@ -142,6 +142,11 @@ function analysisOf(a, b) {
     differences.push({ dimension: '学历', text })
     dimensionGaps.basic = dimensionGaps.basic ? dimensionGaps.basic + '；' + text : text
   }
+  if (personality) {
+    for (const t of (personality.common || [])) common_points.push('性格测试：' + t)
+    for (const d of (personality.gaps || [])) differences.push({ dimension: '性格与相处', text: '性格测试：' + d.text })
+    dimensionGaps.personality = (personality.gaps || []).map(d => d.text).join('；')
+  }
   if (!common_points.length) common_points.push('已按已填结构化资料完成比对，可在交流中发现更多共同话题')
   if (!differences.length) differences.push({ dimension: '综合', text: '已填资料中暂未发现明显差异，可在约见中继续了解具体生活节奏' })
   return { common_points, differences, dimensionGaps }
@@ -160,14 +165,20 @@ function full(userA, userB) {
     values: v.score, lifestyle: l.score, expectation: e.score,
     basic: basicFit(a, b), depth: depthFit(a, b, profile.badgesOf(userA), profile.badgesOf(userB))
   }
-  const details = DIMENSIONS.map(d => ({
-    key: d.key, label: d.label, weight: d.weight,
+  // 第六维「性格与相处」：仅双方完成同一主题且后台启用并配有权重时追加，权重归一化保证总分 0~100
+  const persWeight = Math.min(0.3, Math.max(0, settings.num('personality_fusion_weight', 0.10)))
+  const pers = persWeight > 0 ? require('./personality').fusionDimension(userA, userB) : null
+  const dims = pers ? DIMENSIONS.concat([{ key: 'personality', label: '性格与相处', weight: persWeight }]) : DIMENSIONS
+  if (pers) scores.personality = pers.score
+  const totalWeight = dims.reduce((acc, d) => acc + d.weight, 0) || 1
+  const details = dims.map(d => ({
+    key: d.key, label: d.label, weight: d.weight / totalWeight,
     score: scores[d.key], shared: d.key === 'values' ? v.shared : (d.key === 'lifestyle' ? l.shared : (d.key === 'expectation' ? e.shared : []))
   }))
-  const score = Math.round(DIMENSIONS.reduce((acc, d) => acc + scores[d.key] * d.weight, 0))
+  const score = Math.round(dims.reduce((acc, d) => acc + scores[d.key] * d.weight, 0) / totalWeight)
   const shared = [...new Set(v.shared.concat(l.shared))].slice(0, 6)
   const reasons = reasonsOf(a, b, shared)
-  const analysis = analysisOf(a, b)
+  const analysis = analysisOf(a, b, pers)
   analysis.dimensions = details.map(d => ({
     key: d.key, label: d.label, weight: d.weight, score: d.score,
     common: d.shared || [], gap: analysis.dimensionGaps[d.key] || ''

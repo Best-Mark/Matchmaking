@@ -557,6 +557,31 @@ function migrate() {
     PRIMARY KEY (provider, openid)
   );
   CREATE INDEX IF NOT EXISTS idx_oauth_accounts_user ON oauth_accounts(user_id);
+  -- 性格测试：多套主题题库轮换上线 + 用户结果留档（单题答案仅本人可见）
+  CREATE TABLE IF NOT EXISTS personality_themes (
+    id TEXT PRIMARY KEY,
+    code TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    subtitle TEXT NOT NULL DEFAULT '',
+    description TEXT NOT NULL DEFAULT '',
+    axes TEXT NOT NULL DEFAULT '[]',
+    questions TEXT NOT NULL DEFAULT '[]',
+    active INTEGER NOT NULL DEFAULT 0,
+    notified_at TEXT,
+    sort INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE TABLE IF NOT EXISTS personality_results (
+    user_id TEXT NOT NULL,
+    theme_id TEXT NOT NULL,
+    answers TEXT NOT NULL DEFAULT '{}',
+    profile TEXT NOT NULL DEFAULT '{}',
+    summary TEXT NOT NULL DEFAULT '',
+    completed_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, theme_id)
+  );
+  CREATE INDEX IF NOT EXISTS idx_personality_results_theme ON personality_results(theme_id);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -838,6 +863,8 @@ function migrate() {
     ['oauth_qq_enabled', '0'], ['oauth_qq_app_id', ''], ['oauth_qq_app_key', ''],
     ['oauth_alipay_enabled', '0'], ['oauth_alipay_app_id', ''], ['oauth_alipay_private_key', ''],
     ['oauth_alipay_pub_key', ''], ['oauth_alipay_gateway', ''],
+    // 性格测试：辅助融合度维度，权重可设 0 关闭，题库由后台轮换上线
+    ['personality_enabled', '1'], ['personality_fusion_weight', '0.10'],
     ['provider_sms_enabled', '0'], ['provider_sms_provider', 'custom'], ['provider_sms_url', ''],
     ['provider_sms_access_key_id', ''], ['provider_sms_access_key_secret', ''], ['provider_sms_sign_name', ''],
     ['provider_sms_template_code', ''], ['provider_sms_sdk_app_id', ''], ['provider_sms_region', 'ap-guangzhou'],
@@ -939,6 +966,20 @@ function migrate() {
     run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['ocr_text_redact_v1', '1', ts])
   }
   try { exec('CREATE INDEX IF NOT EXISTS idx_moments_city_time ON moments(city, created_at DESC)') } catch (e) {}
+  // 一次性性格测试主题种子：仅首次写入，后台启停/轮换与新增主题不被覆盖
+  if (!cfg('personality_themes_seed_v1', '')) {
+    const { THEMES } = require('./utils/personality-data')
+    tx(() => {
+      THEMES.forEach((t, i) => {
+        run(`INSERT OR IGNORE INTO personality_themes(id,code,title,subtitle,description,axes,questions,active,sort,created_at,updated_at)
+             VALUES(?,?,?,?,?,?,?,?,?,?,?)`, [
+          'pt_' + t.code, t.code, t.title, t.subtitle || '', t.description || '',
+          JSON.stringify(t.axes || []), JSON.stringify(t.questions || []), t.active ? 1 : 0, i, ts, ts
+        ])
+      })
+      run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['personality_themes_seed_v1', '1', ts])
+    })
+  }
   // 启动幂等自愈：广场动态缺城市时按作者资料城市回填，仅填空白、绝不覆盖已固化地区
   run(`UPDATE moments SET city=COALESCE(TRIM(REPLACE(REPLACE((SELECT p.city FROM profiles p WHERE p.user_id=moments.user_id),'市',''),' ','')),'')
        WHERE city='' OR city IS NULL`)

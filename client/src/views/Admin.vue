@@ -159,6 +159,28 @@
       </div>
     </template>
 
+    <template v-else-if="tab === 'personality'">
+      <ConfigFields :group="groups.personality" @saved="loadAll" />
+      <div class="card" style="margin-top:12px">
+        <div class="row-between" style="flex-wrap:wrap;gap:8px">
+          <h3 class="title" style="font-size:16px;margin:0">题库主题与轮换上线</h3>
+          <button class="btn btn-sm btn-ghost" :disabled="persBusy" @click="loadPersonality">刷新</button>
+        </div>
+        <div class="muted" style="margin:6px 0 10px">同一时刻仅一个主题上线；切换到新主题时自动给已完成过旧主题的用户一条轻提醒（不重复打扰已完成新主题者）。性格测试仅作相处参考，不做心理评估或匹配承诺。</div>
+        <div v-for="t in personalityThemes" :key="t.id" class="row-between muted" style="padding:10px 0;border-bottom:1px solid var(--t-line);flex-wrap:wrap;gap:8px">
+          <div>
+            <strong style="color:var(--t-text)">{{ t.title }}</strong>
+            <span class="tag" :class="t.active ? '' : 'tag-gray'" style="margin-left:6px">{{ t.active ? '当前上线' : '轮换题库' }}</span>
+            <div class="muted" style="margin-top:3px">{{ t.subtitle }} · {{ t.question_count }} 题 · {{ t.completion_count }} 人完成 · 维度：{{ (t.axes || []).map(a => a.label).join('、') }}</div>
+          </div>
+          <div class="row" style="gap:6px">
+            <button class="btn btn-sm" :class="t.active ? 'btn-ghost' : ''" :disabled="persBusy || t.active" @click="activatePersonality(t.id)">{{ t.active ? '已上线' : '轮换上线并提醒' }}</button>
+            <button v-if="t.active" class="btn btn-sm btn-ghost" :disabled="persBusy" @click="notifyPersonality(t.id)">再次提醒</button>
+          </div>
+        </div>
+      </div>
+    </template>
+
     <template v-else-if="tab === 'oauth'">
       <div class="muted" style="margin-bottom:12px">第三方登录按渠道独立配置，未配齐的渠道不会出现在登录页；公众号网页授权可复用微信支付 AppID。回调地址按当前动态域名推导；首次授权须绑定本站手机号与红娘码。</div>
       <div class="card">
@@ -495,6 +517,7 @@ const navGroups = [
   { label: '内容与关系', items: [
     { k: 'content', label: '内容与活动', g: 'content' },
     { k: 'matching', label: '匹配融合度', g: 'matching' },
+    { k: 'personality', label: '性格测试题库', g: 'personality' },
     { k: 'access', label: '游客与访问', g: 'access' },
     { k: 'audit', label: '本地审核与规则', g: 'local_audit' },
     { k: 'verify_expiry', label: '认证有效期与更新', g: 'verify_expiry' },
@@ -662,6 +685,7 @@ const lbsBusy = ref(false), lbsCities = ref([]), lbsTest = ref(null), cityQ = re
 const ossInfo = ref({}), ossBusy = ref(false), ossProbeResult = ref(null)
 const payInfo = ref({}), payBusy = ref(false), payProbe = ref(null)
 const oauthChannels = ref([]), oauthBusy = ref(false)
+const personalityThemes = ref([]), persBusy = ref(false)
 const probeBusy = ref(false), probeResults = ref({}), probeKeys = ['oss', 'sms', 'map']
 const ossProviderLabel = computed(() => ({ local: '本地存储', aliyun: '阿里云 OSS', tencent: '腾讯云 COS' }[ossInfo.value.provider] || ossInfo.value.provider || '—'))
 const ossModeLabel = computed(() => ossInfo.value.configured ? (ossInfo.value.synced ? 'OSS 优先已开启' : '云端已配置') : '本地存储兜底')
@@ -684,6 +708,8 @@ async function load() {
       payInfo.value = await api.get('/admin/payment/status')
     } else if (tab.value === 'oauth') {
       await loadOauth()
+    } else if (tab.value === 'personality') {
+      await loadPersonality()
     } else if (tab.value === 'matchmaker') {
       const [cdkList, instList, adminList, quotaList] = await Promise.all([
         api.get('/admin/cdks'), api.get('/admin/credentials/institutions'),
@@ -744,6 +770,31 @@ async function ossSync() {
     toast(r.ok ? ('存量同步完成，成功 ' + ((r.migration && r.migration.done) || 0) + ' 张') : '同步未完成，仍使用本地存储')
   } catch (e) { toast(e.message) }
   finally { ossBusy.value = false }
+}
+async function loadPersonality() {
+  persBusy.value = true
+  try { personalityThemes.value = (await api.get('/admin/personality/themes')).items || [] }
+  catch (e) { toast(e.message) }
+  finally { persBusy.value = false }
+}
+async function activatePersonality(themeId) {
+  if (persBusy.value) return
+  persBusy.value = true
+  try {
+    const r = await api.post('/admin/personality/activate', { theme_id: themeId })
+    toast('已轮换上线「' + r.theme + '」，通知 ' + r.notified + ' 人')
+    await loadPersonality()
+  } catch (e) { toast(e.message) }
+  finally { persBusy.value = false }
+}
+async function notifyPersonality(themeId) {
+  if (persBusy.value) return
+  persBusy.value = true
+  try {
+    const r = await api.post('/admin/personality/notify', { theme_id: themeId })
+    toast('已提醒 ' + r.notified + ' 人')
+  } catch (e) { toast(e.message) }
+  finally { persBusy.value = false }
 }
 async function loadOauth() {
   oauthBusy.value = true

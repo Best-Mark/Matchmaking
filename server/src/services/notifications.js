@@ -42,7 +42,8 @@ const TYPES = {
   credential_verified: '结业编号核验结果',
   verify_expiring: '认证即将到期',
   verify_expired: '认证已到期·请更新材料',
-  verify_blocked: '认证过期·相关能力已暂停'
+  verify_blocked: '认证过期·相关能力已暂停',
+  personality_new_theme: '新性格测试主题上线'
 }
 
 const TYPE_CATEGORY = {
@@ -59,7 +60,8 @@ const TYPE_CATEGORY = {
   arrangement_auto_closed: 'arrangement', arrangement_auto_met: 'arrangement',
   withdrawal_reviewed: 'finance', withdrawal_paid: 'finance', order_activated: 'finance',
   verification_reviewed: 'system', credential_verified: 'system',
-  verify_expiring: 'system', verify_expired: 'system', verify_blocked: 'system'
+  verify_expiring: 'system', verify_expired: 'system', verify_blocked: 'system',
+  personality_new_theme: 'system'
 }
 
 // 需要用户处理或最关心的互动优先露出；其余未读次之，已读沉底

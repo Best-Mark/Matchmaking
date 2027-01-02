@@ -57,6 +57,12 @@ router.post('/payment/cert/upload', asyncHandler((req, res) => {
   res.json(require('../services/payment').uploadCert(b.type, buf, b.filename))
 }))
 router.get('/oauth/status', (req, res) => res.json({ items: require('../services/oauth').status() }))
+// 性格测试题库：轮换上线与一键提醒（只通知已完成过旧主题的用户，按主题幂等）
+router.get('/personality/themes', (req, res) => res.json({ items: require('../services/personality').adminThemes() }))
+router.post('/personality/activate', asyncHandler((req, res) =>
+  res.json(require('../services/personality').activate((req.body || {}).theme_id))))
+router.post('/personality/notify', asyncHandler((req, res) =>
+  res.json(require('../services/personality').notifyNewTheme((req.body || {}).theme_id, { force: true }))))
 router.get('/providers', (req, res) => res.json({ items: settings.providerStatus(), oss: oss.status() }))
 router.post('/providers/probe/:key', asyncHandler(async (req, res) => {
   const key = String(req.params.key || '')
