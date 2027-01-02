@@ -8,12 +8,13 @@
 | 方法 | 路径 | 说明 |
 |---|---|---|
 | POST | /sms-code | 短信验证码（功能入口，未配置时 `available:false`） |
-| POST | /register | 手机号注册，**必填 `agent_code`**（归属红娘邀请码），选填 `inviter_code`（相亲者分销开启时的邀请人码，写入独立 `distributor_id`），角色固定 `seeker` |
+| POST | /register | 手机号注册，**必填 `agent_code`**（归属红娘码，自动转大写去空格），选填 `inviter_code`（相亲者分销开启时的邀请人码，写入独立 `distributor_id`），角色固定 `seeker` |
 | POST | /login | 手机号密码 / 微信登录 |
 | GET | /me | 账户资料（含 `role`、`is_admin`、`agent`、`agent_matchmaker_id`） |
 | PUT | /profile | 账户昵称/头像（users 层，与婚恋资料分离） |
 | GET | /invite-code | 邀请码（匿名放行） |
-| GET | /matchmakers | 可选归属红娘列表（注册页下拉） |
+| GET | /matchmakers | 红娘公开列表（仅含 id/nickname/avatar/invite_code） |
+| GET | /matchmaker-by-code?code= | 按红娘码实时查询归属红娘（匿名放行，未找到返回 404；仅回显昵称/头像/红娘码） |
 | GET | /credentials/institutions | 合作培训机构列表（含编号前缀与官网查询入口，匿名可查） |
 | GET | /credentials/mine | 我的结业资质最新申请与通过状态 |
 | POST | /credentials | 提交结业资质（机构、结业编号、证明图、结业日期；编号格式与全站查重，人工复核） |

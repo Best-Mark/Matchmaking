@@ -78,6 +78,7 @@ const GROUPS = [
     fields: [
       { key: 'matchmaker_fee_cents', label: '红娘入驻费（分，0=免付费仅 CDK）', type: 'number' },
       { key: 'view_unlock_cents', label: '相亲者单次解锁查看资料价格（分）', type: 'number' },
+      { key: 'matchmaker_code_prefix', label: '红娘码前缀（1~2 位大写字母，默认 M；仅影响此后新分配）', type: 'text' },
       { key: 'cdk_prefix', label: 'CDK 前缀', type: 'text' },
       { key: 'matchmaker_min_age', label: '红娘最低年龄', type: 'number' },
       { key: 'matchmaker_max_age', label: '红娘最高年龄', type: 'number' },

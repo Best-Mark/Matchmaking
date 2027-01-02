@@ -96,14 +96,26 @@ const server = app.listen(0, '127.0.0.1', async () => {
       M1 = await call('POST', '/auth/login', { phone: '13900000000', password: 'matchmaker123' })
       M2 = await call('POST', '/auth/login', { phone: '13900000001', password: 'matchmaker123' })
       AD = await call('POST', '/auth/login', { phone: '13800000000', password: 'admin123456' })
-      A = await call('POST', '/auth/register', { phone: '13800001111', password: 'pass123456', nickname: '小梅', agent_code: 'MM-AGENT-001' })
-      B = await call('POST', '/auth/register', { phone: '13800002222', password: 'pass123456', nickname: '小李', agent_code: 'MM-AGENT-002' })
-      C = await call('POST', '/auth/register', { phone: '13800003333', password: 'pass123456', nickname: '小张', agent_code: 'MM-AGENT-001' })
+      A = await call('POST', '/auth/register', { phone: '13800001111', password: 'pass123456', nickname: '小梅', agent_code: ' m0000024 ' })
+      B = await call('POST', '/auth/register', { phone: '13800002222', password: 'pass123456', nickname: '小李', agent_code: 'M0000036' })
+      C = await call('POST', '/auth/register', { phone: '13800003333', password: 'pass123456', nickname: '小张', agent_code: 'M0000024' })
       for (const r of [M1, M2, AD, A, B, C]) assert.strictEqual(r.status, 200)
       assert.strictEqual(A.data.user.role, 'seeker'); assert.strictEqual(M1.data.user.role, 'matchmaker')
       assert.strictEqual(AD.data.user.is_admin, true); assert.strictEqual(M1.data.user.is_admin, false)
       assert.strictEqual(A.data.user.agent_matchmaker_id, M1.data.user.id)
       assert.strictEqual(B.data.user.agent_matchmaker_id, M2.data.user.id)
+    })
+    await test('红娘码简码结构：升序序号+校验位+实时查询+相亲者码隔离', async () => {
+      const commissions = require('../src/services/commissions')
+      const hit = await call('GET', '/auth/matchmaker-by-code?code=M0000024')
+      assert.strictEqual(hit.status, 200); assert.strictEqual(hit.data.matchmaker.nickname, '红娘·林老师')
+      assert.strictEqual((await call('GET', '/auth/matchmaker-by-code?code=%20m0000024%20')).status, 200)
+      assert.strictEqual((await call('GET', '/auth/matchmaker-by-code?code=M0000025')).status, 404)
+      const c1 = commissions.genInviteCode(), c2 = commissions.genInviteCode()
+      assert(/^M\d{7}$/.test(c1) && /^M\d{7}$/.test(c2), '红娘码应为 M + 6 位升序 + 1 位校验')
+      assert.strictEqual(c1.slice(-1), commissions.inviteCheckDigit(c1.slice(1, -1)))
+      assert.strictEqual(Number(c2.slice(1, -1)), Number(c1.slice(1, -1)) + 1, '红娘码序号应严格升序')
+      assert(/^S\d{7}$/.test(A.data.user.invite_code), '相亲者邀请码用独立 S 序号，不消耗红娘码')
     })
     const ta = A.data.token, tb = B.data.token, tc = C.data.token
     const tm1 = M1.data.token, tm2 = M2.data.token, tad = AD.data.token
@@ -427,6 +439,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(dup.status, 409)
       const ok = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, ta)
       assert.strictEqual(ok.status, 200); assert.strictEqual(ok.data.role, 'matchmaker')
+      assert(/^M\d{7}$/.test(ok.data.invite_code), '升级为红娘后分配全新简码')
       assert.strictEqual((await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, tb)).status, 409)
       const order = await call('POST', '/auth/become-matchmaker/pay', {}, tb)
       assert.strictEqual(order.status, 201); assert.strictEqual(order.data.order_type, 'matchmaker')
@@ -449,7 +462,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const cr = await call('GET', '/membership/credits', undefined, tc)
       assert(cr.data.items.some(l => l.delta === 100 && l.reason.includes('订阅')))
       // 订阅后查看另一位相亲者仍需消耗礼遇值
-      const d = await call('POST', '/auth/register', { phone: '13800004444', password: 'pass123456', nickname: '小陈', agent_code: 'MM-AGENT-001' })
+      const d = await call('POST', '/auth/register', { phone: '13800004444', password: 'pass123456', nickname: '小陈', agent_code: 'M0000024' })
       assert.strictEqual(d.status, 200)
       const u = await call('POST', '/access/unlock', { target_id: d.data.user.id }, tc)
       assert.strictEqual(u.status, 200); assert.strictEqual(u.data.cost, 20); assert.strictEqual(u.data.balance, 260)
@@ -547,7 +560,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       settings.set('provider_pay_enabled', '1')
       settings.set('provider_pay_url', 'http://127.0.0.1:' + payGateway.address().port)
       // 真实网关：连点复用同一 pending 单，pay 明确要求支付而非误报成功
-      const fresh = await call('POST', '/auth/register', { phone: '13800007777', password: 'pass123456', nickname: '支付测试', agent_code: 'MM-AGENT-001' })
+      const fresh = await call('POST', '/auth/register', { phone: '13800007777', password: 'pass123456', nickname: '支付测试', agent_code: 'M0000024' })
       assert.strictEqual(fresh.status, 200)
       const o1 = await call('POST', '/membership/orders', { plan_code: 'month' }, fresh.data.token)
       const o2 = await call('POST', '/membership/orders', { plan_code: 'month' }, fresh.data.token)
@@ -645,7 +658,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const cfg = await call('GET', '/admin/config', undefined, tad)
       const field = cfg.data.groups.flatMap(g => g.fields).find(f => f.key === 'direct_date_timeout_hours')
       assert(field); assert.strictEqual(field.value, '48')
-      const d = await call('POST', '/auth/register', { phone: '13800005555', password: 'pass123456', nickname: '小吴', agent_code: 'MM-AGENT-001' })
+      const d = await call('POST', '/auth/register', { phone: '13800005555', password: 'pass123456', nickname: '小吴', agent_code: 'M0000024' })
       assert.strictEqual(d.status, 200)
       const td = d.data.token
       const o = await call('POST', '/membership/orders/credits', { pack_code: 'c100' }, td)
@@ -868,11 +881,12 @@ const server = app.listen(0, '127.0.0.1', async () => {
         return r.data
       }
       const become = async (auth, issuerAuth) => {
-        await approveMatchmakerCredential(auth, tad)
+        await approveMatchmakerCredential(auth.token, tad)
         const cdk = await call('POST', '/match/workbench/cdks', { count: 1, batch: '三级链' }, issuerAuth)
         assert.strictEqual(cdk.status, 201, 'issue cdk: ' + JSON.stringify(cdk.data))
-        const r = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, auth)
+        const r = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, auth.token)
         assert.strictEqual(r.status, 200, 'redeem cdk: ' + JSON.stringify(r.data))
+        auth.user.invite_code = r.data.invite_code
       }
       const pay = async (auth, plan = 'trial7') => {
         const o = await call('POST', '/membership/orders', { plan_code: plan }, auth)
@@ -881,9 +895,9 @@ const server = app.listen(0, '127.0.0.1', async () => {
         return o.data.id
       }
       // 构造 M1 -> V1 -> V2 -> V3 三级红娘邀请链，S 归属 V3
-      const v1 = await reg('13700001001', 'MM-AGENT-001'); await become(v1.token, tm1)
-      const v2 = await reg('13700001002', v1.user.invite_code); await become(v2.token, v1.token)
-      const v3 = await reg('13700001003', v2.user.invite_code); await become(v3.token, v2.token)
+      const v1 = await reg('13700001001', 'M0000024'); await become(v1, tm1)
+      const v2 = await reg('13700001002', v1.user.invite_code); await become(v2, v1.token)
+      const v3 = await reg('13700001003', v2.user.invite_code); await become(v3, v2.token)
       const s = await reg('13700001004', v3.user.invite_code)
       assert.strictEqual((await call('GET', '/auth/me', undefined, v1.token)).data.user.invited_by, (await call('GET', '/auth/me', undefined, tm1)).data.user.id)
       assert.strictEqual((await call('GET', '/auth/me', undefined, v2.token)).data.user.invited_by, v1.user.id)
@@ -909,7 +923,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await setCfg('distribution_level3_enabled', '1')).status, 200)
       assert.strictEqual((await setCfg('seeker_distribution_enabled', '1')).status, 200)
       assert.strictEqual((await call('GET', '/meta')).data.seeker_distribution_enabled, true)
-      const d1 = await reg('13700001005', 'MM-AGENT-001')
+      const d1 = await reg('13700001005', 'M0000024')
       const s2 = await reg('13700001006', v3.user.invite_code, d1.user.invite_code)
       const oid3 = await pay(s2.token, 'trial7')
       const dSeeker = await call('GET', '/auth/distribution', undefined, d1.token)
@@ -956,9 +970,9 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const photoUrl = 'http://127.0.0.1:' + imgServer.address().port + '/photo.png'
       process.env.BLUR_ALLOW_PRIVATE = '1'
       try {
-        const e = await call('POST', '/auth/register', { phone: '13700002001', password: 'pass123456', nickname: '棋盘', agent_code: 'MM-AGENT-001' })
-        const f = await call('POST', '/auth/register', { phone: '13700002002', password: 'pass123456', nickname: '访客', agent_code: 'MM-AGENT-001' })
-        const g = await call('POST', '/auth/register', { phone: '13700002003', password: 'pass123456', nickname: '目标', agent_code: 'MM-AGENT-001' })
+        const e = await call('POST', '/auth/register', { phone: '13700002001', password: 'pass123456', nickname: '棋盘', agent_code: 'M0000024' })
+        const f = await call('POST', '/auth/register', { phone: '13700002002', password: 'pass123456', nickname: '访客', agent_code: 'M0000024' })
+        const g = await call('POST', '/auth/register', { phone: '13700002003', password: 'pass123456', nickname: '目标', agent_code: 'M0000024' })
         assert.strictEqual(e.status, 200, 'reg e: ' + JSON.stringify(e.data))
         assert(e.data.token, 'e.data.token missing: ' + JSON.stringify(e.data))
         assert.strictEqual(f.status, 200, 'reg f: ' + JSON.stringify(f.data))
@@ -1050,8 +1064,8 @@ const server = app.listen(0, '127.0.0.1', async () => {
         const opts = await call('GET', '/profile/options')
         assert(meta.data.profile_options.values.length > 3)
         assert.strictEqual(opts.data.photo_types.length, 4)
-        const s1 = await call('POST', '/auth/register', { phone: '13700003001', password: 'pass123456', nickname: '同好甲', agent_code: 'MM-AGENT-001' })
-        const s2 = await call('POST', '/auth/register', { phone: '13700003002', password: 'pass123456', nickname: '同好乙', agent_code: 'MM-AGENT-001' })
+        const s1 = await call('POST', '/auth/register', { phone: '13700003001', password: 'pass123456', nickname: '同好甲', agent_code: 'M0000024' })
+        const s2 = await call('POST', '/auth/register', { phone: '13700003002', password: 'pass123456', nickname: '同好乙', agent_code: 'M0000024' })
         assert.strictEqual(s1.status, 200); assert.strictEqual(s2.status, 200)
         const t1 = s1.data.token, t2 = s2.data.token, id1 = s1.data.user.id, id2 = s2.data.user.id
         assert.strictEqual((await call('PUT', '/profile/mine', { values_tags: ['字典外的值'] }, t1)).status, 400)
@@ -1395,7 +1409,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual((await fetch('http://127.0.0.1:' + port + '/api/profile/blur?u=' + encodeURIComponent(up.data.url) + '&sig=bad')).status, 403)
     })
     await test('实名通过后自动回填空缺出生年份与性别，已有值不被覆盖', async () => {
-      const d = await call('POST', '/auth/register', { phone: '13800006666', password: 'pass123456', nickname: '小周', agent_code: 'MM-AGENT-001' })
+      const d = await call('POST', '/auth/register', { phone: '13800006666', password: 'pass123456', nickname: '小周', agent_code: 'M0000024' })
       assert.strictEqual(d.status, 200, JSON.stringify(d.data))
       const td = d.data.token
       const before = await call('GET', '/profile/mine', undefined, td)
@@ -1419,7 +1433,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(after2.data.profile.gender, 1)
     })
     await test('认证材料 OCR：本地离线识别证件并自动实名回填，明文身份证不落库', async () => {
-      const reg = await call('POST', '/auth/register', { phone: '13800008888', password: 'pass123456', nickname: '小王', agent_code: 'MM-AGENT-001' })
+      const reg = await call('POST', '/auth/register', { phone: '13800008888', password: 'pass123456', nickname: '小王', agent_code: 'M0000024' })
       assert.strictEqual(reg.status, 200, JSON.stringify(reg.data))
       const tocr = reg.data.token
       const E = require('../../scripts/lib/env')
@@ -1746,7 +1760,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(cTrust.data.trust.level, 'basic', '未实名相亲者为基础资料等级')
 
       // ② 可解释理由：C 端只给等级与理由无分数；红娘端有推荐语与破冰话题
-      const fresh = await call('POST', '/auth/register', { phone: '13900000998', password: 'pass123456', nickname: '理由测试', agent_code: 'MM-AGENT-001' })
+      const fresh = await call('POST', '/auth/register', { phone: '13900000998', password: 'pass123456', nickname: '理由测试', agent_code: 'M0000024' })
       assert.strictEqual(fresh.status, 200)
       const freshId = fresh.data.user.id
       const brief = fusion.brief(uc, freshId)

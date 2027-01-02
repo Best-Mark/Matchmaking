@@ -34,8 +34,9 @@ function ensureProfile(userId) {
 function register({ phone, password, nickname, wx_openid, wx_nickname, wx_avatar, agent_code, inviter_code }) {
   if (!phone || !PHONE_RE.test(String(phone))) throw Object.assign(new Error('请输入正确手机号'), { status: 400 })
   if (password !== undefined && String(password).length < 6) throw Object.assign(new Error('密码至少 6 位'), { status: 400 })
-  if (!agent_code) throw Object.assign(new Error('注册需填写邀请你的红娘码'), { status: 400 })
-  const agent = get("SELECT id FROM users WHERE invite_code=? AND role='matchmaker' AND status='active'", [String(agent_code).trim()])
+  if (!String(agent_code || '').trim()) throw Object.assign(new Error('注册需填写邀请你的红娘码'), { status: 400 })
+  const cleanAgentCode = String(agent_code).trim().toUpperCase().replace(/\s+/g, '')
+  const agent = get("SELECT id FROM users WHERE invite_code=? AND role='matchmaker' AND status='active'", [cleanAgentCode])
   if (!agent) throw Object.assign(new Error('红娘邀请码无效'), { status: 400 })
   if (get('SELECT id FROM users WHERE phone=?', [phone])) throw Object.assign(new Error('该手机号已注册'), { status: 409 })
   const distributorId = commissions.resolveDistributor('', inviter_code)
@@ -47,7 +48,7 @@ function register({ phone, password, nickname, wx_openid, wx_nickname, wx_avatar
       id, String(phone), password ? hashPassword(password) : null,
       wx_openid || null, wx_nickname || '', wx_avatar || '',
       'seeker', 'active', String(nickname || '').slice(0, 30) || String(wx_nickname || '').slice(0, 30) || '新会员',
-      wx_avatar || '', commissions.genInviteCode(), agent.id, agent.id, distributorId, ts, ts
+      wx_avatar || '', commissions.genSeekerCode(), agent.id, agent.id, distributorId, ts, ts
     ])
     ensureProfile(id)
     ensureCrm(id)

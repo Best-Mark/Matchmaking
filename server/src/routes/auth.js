@@ -25,6 +25,11 @@ router.get('/invite-code', optionalAuth, (req, res) => {
   res.json({ code: req.user ? users.inviteCode(req.user.id) : '', origin: requestOrigin(req) })
 })
 router.get('/matchmakers', (req, res) => res.json({ items: profile.matchmakerList() }))
+router.get('/matchmaker-by-code', optionalAuth, (req, res) => {
+  const m = commissions.lookupMatchmakerByCode(req.query.code)
+  if (!m) return res.status(404).json({ error: '红娘码无效，请核对后重新输入' })
+  res.json({ matchmaker: m })
+})
 router.post('/signin', authRequired, (req, res) => res.json(users.signin(req.user.id)))
 router.get('/point-logs', authRequired, (req, res) => res.json({ items: users.pointLogs(req.user.id) }))
 

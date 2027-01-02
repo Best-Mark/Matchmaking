@@ -680,6 +680,9 @@ function migrate() {
     ['update_last_check', ''],
     ['update_last_result', ''],
     // 红娘入驻 / 分销 / CDK
+    ['matchmaker_code_prefix', 'M'],
+    ['matchmaker_code_seq', '3'],
+    ['seeker_code_seq', '0'],
     ['matchmaker_fee_cents', '19900'],
     ['view_unlock_cents', '1990'],
     // 历史两级键仅做旧库继承基准，三级分销唯一真相源见下方 distribution_* 键
@@ -746,6 +749,19 @@ function migrate() {
     ['provider_photo_ai_enabled', '0'], ['provider_photo_ai_provider', 'custom'], ['provider_photo_ai_url', ''], ['provider_photo_ai_key', '']
   ]
   for (const [k, v] of seeds) run('INSERT OR IGNORE INTO config(key,value,updated_at) VALUES(?,?,?)', [k, v, ts])
+  // 一次性演示账号红娘码升级为简码；仅当仍是旧种子码且新码未被占用，已绑定归属（存用户 ID）不受影响
+  if (!cfg('matchmaker_code_short_v1', '')) {
+    const migrate = [['MM-ADMIN-001', 'M0000012'], ['MM-AGENT-001', 'M0000024'], ['MM-AGENT-002', 'M0000036']]
+    tx(() => {
+      for (const [oldCode, newCode] of migrate) {
+        const row = get('SELECT id FROM users WHERE invite_code=?', [oldCode])
+        if (row && !get('SELECT id FROM users WHERE invite_code=?', [newCode])) {
+          run('UPDATE users SET invite_code=? WHERE id=?', [newCode, row.id])
+        }
+      }
+      run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['matchmaker_code_short_v1', '1', ts])
+    })
+  }
   // 一次性存量约见流程自愈：按当前状态补卡点超时截止与发起节点流水，不覆盖已有值、不误关历史单
   if (!cfg('arrangement_flow_backfill_v1', '')) {
     const H = 3600 * 1000

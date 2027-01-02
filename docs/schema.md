@@ -37,6 +37,8 @@
 
 ## 红娘分销与 CDK（C 端展示名：相亲团 / 我的收益）
 
+**红娘码口径**：`matchmaker_code_prefix`（默认 M）+ 6 位事务内原子升序序号（`config.matchmaker_code_seq`）+ 1 位加权校验码，共 8 位（如 `M0000024`）；序号超 6 位自动扩位，支持全国百万级红娘。相亲者邀请码走独立 `S` 序号不消耗红娘码；旧格式红码（MM-AGENT-001 / MM+8 位随机）保持可查可绑定，演示账号一次性迁移至简码。
+
 | 表 | 说明 |
 |---|---|
 | `matchmaker_institutions` | 合作培训机构库：name, prefix(结业编号规则前缀), website(官网查询入口), note, enabled, created_at, updated_at |

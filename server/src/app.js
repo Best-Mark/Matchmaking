@@ -42,9 +42,9 @@ app.use('/uploads', async (req, res, next) => {
 function seedAccounts() {
   const ts = now()
   const seeds = [
-    { phone: '13800000000', role: 'matchmaker', is_admin: 1, nickname: '平台管理员', password: 'admin123456', code: 'MM-ADMIN-001' },
-    { phone: '13900000000', role: 'matchmaker', is_admin: 0, nickname: '红娘·林老师', password: 'matchmaker123', code: 'MM-AGENT-001' },
-    { phone: '13900000001', role: 'matchmaker', is_admin: 0, nickname: '红娘·陈老师', password: 'matchmaker123', code: 'MM-AGENT-002' }
+    { phone: '13800000000', role: 'matchmaker', is_admin: 1, nickname: '平台管理员', password: 'admin123456', code: 'M0000012' },
+    { phone: '13900000000', role: 'matchmaker', is_admin: 0, nickname: '红娘·林老师', password: 'matchmaker123', code: 'M0000024' },
+    { phone: '13900000001', role: 'matchmaker', is_admin: 0, nickname: '红娘·陈老师', password: 'matchmaker123', code: 'M0000036' }
   ]
   for (const s of seeds) {
     const exists = get('SELECT id FROM users WHERE phone=?', [s.phone])

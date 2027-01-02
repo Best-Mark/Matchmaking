@@ -68,13 +68,42 @@ function bindDistributor(userId, inviterCode) {
   return id
 }
 
+// 全国可用的红娘码：前缀(默认 M) + 6 位原子升序序号 + 1 位加权校验码（如 M0000024）
+// 升序序号由事务内计数器统一分配，永不撞号、支持百万级红娘；超过 6 位自动扩位；校验位拦截手输错码
+// 旧码（MM-AGENT-001 / MM+8 位随机）保持可查可绑定，存量归属不受影响
+function inviteCheckDigit(digits) {
+  let sum = 0
+  for (let i = 0; i < digits.length; i++) sum += Number(digits[i]) * (digits.length - i + 1)
+  return String(sum % 10)
+}
+function nextCodeSeq(key) {
+  const row = get('SELECT value FROM config WHERE key=?', [key])
+  const next = Math.max(Number(row && row.value) || 0, 0) + 1
+  run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at',
+    [key, String(next), now()])
+  return next
+}
+function genCode(prefix, seqKey, label) {
+  return tx(() => {
+    for (let i = 0; i < 10; i++) {
+      const digits = String(nextCodeSeq(seqKey)).padStart(6, '0')
+      const code = prefix + digits + inviteCheckDigit(digits)
+      if (!get('SELECT id FROM users WHERE invite_code=?', [code])) return code
+    }
+    throw Object.assign(new Error(label + '分配失败，请重试'), { status: 500 })
+  })
+}
 function genInviteCode() {
-  const prefix = String(settings.cfg('cdk_prefix', 'MM') || 'MM').replace(/[^A-Za-z0-9]/g, '').toUpperCase().slice(0, 4) || 'MM'
-  for (let i = 0; i < 10; i++) {
-    const code = prefix + uid().slice(0, 8).toUpperCase()
-    if (!get('SELECT id FROM users WHERE invite_code=?', [code])) return code
-  }
-  return prefix + Date.now().toString(36).toUpperCase()
+  const prefix = String(settings.cfg('matchmaker_code_prefix', 'M') || 'M').replace(/[^A-Za-z]/g, '').toUpperCase().slice(0, 2) || 'M'
+  return genCode(prefix, 'matchmaker_code_seq', '红娘码')
+}
+// 相亲者分销员邀请码用独立序号，绝不消耗全国红娘码序号
+function genSeekerCode() { return genCode('S', 'seeker_code_seq', '相亲者邀请码') }
+function lookupMatchmakerByCode(code) {
+  const clean = String(code || '').trim().toUpperCase().replace(/\s+/g, '')
+  if (!clean) return null
+  return get(`SELECT id,nickname,avatar,invite_code FROM users
+    WHERE invite_code=? AND role='matchmaker' AND status='active' LIMIT 1`, [clean]) || null
 }
 
 function genCdkCode() {
@@ -89,7 +118,8 @@ function genCdkCode() {
 // 相亲者注册必须归属红娘：通过红娘邀请码绑定，首次绑定后不可改（邀请归因零丢失）
 function bindAgentByCode(seekerId, code) {
   if (!code) return null
-  const agent = get("SELECT id FROM users WHERE invite_code=? AND role='matchmaker' AND status='active'", [String(code).trim()])
+  const clean = String(code || '').trim().toUpperCase().replace(/\s+/g, '')
+  const agent = get("SELECT id FROM users WHERE invite_code=? AND role='matchmaker' AND status='active'", [clean])
   if (!agent) throw Object.assign(new Error('红娘邀请码无效'), { status: 400 })
   const u = get('SELECT agent_matchmaker_id FROM users WHERE id=?', [seekerId])
   if (u && u.agent_matchmaker_id) return u.agent_matchmaker_id // 已有归属，绝不覆盖
@@ -106,7 +136,7 @@ function activateMatchmaker(userId, inviterId, inviterCode) {
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') return { user_id: userId, invite_code: u.invite_code, already: true }
   tx(() => {
-    const code = u.invite_code || genInviteCode()
+    const code = genInviteCode()
     // 邀请归因零丢失：已有归属红娘时绝不覆盖（平台 CDK 的签发人可能是管理员，不能当分销上级）
     const parent = u.invited_by || inviterId || null
     run("UPDATE users SET role='matchmaker', invite_code=?, invited_by=?, updated_at=? WHERE id=?", [code, parent, now(), userId])
@@ -321,7 +351,7 @@ function listCdks({ issuer_id } = {}) {
 }
 
 module.exports = {
-  genInviteCode, bindAgentByCode, activateMatchmaker, issueCdk, redeemCdk,
+  genInviteCode, genSeekerCode, inviteCheckDigit, lookupMatchmakerByCode, bindAgentByCode, activateMatchmaker, issueCdk, redeemCdk,
   resolveDistributor, bindDistributor, distributionConfig, chainOf,
   settleForOrder, myDistribution, myAgent, listCdks, inviteesOf, PROGRESS_STAGES, PROGRESS_LABELS
 }
