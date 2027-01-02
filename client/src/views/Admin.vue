@@ -176,16 +176,17 @@
         </div>
       </div>
       <div class="card">
-        <h3 class="title" style="font-size:16px">生成红娘入驻 CDK</h3>
+        <h3 class="title" style="font-size:16px">种子红娘入驻费抵扣码（CDK）</h3>
+        <div class="muted" style="margin-bottom:8px">仅由平台后台发放，用于前期种子红娘抵付入驻费，不替代机构结业编号的准入资格；启用开关在本页下方参数组，种子期结束可关闭。</div>
         <div class="row" style="flex-wrap:wrap">
           <input v-model.number="cdkCount" class="input" type="number" min="1" max="100" style="width:90px" />
           <input v-model.trim="cdkBatch" class="input" placeholder="批次备注" style="flex:1;min-width:160px" />
-          <button class="btn btn-sm" :disabled="busy" @click="issueCdk">生成</button>
+          <button class="btn btn-sm" :disabled="busy" @click="issueCdk">生成抵扣码</button>
         </div>
         <div v-if="newCodes.length" style="margin-top:10px"><div v-for="c in newCodes" :key="c" class="tag">{{ c }}</div></div>
       </div>
       <div class="card">
-        <h3 class="title" style="font-size:16px">CDK 列表</h3>
+        <h3 class="title" style="font-size:16px">抵扣码发放记录</h3>
         <div v-for="c in cdks" :key="c.id" class="muted" style="padding:6px 0;border-bottom:1px solid var(--t-line)">{{ c.code }} · {{ c.batch }} · {{ c.used_count }}/{{ c.max_uses }} · {{ cdkStatus(c.status) }} · {{ c.used_by_nickname || '' }}</div>
       </div>
     </template>
@@ -433,7 +434,7 @@ const navGroups = [
     { k: 'points', label: '积分与成长', g: 'points' }
   ] },
   { label: '红娘与分销', items: [
-    { k: 'matchmaker', label: '红娘入驻与 CDK', g: 'matchmaker' },
+    { k: 'matchmaker', label: '红娘入驻与种子抵扣码', g: 'matchmaker' },
     { k: 'arrangement', label: '红娘面约见', g: 'arrangement' },
     { k: 'rank', label: '红娘榜单与等级', g: 'rank' },
     { k: 'distribution', label: '三级分销层级', g: 'distribution' },
@@ -754,7 +755,7 @@ async function setRole() {
 async function issueCdk() {
   if (busy.value) return
   busy.value = true
-  try { const r = await api.post('/admin/cdks', { count: cdkCount.value, batch: cdkBatch.value }); newCodes.value = r.codes || []; toast('已生成'); load() }
+  try { const r = await api.post('/admin/cdks', { count: cdkCount.value, batch: cdkBatch.value }); newCodes.value = r.codes || []; toast('已生成 ' + (r.codes || []).length + ' 个抵扣码'); load() }
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }

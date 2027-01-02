@@ -225,7 +225,7 @@ function verifyByCode(userId, code) {
   require('./notifications').push(userId, {
     type: 'credential_verified',
     title: '结业编号核验通过',
-    body: '已核验 ' + info.institution_name + ' 结业编号 ' + clean + '，可继续付费入驻或 CDK 兑换成为红娘',
+    body: '已核验 ' + info.institution_name + ' 结业编号 ' + clean + '，已取得红娘准入资格，可继续支付入驻费（前期种子红娘可使用平台发放的入驻费抵扣码）',
     link: '/me/become-matchmaker', ref_id: c.id
   })
   return { ok: true, id: c.id, certificate_no: clean, institution_name: info.institution_name, student_name: info.student_name }

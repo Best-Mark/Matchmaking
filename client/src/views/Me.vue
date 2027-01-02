@@ -49,7 +49,7 @@
       <div>
         <div class="muted">成为红娘 · 组建相亲团</div>
         <strong style="font-size:16px">提交结业资质，开通红娘入驻</strong>
-        <div class="muted">先核验结业编号与合作机构，再付费或 CDK 兑换</div>
+        <div class="muted">凭机构结业编号取得准入资格，再支付入驻费（种子抵扣码可抵付）</div>
       </div>
       <span class="todo-cta">立即申请 ›</span>
     </router-link>

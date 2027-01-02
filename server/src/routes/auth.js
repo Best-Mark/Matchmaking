@@ -45,7 +45,7 @@ router.get('/credentials/lookup', optionalAuth, (req, res) =>
 router.post('/credentials/verify', authRequired, asyncHandler((req, res) =>
   res.json(require('../services/credentials').verifyByCode(req.user.id, (req.body || {}).code))))
 
-// 成为红娘：结业编号核验通过后，CDK 兑换或付费入驻（二选一）
+// 成为红娘：先凭机构结业编号取得准入资格，再支付入驻费或使用种子入驻费抵扣码
 router.post('/become-matchmaker/cdk', authRequired, asyncHandler((req, res) =>
   res.json(commissions.redeemCdk(req.user.id, req.body.code, (req.body || {}).inviter_code))))
 router.post('/become-matchmaker/pay', authRequired, asyncHandler((req, res) =>

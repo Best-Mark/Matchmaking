@@ -19,8 +19,8 @@
 | GET | /credentials/mine | 我的结业编号核验记录 |
 | GET | /credentials/lookup?code= | 实时查询结业编号是否有效（匿名放行，不暴露使用者身份） |
 | POST | /credentials/verify | 核验并唯一核销结业编号（编号即凭证，自动获得红娘准入资格；一个编号只对应一个红娘） |
-| POST | /become-matchmaker/cdk | CDK 兑换成为红娘（须结业编号核验通过；可选 `inviter_code` 用于相亲者分销归因） |
-| POST | /become-matchmaker/pay | 创建红娘付费入驻订单（须结业编号核验通过，`order_type='matchmaker'`） |
+| POST | /become-matchmaker/cdk | 使用种子入驻费抵扣码抵付入驻费（须已核验结业编号且 `seed_cdk_enabled=1`，仅平台后台发放；可选 `inviter_code` 用于相亲者分销归因；返回 `403 SEED_CDK_DISABLED` 表示种子抵扣已停用） |
+| POST | /become-matchmaker/pay | 创建红娘付费入驻订单（须结业编号核验通过，`order_type='matchmaker'`；入驻费为 0 时免付费直接开通） |
 | GET | /distribution | 我的收益数据（邀请码、团队奖励层级配置、下级红娘、收益明细、可提现余额；相亲者在开关开启时可查看自身收益；C 端对应 `/earnings`） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
@@ -109,7 +109,7 @@
 | POST | /workbench/arrangements/:id/confirm | 红娘/管理员 | 接单确认（双红娘时双方确认后生效） |
 | POST | /workbench/arrangements/:id/schedule | 红娘/管理员 | 排定时间地点 |
 | POST | /workbench/arrangements/:id/finish | 红娘/管理员 | 记录面约反馈闭环 |
-| GET/POST | /workbench/cdks | 红娘/管理员 | CDK 列表 / 发放 |
+| GET/POST | /workbench/cdks | 红娘 | 已关闭：种子入驻费抵扣码仅由平台后台发放，返回 `403 SEED_CDK_ADMIN_ONLY` |
 | GET | /workbench/distribution | 红娘/管理员 | 分销数据 |
 | GET | /workbench/circle/:userId/profile | 红娘/管理员 | 仅自己相亲团成员的资料完整度、缺项清单与核心婚恋资料（归属隔离） |
 | GET/POST | /workbench/invitees | 红娘/管理员 | 相亲团成员名单与注册进度（GET 支持 `stage`/`keyword` 筛选，返回各阶段统计与徽章步骤；C 端对应 `/circle`） |

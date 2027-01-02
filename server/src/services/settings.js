@@ -82,12 +82,13 @@ const GROUPS = [
   {
     key: 'matchmaker', label: '红娘入驻与分销',
     fields: [
-      { key: 'matchmaker_fee_cents', label: '红娘入驻费（分，0=免付费仅 CDK）', type: 'number' },
+      { key: 'matchmaker_fee_cents', label: '红娘入驻费（分，0=免收入驻费）', type: 'number' },
       { key: 'view_unlock_cents', label: '相亲者单次解锁查看资料价格（分）', type: 'number' },
       { key: 'certificate_quota_period', label: '结业编号发放配额时段', type: 'text', options: true, hint: '每个合作培训机构在此时段内最多可发放下方设定数量的结业编号' },
       { key: 'certificate_quota_limit', label: '单机构每时段最多发放结业编号数（0=暂停发放）', type: 'number' },
       { key: 'matchmaker_code_prefix', label: '红娘码前缀（1~2 位大写字母，默认 M；仅影响此后新分配）', type: 'text' },
-      { key: 'cdk_prefix', label: 'CDK 前缀', type: 'text' },
+      { key: 'cdk_prefix', label: '种子入驻费抵扣码（CDK）前缀', type: 'text' },
+      { key: 'seed_cdk_enabled', label: '启用种子红娘入驻费抵扣码', type: 'switch', hint: '仅平台后台发放、仅抵扣入驻费，不替代机构结业编号准入；种子期结束可关闭' },
       { key: 'matchmaker_min_age', label: '红娘最低年龄', type: 'number' },
       { key: 'matchmaker_max_age', label: '红娘最高年龄', type: 'number' },
       { key: 'withdraw_min_cents', label: '红娘佣金最低提现额（分）', type: 'number' },

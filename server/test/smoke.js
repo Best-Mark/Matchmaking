@@ -445,9 +445,17 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert((await call('GET', '/admin/credentials/certificates?status=used', undefined, tad)).data.items.length >= 2)
       assert.strictEqual((await call('GET', '/org/certificates', undefined, orgToken)).data.quota.issued, 3)
     })
-    await test('红娘注册：CDK 兑换 + 付费入驻 + 分销上下级归因', async () => {
+    await test('红娘注册：结业编号唯一准入 + 种子入驻费抵扣码 + 付费入驻 + 分销归因', async () => {
       const cdk = await call('POST', '/admin/cdks', { count: 2, batch: '冒烟批次' }, tad)
       assert.strictEqual(cdk.status, 201); assert.strictEqual(cdk.data.codes.length, 2)
+      // 抵扣码仅平台后台发放；结业编号仍是唯一准入凭证
+      const selfIssue = await call('POST', '/match/workbench/cdks', { count: 1 }, tm1)
+      assert.strictEqual(selfIssue.status, 403); assert.strictEqual(selfIssue.data.code, 'SEED_CDK_ADMIN_ONLY')
+      assert.strictEqual((await call('GET', '/membership/mine', undefined, ta)).data.seed_cdk_enabled, true)
+      assert.strictEqual((await call('PUT', '/admin/config/seed_cdk_enabled', { value: '0' }, tad)).status, 200)
+      const off = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, ta)
+      assert.strictEqual(off.status, 403); assert.strictEqual(off.data.code, 'SEED_CDK_DISABLED')
+      assert.strictEqual((await call('PUT', '/admin/config/seed_cdk_enabled', { value: '1' }, tad)).status, 200)
       const dup = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, tm1)
       assert.strictEqual(dup.status, 409)
       const ok = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, ta)
@@ -893,9 +901,9 @@ const server = app.listen(0, '127.0.0.1', async () => {
         assert.strictEqual(r.status, 200, 'register ' + phone + ': ' + JSON.stringify(r.data))
         return r.data
       }
-      const become = async (auth, issuerAuth) => {
+      const become = async (auth) => {
         await bindCertificate(auth.token)
-        const cdk = await call('POST', '/match/workbench/cdks', { count: 1, batch: '三级链' }, issuerAuth)
+        const cdk = await call('POST', '/admin/cdks', { count: 1, batch: '三级链' }, tad)
         assert.strictEqual(cdk.status, 201, 'issue cdk: ' + JSON.stringify(cdk.data))
         const r = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, auth.token)
         assert.strictEqual(r.status, 200, 'redeem cdk: ' + JSON.stringify(r.data))
@@ -908,9 +916,9 @@ const server = app.listen(0, '127.0.0.1', async () => {
         return o.data.id
       }
       // 构造 M1 -> V1 -> V2 -> V3 三级红娘邀请链，S 归属 V3
-      const v1 = await reg('13700001001', 'M0000024'); await become(v1, tm1)
-      const v2 = await reg('13700001002', v1.user.invite_code); await become(v2, v1.token)
-      const v3 = await reg('13700001003', v2.user.invite_code); await become(v3, v2.token)
+      const v1 = await reg('13700001001', 'M0000024'); await become(v1)
+      const v2 = await reg('13700001002', v1.user.invite_code); await become(v2)
+      const v3 = await reg('13700001003', v2.user.invite_code); await become(v3)
       const s = await reg('13700001004', v3.user.invite_code)
       assert.strictEqual((await call('GET', '/auth/me', undefined, v1.token)).data.user.invited_by, (await call('GET', '/auth/me', undefined, tm1)).data.user.id)
       assert.strictEqual((await call('GET', '/auth/me', undefined, v2.token)).data.user.invited_by, v1.user.id)

@@ -762,6 +762,8 @@ function migrate() {
     ['seeker_distribution_enabled', '0'],
     ['seeker_distribution_rate', '0.05'],
     ['cdk_prefix', 'MM'],
+    // 种子入驻费抵扣码总开关：仅平台后台发放、仅抵入驻费，不替代机构结业编号准入
+    ['seed_cdk_enabled', '1'],
     ['matchmaker_min_age', '22'],
     ['matchmaker_max_age', '55'],
     ['withdraw_min_cents', '10000'],

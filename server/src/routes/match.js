@@ -54,7 +54,7 @@ router.post('/workbench/arrangements/:id/cancel', ...MM, asyncHandler((req, res)
 router.post('/workbench/arrangements/:id/finish', ...MM, asyncHandler((req, res) =>
   res.json(access.finishArrangement(req.user.id, req.params.id, req.body || {}))))
 
-// 红娘分销与 CDK 发放
+// 红娘分销与名下相亲者
 router.get('/workbench/distribution', ...MM, (req, res) =>
   res.json(commissions.myDistribution(req.user.id)))
 router.get('/workbench/withdrawals', ...withdrawAccess, (req, res) =>
@@ -65,10 +65,9 @@ router.get('/workbench/invitees', ...MM, (req, res) =>
   res.json(commissions.inviteesOf(req.user.id, req.query)))
 router.get('/workbench/circle/:userId/profile', ...MM, asyncHandler((req, res) =>
   res.json(profile.circleMemberProfile(req.user.id, req.params.userId))))
-router.get('/workbench/cdks', ...MM, (req, res) =>
-  res.json({ items: commissions.listCdks({ issuer_id: req.user.id }) }))
-router.post('/workbench/cdks', ...MM, asyncHandler((req, res) =>
-  res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
+// 种子入驻费抵扣码仅由平台后台发放，红娘工作台不提供自签发入口
+router.all('/workbench/cdks', ...MM, (req, res) =>
+  res.status(403).json({ error: '种子入驻费抵扣码仅由平台后台发放', code: 'SEED_CDK_ADMIN_ONLY' }))
 
 // 红娘榜单与等级标识（对外仅昵称/城市/等级/成功数，不含联系方式与收益）
 router.get('/rankings', guestReadable, (req, res) =>

@@ -1,5 +1,5 @@
 'use strict'
-// 红娘分销体系：归属红娘绑定（归因零丢失）、CDK 兑换、付费入驻、订单分佣
+// 红娘分销体系：归属红娘绑定（归因零丢失）、种子入驻费抵扣码、付费入驻、订单分佣
 const { get, all, run, tx } = require('../db')
 const { now, uid, clamp, jsonParse } = require('../utils/helpers')
 const withdrawals = require('./withdrawals')
@@ -130,14 +130,14 @@ function bindAgentByCode(seekerId, code) {
   return agent.id
 }
 
-// 幂等升级为红娘角色（付费或 CDK 兑换的共同落点）
+// 幂等升级为红娘角色（支付入驻费或使用种子入驻费抵扣码的共同落点；准入资格由机构结业编号核验授予）
 function activateMatchmaker(userId, inviterId, inviterCode) {
   const u = get('SELECT * FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') return { user_id: userId, invite_code: u.invite_code, already: true }
   tx(() => {
     const code = genInviteCode()
-    // 邀请归因零丢失：已有归属红娘时绝不覆盖（平台 CDK 的签发人可能是管理员，不能当分销上级）
+    // 邀请归因零丢失：已有归属红娘时绝不覆盖（平台抵扣码的签发人可能是管理员，不能当分销上级）
     const parent = u.invited_by || inviterId || null
     run("UPDATE users SET role='matchmaker', invite_code=?, invited_by=?, updated_at=? WHERE id=?", [code, parent, now(), userId])
     run('UPDATE crm_profiles SET matchmaker_id=?, updated_at=? WHERE user_id=?', [userId, now(), userId])
@@ -151,7 +151,7 @@ function activateMatchmaker(userId, inviterId, inviterCode) {
   return { user_id: userId, invite_code: get('SELECT invite_code FROM users WHERE id=?', [userId]).invite_code }
 }
 
-// CDK 生成（平台后台或红娘分销发放）
+// 种子入驻费抵扣码（CDK）生成：仅平台后台发放，用于前期种子红娘抵付入驻费，不授予准入资格
 function issueCdk({ issuer_id, count = 1, batch = '', expires_at = '', max_uses = 1 } = {}) {
   const n = clamp(count, 1, 100, 1)
   const uses = clamp(max_uses, 1, 100, 1)
@@ -167,26 +167,30 @@ function issueCdk({ issuer_id, count = 1, batch = '', expires_at = '', max_uses 
   return { count: n, codes: created }
 }
 
+// 种子红娘入驻费抵扣：结业编号仍是唯一准入凭证，CDK 仅替代入驻费支付
 function redeemCdk(userId, code, inviterCode) {
+  if (!require('./settings').flag('seed_cdk_enabled')) {
+    throw Object.assign(new Error('种子入驻费抵扣码已停用'), { status: 403, code: 'SEED_CDK_DISABLED' })
+  }
   const u = get('SELECT * FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
   if (!require('./credentials').approvedOf(userId)) {
-    throw Object.assign(new Error('请先提交结业资质并通过审核，再兑换 CDK 入驻'), { status: 403 })
+    throw Object.assign(new Error('请先核验机构结业编号取得红娘准入资格，再使用入驻费抵扣码'), { status: 403 })
   }
   const c = get('SELECT * FROM cdks WHERE code=?', [String(code || '').trim()])
-  if (!c) throw Object.assign(new Error('CDK 兑换码不存在'), { status: 404 })
-  if (c.expires_at && c.expires_at < now()) throw Object.assign(new Error('CDK 已过期'), { status: 409 })
+  if (!c) throw Object.assign(new Error('入驻费抵扣码不存在'), { status: 404 })
+  if (c.expires_at && c.expires_at < now()) throw Object.assign(new Error('入驻费抵扣码已过期'), { status: 409 })
   tx(() => {
     // 事务内 CAS 扣减次数，杜绝 max_uses=1 并发双兑
     const cur = get('SELECT * FROM cdks WHERE id=?', [c.id])
     if (!cur || cur.status === 'used' || cur.used_count >= cur.max_uses) {
-      throw Object.assign(new Error('CDK 已使用'), { status: 409 })
+      throw Object.assign(new Error('入驻费抵扣码已使用'), { status: 409 })
     }
     const used = cur.used_count + 1
     const changed = run('UPDATE cdks SET used_count=?, used_by=?, used_at=? WHERE id=? AND used_count=? AND status<>?',
       [used, userId, now(), c.id, cur.used_count, 'used'])
-    if (changed.changes === 0) throw Object.assign(new Error('CDK 已使用'), { status: 409 })
+    if (changed.changes === 0) throw Object.assign(new Error('入驻费抵扣码已使用'), { status: 409 })
     run('UPDATE cdks SET status=? WHERE id=? AND used_count >= max_uses', ['used', c.id])
     // 签发人是分销上级；若签发人未填则沿用注册归属红娘
     activateMatchmaker(userId, c.issuer_id || u.agent_matchmaker_id, inviterCode)

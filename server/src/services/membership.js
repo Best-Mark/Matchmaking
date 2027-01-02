@@ -20,6 +20,7 @@ function myMembership(userId) {
     redeem_days: settings.num('point_redeem_days', 1),
     view_unlock_cents: settings.num('view_unlock_cents', 1990),
     matchmaker_fee_cents: settings.num('matchmaker_fee_cents', 19900),
+    seed_cdk_enabled: settings.flag('seed_cdk_enabled'),
     credit_balance: credits.balanceOf(userId),
     credit_view_cost: credits.viewCost(),
     credit_packs: credits.packs(),
@@ -86,13 +87,13 @@ function createViewUnlockOrder(userId, targetId, { pay_channel = 'mock' } = {}) 
   return { id, order_type: 'view_unlock', target_id: targetId, amount_cents: price, status: 'pending' }
 }
 
-// 红娘入驻付费订单（与 CDK 兑换二选一）
+// 红娘入驻付费订单（前期种子红娘可使用平台发放的入驻费抵扣码抵付）
 function createMatchmakerOrder(userId, { pay_channel = 'mock' } = {}) {
   const u = get('SELECT role FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
   const fee = settings.num('matchmaker_fee_cents', 19900)
-  if (fee <= 0) throw Object.assign(new Error('当前入驻方式为 CDK 兑换'), { status: 400 })
+  if (fee <= 0) throw Object.assign(new Error('当前免收红娘入驻费，无需支付'), { status: 400 })
   if (!require('./credentials').approvedOf(userId)) {
     throw Object.assign(new Error('请先提交结业资质并通过审核，再付费入驻'), { status: 403 })
   }

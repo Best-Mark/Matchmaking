@@ -35,7 +35,9 @@
 | `direct_dates` | (id, from_user, to_user, tier_index, gift_name, gift_credits, note, status, meeting_at, meeting_place, feedback, refunded, responded_at, locked_at, completed_at, complete_source, complete_due_at, dispute_until, settled_credits, refunded_credits, pre_dispute_status, platform_fee_credits) 凭礼物累计达约见资格后可发起，新记录 `gift_credits=0`；状态 `pending→locked→completed`，拒绝或超时未回应（默认 48h）自动关闭，同意后锁约，约方确认或超默认时限（默认 72h，自见面时间起算）视为完成；`disputed/arbitrated` 仅裁决约定争议。老库 `gift_credits>0` 记录仍按原预扣/退还/抽佣结算口径处理并保持 `settled_credits + refunded_credits + platform_fee_credits = gift_credits` |
 | `direct_date_disputes` | (id, direct_date_id, from_user, reason, status(open/resolved), decision(uphold/refund_full/refund_partial), refund_credits, resolver_id, resolve_note, created_at, resolved_at) 锁约期与完成后 7 天内申诉记录；无预扣资金仅可 `uphold`，存量预扣记录支持全额/部分退还；裁决事务幂等并留风控日志 |
 
-## 红娘分销与 CDK（C 端展示名：相亲团 / 我的收益）
+## 红娘分销与种子入驻费抵扣码（C 端展示名：相亲团 / 我的收益）
+
+**概念严格分离**：`certificate_numbers` 结业编号是红娘唯一准入凭证（机构发放、唯一核销）；`cdks` 是平台后台发放给前期种子红娘的入驻费抵扣码，仅抵付 `matchmaker_fee_cents` 入驻费，绝不授予准入资格，须先有 `matchmaker_credentials` approved 记录方可使用；`seed_cdk_enabled` 后台开关可一键停用抵扣码，红娘工作台 `/workbench/cdks` 自签发接口已关闭（`403 SEED_CDK_ADMIN_ONLY`）。
 
 **红娘码口径**：`matchmaker_code_prefix`（默认 M）+ 6 位事务内原子升序序号（`config.matchmaker_code_seq`）+ 1 位加权校验码，共 8 位（如 `M0000024`）；序号超 6 位自动扩位，支持全国百万级红娘。相亲者邀请码走独立 `S` 序号不消耗红娘码；旧格式红码（MM-AGENT-001 / MM+8 位随机）保持可查可绑定，演示账号一次性迁移至简码。
 
@@ -46,7 +48,7 @@
 | `certificate_numbers` | 机构发放的结业编号：institution_id, code(UNIQUE), student_name, status(unused/used/revoked), issued_by, issued_at, used_by(部分唯一索引，一码仅对应一个红娘), used_at, revoked_at, expires_at, note；发号按后台日/周/月时段配额（`certificate_quota_period`/`certificate_quota_limit`）拦截，编号即凭证、核验即唯一核销自动准入 |
 | `matchmaker_credentials` | 结业编号核销留痕：user_id, institution_id/name, certificate_no, status='approved', review_note='结业编号核验通过', reviewed_at；入驻闸门读此表 approved 记录 |
 | `matchmaker_rankings` | user_id(PK), city, met_count, mutual_count, arrangement_total, completion_rate, score, level_index, level_name, circle_size, updated_at；综合分 =（面约完成数×`rank_weight_met` + 互选对数×`rank_weight_mutual` + 面约完成率×`rank_weight_rate`）÷ 权重之和，上限 100；互选对数含双向中意与线下活动互选，完成率=已面约÷已结单约见；等级按四档后台阈值（`rank_level1..4_min/name`）自动升降；启动/约见结单/互选/后台改配置时幂等重算，读取超 `rank_sync_minutes` 自动刷新；纯荣誉展示，不改变分销层级与佣金比例 |
-| `cdks` | code, batch, role_target, status(unused/used), max_uses, used_count, expires_at, issuer_id, used_by, used_at |
+| `cdks` | code, batch, role_target, status(unused/used), max_uses, used_count, expires_at, issuer_id, used_by, used_at；平台后台专属发放的种子入驻费抵扣码，仅抵扣红娘入驻费、不替代结业编号准入，`seed_cdk_enabled=0` 时停用兑换 |
 | `commissions` | agent_id, from_user_id, order_id, amount_cents, platform_fee_cents, net_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`/`seeker_distribution`), `level`(0=相亲者分销,1/2/3=红娘三级), status, 按 `(order_id,agent_id,kind)` 幂等；净额 `net_cents = amount_cents - platform_fee_cents` 计入可提现余额 |
 
 **三级分销口径**：按红娘 `invited_by` 邀请链向上追溯 L1（归属/直接上级）→ L2（上上级）→ L3（上上上级），层级按有效红娘祖先深度固定，每级可独立开关与设置比例（0~1），关闭某级不改变其它级次；累计计提比例封顶订单金额 100%。相亲者订单从归属红娘起算，红娘入驻付费订单从直接邀请人起算；配置即时生效，仅作用于此后新订单。相亲者分销员开关独立控制 `distributor_id` 归因与相亲者拿佣，关闭后红娘三级层级与提成照常结算。
