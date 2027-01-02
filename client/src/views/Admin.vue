@@ -46,20 +46,20 @@
         </button>
       </div>
       <div class="card dash-trend">
-        <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">近 7 日趋势</h3><span class="muted" style="font-size:12px">新增用户 · 付费订单</span></div>
+        <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">近 7 日趋势</h3><span class="muted" style="font-size:12px">新增用户 · 新增正式订阅者</span></div>
         <div class="dash-chart">
           <div v-for="d in (stats.trend || [])" :key="d.date" class="dash-col"
-            :title="d.date + '：新增 ' + d.users + ' 人 · 付费 ' + d.paid_orders + ' 单 · 实收 ¥' + ((d.paid_cents || 0) / 100).toFixed(2)">
+            :title="d.date + '：新增 ' + d.users + ' 人 · 新增订阅者 ' + d.new_subscribers + ' 人 · 实收 ¥' + ((d.paid_cents || 0) / 100).toFixed(2)">
             <div class="dash-bars">
               <i class="dash-bar-users" :style="{ height: barHeight(d.users, 'users') }"></i>
-              <i class="dash-bar-orders" :style="{ height: barHeight(d.paid_orders, 'paid_orders') }"></i>
+              <i class="dash-bar-orders" :style="{ height: barHeight(d.new_subscribers, 'new_subscribers') }"></i>
             </div>
             <span class="muted" style="font-size:11px">{{ d.day }}</span>
           </div>
         </div>
         <div class="row" style="gap:14px;font-size:12px;margin-top:8px">
           <span class="muted row" style="gap:5px"><i class="dash-legend dash-bar-users"></i>新增用户</span>
-          <span class="muted row" style="gap:5px"><i class="dash-legend dash-bar-orders"></i>付费订单</span>
+          <span class="muted row" style="gap:5px"><i class="dash-legend dash-bar-orders"></i>新增正式订阅者</span>
         </div>
       </div>
       <div class="card">
@@ -384,7 +384,7 @@ let statsTimer = null
 const kpiCards = computed(() => [
   { key: 'users', label: '注册用户', icon: '◎', value: stats.value.users || 0, hint: '累计注册', tab: '' },
   { key: 'verifications', label: '待审核认证', icon: '◈', value: stats.value.verifications_pending || 0, hint: stats.value.verifications_pending ? '需人工复核' : '无积压', tab: 'audit' },
-  { key: 'paid_orders', label: '付费订单', icon: '✦', value: stats.value.paid_orders || 0, hint: '已支付订单', tab: 'membership' },
+  { key: 'subscribers', label: '正式订阅者', icon: '✦', value: stats.value.active_subscribers || 0, hint: '有效订阅中的相亲者', tab: 'membership' },
   { key: 'paid', label: '累计实收 (元)', icon: '¥', value: ((stats.value.paid_cents || 0) / 100).toFixed(2),
     hint: '服务 ¥' + ((stats.value.service_cents || 0) / 100).toFixed(2) + ' · 充值 ¥' + ((stats.value.recharge_cents || 0) / 100).toFixed(2), tab: 'fees' },
   { key: 'arrangements', label: '面约见单', icon: '❖', value: stats.value.arrangements || 0, hint: '红娘组织约见', tab: 'arrangement' },

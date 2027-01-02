@@ -74,18 +74,28 @@ router.get('/stats', (req, res) => {
   // 近 7 日趋势：按自然日聚合，空缺日补 0，供后台动态看板直接渲染
   const dayKeys = []
   for (let i = 6; i >= 0; i--) dayKeys.push(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10))
-  const trend = dayKeys.map(d => ({ date: d, day: d.slice(5), users: 0, paid_orders: 0, paid_cents: 0, arrangements: 0 }))
+  const trend = dayKeys.map(d => ({ date: d, day: d.slice(5), users: 0, new_subscribers: 0, paid_cents: 0, arrangements: 0 }))
   const byDay = new Map(trend.map(t => [t.date, t]))
   const from = dayKeys[0] + 'T00:00:00.000Z'
   const addSeries = (sql, field, valueField = '') => {
     for (const r of all(sql, [from])) {
       const t = byDay.get(r.d)
-      if (t) { t[field] = Number(r.n || 0); if (valueField) t[valueField] = Number(r.v || 0) }
+      if (t) { if (field) t[field] = Number(r.n || 0); if (valueField) t[valueField] = Number(r.v || 0) }
     }
   }
   addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n FROM users WHERE created_at>=? GROUP BY d", 'users')
-  addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n, COALESCE(SUM(amount_cents),0) AS v FROM orders WHERE status='paid' AND created_at>=? GROUP BY d", 'paid_orders', 'paid_cents')
+  addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n, COALESCE(SUM(amount_cents),0) AS v FROM orders WHERE status='paid' AND created_at>=? GROUP BY d", '', 'paid_cents')
   addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n FROM date_arrangements WHERE created_at>=? GROUP BY d", 'arrangements')
+  // 近 7 日新增正式订阅者：按每位相亲者首笔会员订阅支付日去重计数
+  addSeries(`SELECT d, COUNT(*) AS n FROM (
+    SELECT u.id AS id, substr(MIN(o.paid_at),1,10) AS d
+    FROM users u JOIN orders o ON o.user_id=u.id
+    WHERE u.role='seeker' AND o.status='paid' AND o.order_type='membership'
+    GROUP BY u.id
+  ) WHERE d>=? GROUP BY d`, 'new_subscribers')
+  const newSubscribers = trend.reduce((a, d) => a + d.new_subscribers, 0)
+  // 当前有效订阅的相亲者人数（去重、订阅期内），与 helpers.isVipActive 同口径
+  const activeSubscribers = get("SELECT COUNT(*) AS n FROM users WHERE role='seeker' AND vip_level>0 AND (vip_expires_at IS NULL OR vip_expires_at='' OR vip_expires_at>?)", [now()]).n
   const verificationsPending = get("SELECT COUNT(*) AS n FROM verifications WHERE status='pending'").n
   const withdrawalsPending = get("SELECT COUNT(*) AS n FROM withdrawals WHERE status='pending'").n
   const disputesOpen = get("SELECT COUNT(*) AS n FROM direct_dates WHERE status='disputed'").n
@@ -94,7 +104,7 @@ router.get('/stats', (req, res) => {
   const rechargeCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM orders WHERE status='paid' AND order_type='credit_recharge'").n
   res.json({
     users: count('users'), profiles: count('profiles'), verifications_pending: verificationsPending,
-    paid_orders: get("SELECT COUNT(*) AS n FROM orders WHERE status='paid'").n,
+    active_subscribers: activeSubscribers, new_subscribers: newSubscribers,
     arrangements: count('date_arrangements'), interests: count('interests'), cdks_unused: get("SELECT COUNT(*) AS n FROM cdks WHERE status='unused'").n,
     moments: count('moments'), activities: count('activities'),
     paid_cents: paidCents, recharge_cents: rechargeCents, service_cents: paidCents - rechargeCents,

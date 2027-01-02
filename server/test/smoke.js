@@ -449,9 +449,10 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert(s.data.arrangements >= 2)
       // 动态看板：近 7 日趋势与待办直达口径
       assert.strictEqual(s.data.trend.length, 7)
-      assert(s.data.trend.every(d => d.date && d.day && typeof d.users === 'number' && typeof d.paid_orders === 'number'))
+      assert(s.data.trend.every(d => d.date && d.day && typeof d.users === 'number' && typeof d.new_subscribers === 'number'))
       assert.strictEqual(s.data.trend.reduce((a, d) => a + d.users, 0), 7, '近 7 日新增用户合计应等于总用户数')
-      assert(s.data.trend.reduce((a, d) => a + d.paid_orders, 0) === s.data.paid_orders, '近 7 日付费订单合计应等于总付费订单')
+      assert.strictEqual(s.data.trend.reduce((a, d) => a + d.new_subscribers, 0), s.data.new_subscribers, '近 7 日新增订阅者合计应等于总新增')
+      assert.strictEqual(s.data.active_subscribers, 1, '正式订阅者只统计有效订阅中的相亲者（去重，排除充值与红娘入驻订单）')
       assert.strictEqual(s.data.paid_cents, s.data.service_cents + s.data.recharge_cents, '实收 = 服务成交 + 礼遇值充值')
       assert.strictEqual(s.data.trend.reduce((a, d) => a + d.paid_cents, 0), s.data.paid_cents, '近 7 日实收合计应等于总实收')
       assert(Array.isArray(s.data.todos))
