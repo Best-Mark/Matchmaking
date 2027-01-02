@@ -70,6 +70,14 @@ router.get('/workbench/cdks', ...MM, (req, res) =>
 router.post('/workbench/cdks', ...MM, asyncHandler((req, res) =>
   res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
 
+// 红娘榜单与等级标识（对外仅昵称/城市/等级/成功数，不含联系方式与收益）
+router.get('/rankings', guestReadable, (req, res) =>
+  res.json(require('../services/rankings').list({ city: req.query.city, limit: req.query.limit })))
+router.get('/rankings/me', authRequired, (req, res) =>
+  res.json({ badge: require('../services/rankings').ofUser(req.user.id) }))
+router.get('/rankings/:userId', guestReadable, (req, res) =>
+  res.json({ badge: require('../services/rankings').ofUser(req.params.userId) }))
+
 // 线下见面虚拟号码保护（功能入口，待服务商确定）
 router.post('/virtual-phone', authRequired, asyncHandler(async (req, res) =>
   res.json(await require('../services/providers').requestVirtualPhone(req.user.id, req.body || {}))))

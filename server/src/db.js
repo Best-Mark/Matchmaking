@@ -261,6 +261,22 @@ function migrate() {
     detail TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL
   );
+  -- 红娘榜单与等级快照：综合分=面约完成+互选+完成率按后台权重合成，等级由后台阈值自动评定（纯荣誉，不改佣金）
+  CREATE TABLE IF NOT EXISTS matchmaker_rankings (
+    user_id TEXT PRIMARY KEY,
+    city TEXT NOT NULL DEFAULT '',
+    met_count INTEGER NOT NULL DEFAULT 0,
+    mutual_count INTEGER NOT NULL DEFAULT 0,
+    arrangement_total INTEGER NOT NULL DEFAULT 0,
+    completion_rate REAL NOT NULL DEFAULT 0,
+    score REAL NOT NULL DEFAULT 0,
+    level_index INTEGER NOT NULL DEFAULT 0,
+    level_name TEXT NOT NULL DEFAULT '',
+    circle_size INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_mm_rank_score ON matchmaker_rankings(score DESC, updated_at ASC);
+  CREATE INDEX IF NOT EXISTS idx_mm_rank_city ON matchmaker_rankings(city, score DESC);
   CREATE TABLE IF NOT EXISTS config (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,
@@ -716,6 +732,16 @@ function migrate() {
     ['matchmaker_code_prefix', 'M'],
     ['matchmaker_code_seq', '3'],
     ['seeker_code_seq', '0'],
+    // 红娘榜单与等级（纯荣誉，不影响分销/佣金比例）
+    ['rank_enabled', '1'],
+    ['rank_weight_met', '0.5'],
+    ['rank_weight_mutual', '0.3'],
+    ['rank_weight_rate', '0.2'],
+    ['rank_level1_min', '0'], ['rank_level1_name', '初级红娘'],
+    ['rank_level2_min', '20'], ['rank_level2_name', '银牌红娘'],
+    ['rank_level3_min', '45'], ['rank_level3_name', '金牌红娘'],
+    ['rank_level4_min', '70'], ['rank_level4_name', '钻石红娘'],
+    ['rank_sync_minutes', '30'],
     ['matchmaker_fee_cents', '19900'],
     ['view_unlock_cents', '1990'],
     // 历史两级键仅做旧库继承基准，三级分销唯一真相源见下方 distribution_* 键

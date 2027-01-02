@@ -366,6 +366,12 @@
       </div>
     </template>
 
+    <div v-if="tab === 'rank'" class="card" style="margin-bottom:12px">
+      <div class="row-between" style="flex-wrap:wrap;gap:8px">
+        <div class="muted">修改权重或等级阈值保存后自动重算；也可按当前数据立即重算一次榜单与等级。</div>
+        <button class="btn btn-sm btn-ghost" :disabled="busy" @click="recalcRank">{{ busy ? '重算中…' : '立即重算榜单' }}</button>
+      </div>
+    </div>
     <ConfigFields v-if="activeGroup" :group="activeGroup" @saved="afterConfigSaved" />
       </div>
     </div>
@@ -408,6 +414,7 @@ const navGroups = [
   { label: '红娘与分销', items: [
     { k: 'matchmaker', label: '红娘入驻与 CDK', g: 'matchmaker' },
     { k: 'arrangement', label: '红娘面约见', g: 'arrangement' },
+    { k: 'rank', label: '红娘榜单与等级', g: 'rank' },
     { k: 'distribution', label: '三级分销层级', g: 'distribution' },
     { k: 'withdrawals', label: '提现审核' }
   ] },
@@ -470,6 +477,13 @@ const activeGroup = computed(() => {
   return g ? (groups.value.find(x => x.key === g) || null) : null
 })
 function afterConfigSaved() { load() }
+async function recalcRank() {
+  if (busy.value) return
+  busy.value = true
+  try { const r = await api.post('/admin/rank/recalc'); toast('已重算 ' + (r.count || 0) + ' 位红娘的榜单与等级') }
+  catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
 const arrangements = ref([])
 const activities = ref([]), act = ref({ title: '', city: '', address: '' })
 async function createAct() {

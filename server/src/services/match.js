@@ -315,6 +315,7 @@ function followupMutual(operator, activityId, { user_a, user_b }) {
     type: 'activity_mutual', title: '线下活动心动互选成功',
     body: '双方互选成功，已为中意建立联系，红娘将协助组织面约见', link: '/arrangements', ref_id: activityId
   })
+  require('./rankings').syncQuiet()
   return activityDetail(activityId, operator.id)
 }
 function pendingActivityFollowups(operator) {

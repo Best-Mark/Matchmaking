@@ -28,13 +28,17 @@ router.put('/config/:key', asyncHandler((req, res) => {
     oss.clearCache()
     if (key.startsWith('oss_') && key !== 'oss_sync_state') oss.clearOssSynced()
   }
+  if (key.startsWith('rank_')) require('../services/rankings').syncQuiet()
   res.json(r)
 }))
 router.post('/config/bulk', asyncHandler((req, res) => {
   const r = settings.bulkSave(req.body.items)
   oss.clearCache()
+  if ((req.body.items || []).some(it => it && String(it.key || '').startsWith('rank_'))) require('../services/rankings').syncQuiet()
   return res.json(r)
 }))
+router.get('/rank', (req, res) => res.json(require('../services/rankings').list({ limit: 100 })))
+router.post('/rank/recalc', (req, res) => res.json(require('../services/rankings').syncAll()))
 router.get('/providers', (req, res) => res.json({ items: settings.providerStatus(), oss: oss.status() }))
 router.post('/providers/probe/:key', asyncHandler(async (req, res) => {
   const key = String(req.params.key || '')

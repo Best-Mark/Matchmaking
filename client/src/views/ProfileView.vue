@@ -10,7 +10,7 @@
             <img v-if="data.brief.avatar" class="avatar" :src="data.brief.avatar" style="width:72px;height:72px" alt="" />
             <div v-else class="avatar" style="width:72px;height:72px">{{ (data.brief.nickname || '?').slice(0, 1) }}</div>
             <div>
-              <div style="font-size:20px;font-weight:600">{{ data.brief.nickname }} <span class="tag">未解锁</span><span v-if="data.fusion" class="tag tag-gray">{{ data.fusion.level_label }}</span></div>
+              <div style="font-size:20px;font-weight:600">{{ data.brief.nickname }} <span class="tag">未解锁</span><span v-if="rankBadge && rankBadge.enabled" class="tag">{{ rankBadge.level_name }}</span><span v-if="data.fusion" class="tag tag-gray">{{ data.fusion.level_label }}</span></div>
               <div class="muted">{{ genderLabel(data.brief.gender) }} · {{ data.brief.age || '?' }}岁 · {{ data.brief.city || '未填城市' }}</div>
             </div>
           </div>
@@ -37,7 +37,7 @@
             <img v-if="p.avatar" class="avatar" :src="p.avatar" :alt="p.nickname" style="width:72px;height:72px" />
             <div v-else class="avatar" style="width:72px;height:72px">{{ (p.nickname || '?').slice(0, 1) }}</div>
             <div>
-              <div style="font-size:20px;font-weight:600">{{ p.nickname }} <span v-if="p.vip_level >= 2" class="tag">SVIP</span><span v-else-if="p.vip_level === 1" class="tag">VIP</span><span v-if="p.fusion" class="tag tag-gray">{{ p.fusion.level_label }}</span></div>
+              <div style="font-size:20px;font-weight:600">{{ p.nickname }} <span v-if="p.vip_level >= 2" class="tag">SVIP</span><span v-else-if="p.vip_level === 1" class="tag">VIP</span><span v-if="rankBadge && rankBadge.enabled" class="tag">{{ rankBadge.level_name }}</span><span v-if="p.fusion" class="tag tag-gray">{{ p.fusion.level_label }}</span></div>
               <div class="muted">{{ ageOf(p.birth_year) }}岁 · {{ p.height || '?' }}cm · {{ p.city }}{{ p.district ? '·' + p.district : '' }}</div>
             </div>
           </div>
@@ -168,6 +168,7 @@ const guest = computed(() => !getToken())
 const data = ref(null), loading = ref(true), busy = ref(false), viewCost = ref(20), creditBalance = ref(0), commissionRate = ref(0.1)
 const guideOpen = ref(false), giftOpen = ref(false), selectedGift = ref(''), giftNote = ref('')
 const p = computed(() => data.value && !data.value.locked ? data.value.profile : null)
+const rankBadge = computed(() => (data.value && data.value.rank_badge) || null)
 const deep = computed(() => data.value && !data.value.locked ? data.value.deep_profile : null)
 const giftCatalog = computed(() => (data.value && data.value.gift_catalog) || [])
 const progress = computed(() => (data.value && data.value.gift_progress) || { total_credits: 0, current_level: 0, current_name: '', next_level: 0, next_name: '', next_credits: 0, levels: [] })

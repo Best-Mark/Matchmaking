@@ -9,6 +9,7 @@ const blur = require('./blur')
 const fusion = require('./fusion')
 const gifts = require('./gifts')
 const settings = require('./settings')
+const rankings = require('./rankings')
 
 // 深度档案字段：付费解锁可看基础清晰资料；深度档案由礼物递进权益逐级开放（运营/红娘始终可见）
 const DEEP_FIELDS = ['most_highlight', 'most_embarrassing', 'values_tags', 'lifestyle_tags',
@@ -71,10 +72,11 @@ function viewProfile(viewer, targetId) {
   const target = get('SELECT id,role,status FROM users WHERE id=?', [targetId])
   if (!target || target.status !== 'active') throw Object.assign(new Error('用户不存在'), { status: 404 })
   const gift_catalog = gifts.enabled() ? gifts.activeCatalog() : []
+  const rank_badge = target.role === 'matchmaker' ? rankings.ofUser(targetId) : null
   // 游客统一走脱敏摘要：不计算融合度、不下发原图与联系方式，登录引导由前端弹层承接
   if (!viewer || !viewer.id) {
     return {
-      locked: true, guest: true, brief: briefProfile(targetId, null), trust: trustProfile(targetId),
+      locked: true, guest: true, brief: briefProfile(targetId, null), trust: trustProfile(targetId), rank_badge,
       gift_catalog, gift_progress: null, deep_profile: null, can_request_date: false,
       fusion: null, vip_active: false, view_cost: credits.viewCost(), credit_balance: 0,
       tip: '登录后开通会员并消耗礼遇值可查看清晰照片与资料（不含联系方式）'
@@ -85,7 +87,7 @@ function viewProfile(viewer, targetId) {
   if (!canViewFullInfo(viewer, targetId)) {
     const vipActive = isVipActive(viewer)
     return {
-      locked: true, brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId),
+      locked: true, brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId), rank_badge,
       gift_catalog, gift_progress, deep_profile: null, can_request_date: false, gift_eligible,
       fusion: fusion.brief(viewer.id, targetId),
       vip_active: vipActive, view_cost: credits.viewCost(), credit_balance: credits.balanceOf(viewer.id),
@@ -99,7 +101,7 @@ function viewProfile(viewer, targetId) {
   const split = splitProfile(full, privileged)
   return {
     locked: false, profile: split.profile, deep_profile: split.deep_profile,
-    brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId), gift_catalog, gift_progress, gift_eligible,
+    brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId), rank_badge, gift_catalog, gift_progress, gift_eligible,
     fusion: fusion.brief(viewer.id, targetId),
     can_request_date: gift_progress.privileges.includes('date_request')
   }
@@ -172,6 +174,7 @@ function expressInterest(fromUser, { to_user, note }) {
     body: '有相亲者表达了中意，可由归属红娘组织面约见',
     link: '/arrangements', ref_id: id
   })
+  rankings.syncQuiet()
   return result
 }
 
@@ -378,6 +381,7 @@ function cancelArrangement(matchmakerId, id, reason = '') {
     type: 'arrangement_declined', title: '红娘面约见已取消',
     body: text, link: '/arrangements', ref_id: id
   })
+  rankings.syncQuiet()
   return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
 }
 
@@ -401,6 +405,7 @@ function finishArrangement(matchmakerId, id, { feedback = '' } = {}) {
     body: text || '红娘已记录面约反馈，双方可前往约见单查看进展',
     link: '/arrangements', ref_id: id
   })
+  rankings.syncQuiet()
   return decorateArrangement(get('SELECT * FROM date_arrangements WHERE id=?', [id]))
 }
 
@@ -443,6 +448,7 @@ function expireArrangements() {
     }
     n++
   }
+  if (n > 0) rankings.syncQuiet()
   return n
 }
 

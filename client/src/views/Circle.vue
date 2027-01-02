@@ -1,8 +1,11 @@
 <template>
   <div class="page">
-    <h2 class="title">相亲团</h2>
-    <div class="row" style="margin-bottom:12px">
-      <router-link to="/earnings" class="btn btn-sm btn-ghost">我的收益 ›</router-link>
+    <div class="row-between" style="flex-wrap:wrap;gap:8px">
+      <h2 class="title">相亲团</h2>
+      <div class="row" style="gap:8px">
+        <router-link v-if="rankBadge && rankBadge.enabled" to="/rankings" class="btn btn-sm btn-ghost">{{ rankBadge.level_name }} · 第 {{ rankBadge.rank }} 名 ›</router-link>
+        <router-link to="/earnings" class="btn btn-sm btn-ghost">我的收益 ›</router-link>
+      </div>
     </div>
     <div class="card">
       <div class="row-between"><span class="muted">我的红娘邀请码</span><strong>{{ inviteCode || '—' }}</strong></div>
@@ -105,7 +108,7 @@ import { ref, onMounted, inject } from 'vue'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 const toast = inject('toast')
-const busy = ref(false), inviteCode = ref(''), stats = ref({}), total = ref(0), items = ref([])
+const busy = ref(false), inviteCode = ref(''), stats = ref({}), total = ref(0), items = ref([]), rankBadge = ref(null)
 const stage = ref(''), keyword = ref('')
 const detailOpen = ref(false), detailBusy = ref(false), detailLoading = ref(false), detail = ref({})
 const progressOptions = [
@@ -164,6 +167,7 @@ onMounted(async () => {
     const d = await api.get('/auth/distribution')
     inviteCode.value = d.invite_code || ''
   } catch (e) { /* 邀请码取不到仍可由分享接口补齐 */ }
+  try { rankBadge.value = (await api.get('/match/rankings/me', undefined, { silentAuth: true })).badge || null } catch (e) { rankBadge.value = null }
   await load()
 })
 </script>

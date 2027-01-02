@@ -110,8 +110,12 @@
 | POST | /workbench/arrangements/:id/finish | 红娘/管理员 | 记录面约反馈闭环 |
 | GET/POST | /workbench/cdks | 红娘/管理员 | CDK 列表 / 发放 |
 | GET | /workbench/distribution | 红娘/管理员 | 分销数据 |
+| GET | /workbench/circle/:userId/profile | 红娘/管理员 | 仅自己相亲团成员的资料完整度、缺项清单与核心婚恋资料（归属隔离） |
 | GET/POST | /workbench/invitees | 红娘/管理员 | 相亲团成员名单与注册进度（GET 支持 `stage`/`keyword` 筛选，返回各阶段统计与徽章步骤；C 端对应 `/circle`） |
 | GET/POST | /workbench/withdrawals | 红娘/管理员 | 提现余额与记录 / 申请提现（事务内预占余额，账号脱敏展示） |
+| GET | /rankings | 游客可读 | 红娘榜单（`city` 同城/全站、`limit`），按面约完成+互选+完成率加权综合分倒序；仅返回昵称/城市/等级/成功数/相亲团人数，零联系方式与收益 |
+| GET | /rankings/me | 登录用户 | 我的红娘等级徽章与全站/同城名次（非红娘返回空） |
+| GET | /rankings/:userId | 游客可读 | 指定红娘的公开等级徽章（仅安全字段） |
 | POST | /virtual-phone | 登录用户 | 线下见面虚拟号码保护（功能入口） |
 | GET/POST | /activities | 游客可读 / 红娘 | 线下活动列表（游客可读）/创建 |
 | POST | /activities/:id/signup | 登录用户 | 报名活动 |
@@ -161,7 +165,7 @@
 | POST | /certificates/:id/revoke | 撤销未使用的结业编号 |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/rank`（榜单快照）、POST `/rank/recalc`（按当前权重与阈值立即重算榜单与等级）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
 
 ## 后台自动更新 `/api/admin/update`（`is_admin`）
 | 方法 | 路径 | 说明 |

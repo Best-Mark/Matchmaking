@@ -95,6 +95,25 @@ const GROUPS = [
     ]
   },
   {
+    key: 'rank', label: '红娘榜单与等级',
+    hint: '综合分 =（面约完成数×权重 + 互选对数×权重 + 面约完成率×权重）÷ 权重之和，满分 100；面约完成取双方归属红娘各记 1 次，互选对数含双向中意与线下活动互选，完成率=已面约÷已结单约见单（0=不自动结单时按已记录统计）。等级按综合分达到的阈值自动升降，纯荣誉展示，不改变任何分佣或佣金比例；修改权重或阈值后即时重算。',
+    fields: [
+      { key: 'rank_enabled', label: '启用红娘榜单与等级展示', type: 'switch' },
+      { key: 'rank_weight_met', label: '面约完成数权重（0~1）', type: 'number' },
+      { key: 'rank_weight_mutual', label: '互选对数权重（0~1）', type: 'number' },
+      { key: 'rank_weight_rate', label: '面约完成率权重（0~1）', type: 'number' },
+      { key: 'rank_level1_min', label: '初级红娘最低综合分', type: 'number', hint: '须为非负且不超过 100' },
+      { key: 'rank_level1_name', label: '初级红娘等级名称', type: 'text' },
+      { key: 'rank_level2_min', label: '第二档最低综合分', type: 'number', hint: '须高于上一档且不超过 100' },
+      { key: 'rank_level2_name', label: '第二档等级名称', type: 'text' },
+      { key: 'rank_level3_min', label: '第三档最低综合分', type: 'number', hint: '须高于上一档且不超过 100' },
+      { key: 'rank_level3_name', label: '第三档等级名称', type: 'text' },
+      { key: 'rank_level4_min', label: '最高档最低综合分', type: 'number', hint: '须高于上一档且不超过 100' },
+      { key: 'rank_level4_name', label: '最高档等级名称', type: 'text' },
+      { key: 'rank_sync_minutes', label: '榜单自动刷新间隔（分钟，0=每次读取实时重算）', type: 'number' }
+    ]
+  },
+  {
     key: 'arrangement', label: '红娘面约见',
     hint: '红娘发起面约见后，全量节点写入约见单流水并通知双方：发起 → 双方红娘确认 → 排定时间地点 → 面约反馈。各环节超时按下列时限自动关闭或结单（0=不自动处理），仅流程兜底，不涉及资金结算与抽佣；约见单列表与流水在本页下方查看。',
     fields: [
@@ -489,7 +508,9 @@ function prettyJson(s) {
 const CODE_PREFIX = { plans: 'plan', credit_recharge_packs: 'pack', gift_catalog: 'gift' }
 // 比例类参数后台保存即限幅，杜绝写入 2 倍抽佣等脏值
 const RATE_MAX = {
-  distribution_level1_rate: 1, distribution_level2_rate: 1, distribution_level3_rate: 1,
+  distribution_level1_rate: 1, distribution_level2_rate: 1,   distribution_level3_rate: 1,
+  rank_weight_met: 1, rank_weight_mutual: 1, rank_weight_rate: 1,
+  rank_level1_min: 100, rank_level2_min: 100, rank_level3_min: 100, rank_level4_min: 100,
   seeker_distribution_rate: 1, withdraw_fee_rate: 1,
   gift_tip_commission_rate: 0.5, gift_settle_commission_rate: 0.5, commission_settle_fee_rate: 0.5
 }
@@ -513,7 +534,7 @@ function normalizeCodes(key, rawJson) {
   return JSON.stringify(out)
 }
 
-function set(key, rawValue, { allowNew = false, clear = false } = {}) {
+function set(key, rawValue, { allowNew = false, clear = false, rankCheck = true } = {}) {
   const f = FIELD_MAP[key]
   if (!f) {
     if (!allowNew) throw Object.assign(new Error('配置项不存在'), { status: 404 })
@@ -603,6 +624,19 @@ function set(key, rawValue, { allowNew = false, clear = false } = {}) {
       }
       v = JSON.stringify([...new Set(arr.map(Number))].sort((a, b) => a - b))
     }
+    if (rankCheck && /^rank_level[1-4]_min$/.test(key)) {
+      const idx = Number(key.slice(10, 11))
+      const mins = [1, 2, 3, 4].map(i => Number(cfg('rank_level' + i + '_min', i === 1 ? '0' : String((i - 1) * 25))))
+      mins[idx - 1] = Number(v)
+      if (mins.some((m, i) => i > 0 && m <= mins[i - 1])) {
+        throw Object.assign(new Error('等级最低综合分须逐档递增'), { status: 400 })
+      }
+    }
+    if (/^rank_level[1-4]_name$/.test(key)) {
+      const name = String(v || '').trim().slice(0, 20)
+      if (!name) throw Object.assign(new Error('等级名称不能为空'), { status: 400 })
+      v = name
+    }
     // 掩码值或空输入不覆盖库中旧密钥；显式清除才可清空
     if (isSecret(key) && !clear && (v === '******' || v === '')) return { ok: true, key, kept: true }
     run('INSERT INTO config(key,value,updated_at) VALUES(?,?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at', [key, v, now()])
@@ -614,7 +648,16 @@ function set(key, rawValue, { allowNew = false, clear = false } = {}) {
 
 function bulkSave(items) {
   if (!Array.isArray(items)) throw Object.assign(new Error('参数格式无效'), { status: 400 })
-  for (const it of items) set(it.key, it.value)
+  const overrides = {}
+  for (const it of items) if (it && /^rank_level[1-4]_min$/.test(it.key)) overrides[it.key] = Number(it.value)
+  if (Object.keys(overrides).length) {
+    const mins = [1, 2, 3, 4].map(i => overrides['rank_level' + i + '_min'] !== undefined
+      ? overrides['rank_level' + i + '_min'] : Number(cfg('rank_level' + i + '_min', i === 1 ? '0' : String((i - 1) * 25))))
+    if (mins.some((m, i) => !Number.isFinite(m) || m < 0 || m > 100) || mins.some((m, i) => i > 0 && m <= mins[i - 1])) {
+      throw Object.assign(new Error('等级最低综合分须逐档递增且不超过 100'), { status: 400 })
+    }
+  }
+  for (const it of items) set(it.key, it.value, { rankCheck: false })
   return list()
 }
 

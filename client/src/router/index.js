@@ -9,6 +9,7 @@ const routes = [
   { path: '/feed', component: () => import('../views/Feed.vue'), meta: { guest: true } },
   { path: '/arrangements', component: () => import('../views/Arrangements.vue') },
   { path: '/activities', component: () => import('../views/Activities.vue'), meta: { guest: true } },
+  { path: '/rankings', component: () => import('../views/Rankings.vue'), meta: { guest: true } },
   { path: '/notifications', component: () => import('../views/Notifications.vue') },
   { path: '/me', component: () => import('../views/Me.vue'), meta: { guest: true } },
   { path: '/me/account', component: () => import('../views/AccountProfile.vue') },

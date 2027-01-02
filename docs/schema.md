@@ -45,6 +45,7 @@
 | `institution_admins` | 机构独立管理员账号：institution_id, phone(UNIQUE), password_hash, name, status, last_login_at；签发 `kind=institution` 独立令牌，绝不混入用户/后台鉴权 |
 | `certificate_numbers` | 机构发放的结业编号：institution_id, code(UNIQUE), student_name, status(unused/used/revoked), issued_by, issued_at, used_by(部分唯一索引，一码仅对应一个红娘), used_at, revoked_at, expires_at, note；发号按后台日/周/月时段配额（`certificate_quota_period`/`certificate_quota_limit`）拦截，编号即凭证、核验即唯一核销自动准入 |
 | `matchmaker_credentials` | 结业编号核销留痕：user_id, institution_id/name, certificate_no, status='approved', review_note='结业编号核验通过', reviewed_at；入驻闸门读此表 approved 记录 |
+| `matchmaker_rankings` | user_id(PK), city, met_count, mutual_count, arrangement_total, completion_rate, score, level_index, level_name, circle_size, updated_at；综合分 =（面约完成数×`rank_weight_met` + 互选对数×`rank_weight_mutual` + 面约完成率×`rank_weight_rate`）÷ 权重之和，上限 100；互选对数含双向中意与线下活动互选，完成率=已面约÷已结单约见；等级按四档后台阈值（`rank_level1..4_min/name`）自动升降；启动/约见结单/互选/后台改配置时幂等重算，读取超 `rank_sync_minutes` 自动刷新；纯荣誉展示，不改变分销层级与佣金比例 |
 | `cdks` | code, batch, role_target, status(unused/used), max_uses, used_count, expires_at, issuer_id, used_by, used_at |
 | `commissions` | agent_id, from_user_id, order_id, amount_cents, platform_fee_cents, net_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`/`seeker_distribution`), `level`(0=相亲者分销,1/2/3=红娘三级), status, 按 `(order_id,agent_id,kind)` 幂等；净额 `net_cents = amount_cents - platform_fee_cents` 计入可提现余额 |
 

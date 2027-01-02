@@ -1,6 +1,9 @@
 <template>
   <div class="page">
-    <h2 class="title">红娘工作台</h2>
+    <div class="row-between" style="flex-wrap:wrap;gap:8px">
+      <h2 class="title">红娘工作台</h2>
+      <router-link v-if="rankBadge && rankBadge.enabled" to="/rankings" class="btn btn-sm btn-ghost">{{ rankBadge.level_name }} · {{ rankBadge.score }} 分 · 第 {{ rankBadge.rank }} 名 ›</router-link>
+    </div>
     <TodosCard :todos="overview.todos || []" title="今日待办" subtitle="复核、约见与相亲团待跟进事项，点选直达"
       empty-text="今日没有待办，可以去发现页看看新成员" />
     <div class="row wb-summary">
@@ -127,7 +130,7 @@ const tabs = [
   { k: 'candidates', label: '候选' }
 ]
 const tab = ref(tabs.some(t => t.k === route.query.tab) ? route.query.tab : 'interests')
-const overview = ref({}), busy = ref(false), items = ref([]), loading = ref(false), loadError = ref('')
+const overview = ref({}), busy = ref(false), items = ref([]), loading = ref(false), loadError = ref(''), rankBadge = ref(null)
 const sheet = reactive({ open: false, title: '', fields: [], initial: {}, submitText: '保存', validate: null, action: null })
 const stage = ref(''), stageOptions = [
   { value: '', label: '全部阶段' }, { value: 'registered', label: '注册' }, { value: 'active', label: '活跃' },
@@ -154,6 +157,7 @@ function statusText(s) { return STATUS_TEXT[s] || s }
 function aStatus(s) { return { pending: '待双红娘确认', confirmed: '已确认', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 async function loadOverview() {
   try { overview.value = await api.get('/match/workbench/overview') } catch (e) { console.warn('[workbench] overview failed', e.message) }
+  try { rankBadge.value = (await api.get('/match/rankings/me', undefined, { silentAuth: true })).badge || null } catch (e) { rankBadge.value = null }
 }
 async function switchTab(k) {
   if (busy.value || loading.value || tab.value === k) return

@@ -1854,6 +1854,53 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(crossView.data.locked, true, '非归属红娘完整资料权限应收敛为脱敏摘要')
       assert(crossView.data.fusion === null)
     })
+    await test('红娘榜单与等级：综合分权重自动升降/同城全站/纯荣誉不改佣金/无敏感泄漏', async () => {
+      const db = require('../src/db')
+      const rankings = require('../src/services/rankings')
+      const anon = await call('GET', '/match/rankings')
+      assert.strictEqual(anon.status, 200)
+      assert.strictEqual(anon.data.enabled, true)
+      assert(anon.data.items.length >= 2, '应至少有两名上榜红娘')
+      assert.strictEqual(anon.data.tiers.length, 4)
+      assert(anon.data.items.every((x, i, arr) => i === 0 || arr[i - 1].score >= x.score), '榜单按综合分倒序')
+      assertNoContact(anon.data, '红娘榜单')
+      assert(!JSON.stringify(anon.data).includes('credit_balance'))
+      assert(!JSON.stringify(anon.data).includes('commission'))
+      const recalc = await call('POST', '/admin/rank/recalc', {}, tad)
+      assert.strictEqual(recalc.status, 200)
+      assert.strictEqual(recalc.data.count, db.get("SELECT COUNT(*) AS n FROM users WHERE role='matchmaker' AND status='active'").n)
+      const me = await call('GET', '/match/rankings/me', undefined, tm1)
+      assert.strictEqual(me.status, 200)
+      assert(me.data.badge && me.data.badge.rank >= 1 && me.data.badge.level_name)
+      assert.strictEqual(me.data.badge.user_id, M1.data.user.id)
+      // 后台改权重/阈值即时重算；纯荣誉不影响资金台账与佣金比例
+      const feesBefore = db.get('SELECT COUNT(*) AS n FROM platform_fees').n
+      const oldMin = db.get("SELECT value FROM config WHERE key='rank_level2_min'").value
+      assert.strictEqual((await call('PUT', '/admin/config/rank_level1_min', { value: '50' }, tad)).status, 400, '等级阈值须逐档递增')
+      const put = await call('PUT', '/admin/config/rank_level2_min', { value: '1' }, tad)
+      assert.strictEqual(put.status, 200, JSON.stringify(put.data))
+      const after = rankings.ofUser(M1.data.user.id)
+      assert(after.level_index >= 2 && after.score >= 1, '降低第二档门槛后应自动升级')
+      assert.strictEqual(db.get('SELECT COUNT(*) AS n FROM platform_fees').n, feesBefore, '等级升降不产生任何资金台账')
+      assert.strictEqual((await call('PUT', '/admin/config/rank_level2_min', { value: oldMin }, tad)).status, 200)
+      // 同城榜名次与城市过滤
+      const cities = anon.data.cities || []
+      if (cities.length) {
+        const cityRank = await call('GET', '/match/rankings?city=' + encodeURIComponent(cities[0]))
+        assert(cityRank.data.items.length > 0)
+        assert(cityRank.data.items.every(x => x.city === cities[0] && x.city_rank >= x.rank))
+      }
+      // 关闭展示后 C 端返空，等级标识也关闭
+      assert.strictEqual((await call('PUT', '/admin/config/rank_enabled', { value: '0' }, tad)).status, 200)
+      assert.strictEqual((await call('GET', '/match/rankings')).data.items.length, 0)
+      assert.strictEqual((await call('GET', '/match/rankings/me', undefined, tm1)).data.badge.enabled, false)
+      assert.strictEqual((await call('PUT', '/admin/config/rank_enabled', { value: '1' }, tad)).status, 200)
+      // 红娘个人资料带等级徽章且无联系方式
+      const mmProfile = await call('GET', '/profile/' + M1.data.user.id, undefined, ta)
+      assert.strictEqual(mmProfile.status, 200)
+      assert(mmProfile.data.rank_badge && mmProfile.data.rank_badge.level_name)
+      assertNoContact(mmProfile.data.rank_badge, '红娘等级徽章')
+    })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {
     server.close()

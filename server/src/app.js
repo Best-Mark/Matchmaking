@@ -163,6 +163,7 @@ if (require.main === module || process.env.START_SERVER === '1') {
       ' commit=' + updater.runningCommit() + ' v' + updater.currentVersion())
     if (updater.needsRestart()) console.warn('[matchmaking] 磁盘代码已更新但运行进程仍是旧 commit，请在后台重启服务或执行 pm2 restart matchmaking')
     updater.startAutoUpdateLoop()
+    try { require('./services/rankings').syncQuiet() } catch (e) { console.error('[matchmaking] 榜单初始化失败:', e.message) }
     listenUnixSocket()
   })
 }

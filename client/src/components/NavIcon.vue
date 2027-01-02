@@ -18,6 +18,7 @@ const ICONS = {
   workbench: ['M4 7h16', 'M4 12h16', 'M4 17h16', 'M9 5v4', 'M15 10v4', 'M10 15v4'],
   circle: ['M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z', 'M3 19a6 6 0 0 1 12 0', 'M17 7a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z', 'M16 13a5 5 0 0 1 5 5'],
   earnings: ['M4 7a2 2 0 0 1 2-2h11a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7Z', 'M15 12h5', 'M17 9v6'],
+  rankings: ['M8 21h8', 'M12 17v4', 'M7 4h10v5a5 5 0 0 1-10 0V4Z', 'M7 6H4v2a3 3 0 0 0 3 3', 'M17 6h3v2a3 3 0 0 1-3 3'],
   admin: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z']
 }
 const props = defineProps({ name: String, fallback: { type: String, default: '' }, size: { type: Number, default: 22 } })
