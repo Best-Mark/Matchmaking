@@ -247,6 +247,7 @@ function createActivity({ title, city, address, start_at, capacity, fee_cents })
   return get('SELECT * FROM activities WHERE id=?', [id])
 }
 function signupActivity(userId, activityId) {
+  require('./verify-expiry').assertRealnameUsable(userId, '报名线下活动')
   const a = get('SELECT * FROM activities WHERE id=?', [activityId])
   if (!a) throw Object.assign(new Error('活动不存在'), { status: 404 })
   const n = get('SELECT COUNT(*) AS n FROM activity_signups WHERE activity_id=?', [activityId]).n

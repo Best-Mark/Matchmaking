@@ -149,6 +149,7 @@ function settleAll() {
 // 发起直接约见申请：须累计礼物达「约见资格」档位，不再预扣赠礼（礼物已即时结算）
 function create(fromUser, { to_user, note, meeting_at, meeting_place } = {}) {
   settleAll()
+  require('./verify-expiry').assertRealnameUsable(fromUser.id, '发起直接约见')
   if (!gifts.enabled()) throw Object.assign(new Error('礼物打赏暂未开放，暂不可发起直接约见'), { status: 403 })
   if (!to_user || to_user === fromUser.id) throw Object.assign(new Error('约见对象无效'), { status: 400 })
   const target = get("SELECT id FROM users WHERE id=? AND role='seeker' AND status='active'", [to_user])

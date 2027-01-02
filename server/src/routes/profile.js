@@ -40,6 +40,21 @@ router.post('/ocr', authRequired, asyncHandler(async (req, res) => {
 router.post('/verifications', authRequired, asyncHandler(async (req, res) =>
   res.status(201).json(await profile.submitVerification(req.user.id, req.body || {}))))
 router.get('/verifications/mine', authRequired, (req, res) => res.json({ items: profile.myVerifications(req.user.id) }))
+router.get('/verifications/expiry', authRequired, (req, res) => {
+  const ve = require('../services/verify-expiry')
+  const map = ve.effectiveMap(req.user.id)
+  const types = {}
+  for (const k of ve.TYPES) {
+    const e = map[k]
+    types[k] = e ? {
+      state: e.state, expired: e.expired, expires_at: e.expires_at ? String(e.expires_at).slice(0, 10) : '',
+      expires_source: e.expires_source, id_expiry: e.id_expiry, days_left: e.days_left,
+      grace_until: e.grace_until ? String(e.grace_until).slice(0, 10) : '', renewed_from: e.renewed_from,
+      update_hint: e.expired ? '认证已到期，请更新材料以恢复认证标识' : (e.state === 'expiring' ? '即将到期，可提前更新材料' : '')
+    } : null
+  }
+  res.json({ enabled: ve.enabled(), advance_days: ve.advanceDays(), grace_days: ve.graceDays(), types })
+})
 router.get('/visits', authRequired, (req, res) => res.json(profile.myVisits(req.user.id, vipLevel(req.user) >= 1)))
 router.get('/unlocks', authRequired, (req, res) => res.json({ items: access.myUnlocks(req.user.id) }))
 router.post('/block/:id', authRequired, (req, res) => res.json(profile.blockUser(req.user.id, req.params.id)))

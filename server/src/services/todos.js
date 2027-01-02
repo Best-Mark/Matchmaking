@@ -1,6 +1,6 @@
 'use strict'
 // 个人中心与红娘工作台「今日待办 + 收益概览」唯一真相源：只给可行动项，不堆后台运营职能
-const { get } = require('../db')
+const { get, all } = require('../db')
 const { isVipActive } = require('../utils/helpers')
 const settings = require('./settings')
 const credits = require('./credits')
@@ -39,6 +39,17 @@ function seekerOverview(userId) {
   if (interestCnt > 0) todos.push(item('interests', '中意等待红娘安排', '表达中意后由双方归属红娘组织面约见', '/arrangements?tab=interests', '查看中意', 'normal', interestCnt))
   if (pendingVerify > 0) todos.push(item('verify_pending', '实名材料审核中', '认证材料已提交，通过后会点亮认证勋章', '/me/profile', '查看认证', 'normal', pendingVerify))
   if (rejectedVerify > 0) todos.push(item('verify_rejected', '认证材料需重新提交', '请按审核意见补充清晰的证件照片', '/me/profile', '重新提交', 'high', rejectedVerify))
+  const ve = require('./verify-expiry')
+  const trust = require('./profile').trustProfile(userId)
+  if (trust.expired_count > 0) {
+    const blocked = ve.effectiveOf(userId, 'realname')
+    todos.push(item('verify_expired', '认证已到期·需更新材料', blocked && blocked.state === 'blocked'
+      ? '实名认证已超过宽限期，发起直接约见、报名线下活动与红娘入驻核验已暂停；更新认证材料后自动恢复'
+      : '到期认证标识已暂不可展示，已购会员、礼遇值与进行中的约见不受影响；原地提交新认证材料即可恢复',
+    '/me/profile', '去更新材料', 'high', trust.expired_count))
+  } else if (trust.expiring_count > 0) {
+    todos.push(item('verify_expiring', '认证即将到期', '可提前更新认证材料，避免到期后认证标识灰显', '/me/profile', '去更新材料', 'normal', trust.expiring_count))
+  }
   if (!vipActive) todos.push(item('vip_expired', u.vip_expires_at ? '会员已到期' : '尚未开通会员', '开通会员后可用礼遇值查看清晰照片与完整资料（不含联系方式）', '/me/membership', '开通会员', 'high'))
   else if (vipDays > 0 && vipDays <= 7) todos.push(item('vip_soon', `会员将在 ${vipDays} 天后到期`, '及时续费可继续查看清晰资料并获赠礼遇值', '/me/membership', '去续费', 'normal'))
   if (vipActive && canView < 1 && u.vip_expires_at) todos.push(item('credits_low', '礼遇值不足，暂不能查看新资料', `查看一位相亲者资料需 ${viewCost} 礼遇值，充值后立即继续`, '/me?recharge=1', '去充值', 'normal'))
@@ -88,6 +99,12 @@ function matchmakerOverview(user) {
       AND (COALESCE(p.completeness,0) < 60 OR NOT EXISTS(SELECT 1 FROM verifications v WHERE v.user_id=u.id AND v.status='approved'))`, [id]).n
   const followupCnt = match.pendingFollowups(user)
   const activityMutualCnt = settings.num('activity_followup_hours', 48) > 0 ? match.pendingActivityFollowups(user).length : 0
+  const ve = require('./verify-expiry')
+  const circleExpired = all("SELECT id FROM users WHERE agent_matchmaker_id=? AND role='seeker'", [id])
+    .filter(s => {
+      const e = ve.effectiveOf(s.id, 'realname')
+      return e && e.expired
+    }).length
 
   const todos = []
   if (activityMutualCnt > 0) todos.push(item('activity_mutual', '活动心动互选待建联回访', '双方现场互选成功，建立中意单后可组织面约见', '/activities', '去建联', 'high', activityMutualCnt))
@@ -98,6 +115,7 @@ function matchmakerOverview(user) {
   if (toFeedback > 0) todos.push(item('arr_feedback', '面约见待记录反馈', '见面后记录双方印象；超时未记录将自动结单', '/workbench?tab=arrangements', '去记录', 'normal', toFeedback))
   if (interestCnt > 0) todos.push(item('interests', '中意单待发起约见', '为达成中意的两位相亲者发起面约见', '/workbench?tab=interests', '去安排', 'normal', interestCnt))
   if (toFollow > 0) todos.push(item('circle_follow', '相亲团成员待跟进', '有成员尚未完善资料或未完成实名，可针对性引导', '/circle', '查看相亲团', 'normal', toFollow))
+  if (circleExpired > 0) todos.push(item('circle_verify_expired', '相亲团成员实名认证已到期', '可提醒成员在「婚恋资料」原地更新材料，恢复认证标识与相关能力', '/circle', '查看相亲团', 'high', circleExpired))
   if (unread > 0) todos.push(item('notifications', '有新的通知消息', '包含约见节点、认证与收益变动', '/notifications', '去查看', 'normal', unread))
   const rank = { high: 0, normal: 1 }
   todos.sort((a, b) => rank[a.level] - rank[b.level])

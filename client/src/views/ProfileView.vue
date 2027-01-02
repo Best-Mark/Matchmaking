@@ -94,6 +94,9 @@
             <span class="trust-mark" :class="'trust-' + c.status">{{ trustStatus(c.status) }}</span>
             <strong>{{ c.label }}</strong>
             <span v-if="c.method" class="muted trust-method">{{ c.method }}<template v-if="c.at"> · {{ c.at }}</template></span>
+            <span v-if="c.expires_at && (c.status === 'expired' || c.expiry_state === 'expiring')" class="muted trust-method">
+              {{ c.status === 'expired' ? '到期于 ' + c.expires_at + '，待更新' : '有效期至 ' + c.expires_at }}
+            </span>
           </div>
         </div>
         <div v-if="data.trust.official_agent" class="muted" style="margin-top:10px">
@@ -180,7 +183,7 @@ const canRequestDate = computed(() => !!(data.value && data.value.can_request_da
 const vipActive = computed(() => !!(data.value && data.value.vip_active))
 const lockedActionLabel = computed(() => guest.value ? '登录后解锁查看' : (!vipActive.value ? '开通会员解锁查看' : (creditBalance.value < viewCost.value ? '礼遇值不足 · 去充值' : '消耗 ' + viewCost.value + ' 礼遇值查看')))
 function genderLabel(g) { return g === 1 ? '男' : (g === 2 ? '女' : '性别未填') }
-function trustStatus(s) { return { approved: '已核验', pending: '审核中', declared: '已声明', missing: '未提交' }[s] || '未提交' }
+function trustStatus(s) { return { approved: '已核验', expired: '已到期·待更新', pending: '审核中', declared: '已声明', missing: '未提交' }[s] || '未提交' }
 function ageOf(y) { return y ? new Date().getFullYear() - y : '?' }
 function isShared(t) { return !!(p.value && p.value.fusion && (p.value.fusion.shared || []).includes(t)) }
 function photoTypeLabel(t) { return { closeup: '近身照', half: '半身照', full: '全身照', scene: '场景照' }[t] || '' }

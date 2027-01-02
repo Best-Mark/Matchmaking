@@ -182,6 +182,22 @@ const GROUPS = [
     ]
   },
   {
+    key: 'verify_expiry', label: '认证有效期与更新',
+    hint: '认证通过后按下表类型为每项材料设定有效期（天，0=长期有效）；实名认证如识别或填写了身份证到期日，则实际到期取「证件到期日」与「后台有效期」较早者。到期前提前提醒，到期后认证勋章灰显、诚信档案标记待更新，已购会员/礼遇值/已解锁资料/已约见单均不受影响；超过宽限期后暂停发起直接约见、报名线下活动与红娘入驻核验，用户在「婚恋资料」原地更新材料并通过后自动恢复。每日定时扫描并推送提醒。',
+    fields: [
+      { key: 'verify_expiry_enabled', label: '启用认证有效期管理', type: 'switch' },
+      { key: 'verify_idcard_expiry_enabled', label: '实名认证采用身份证到期日取早', type: 'switch' },
+      { key: 'verify_expiry_realname_days', label: '实名认证有效期（天，0=长期）', type: 'number' },
+      { key: 'verify_expiry_education_days', label: '学历认证有效期（天，0=长期）', type: 'number' },
+      { key: 'verify_expiry_occupation_days', label: '职业认证有效期（天，0=长期）', type: 'number' },
+      { key: 'verify_expiry_house_days', label: '房产认证有效期（天，0=长期）', type: 'number' },
+      { key: 'verify_expiry_car_days', label: '车辆认证有效期（天，0=长期）', type: 'number' },
+      { key: 'verify_expiry_asset_days', label: '资产认证有效期（天，0=长期）', type: 'number' },
+      { key: 'verify_advance_days', label: '到期前提前提醒天数', type: 'number' },
+      { key: 'verify_grace_days', label: '到期后宽限天数（0=到期即暂停）', type: 'number' }
+    ]
+  },
+  {
     key: 'points', label: '积分与成长',
     fields: [
       { key: 'point_signin', label: '每日签到积分', type: 'number' },

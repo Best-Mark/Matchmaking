@@ -88,7 +88,7 @@
             <div class="muted" style="margin-top:4px">照片 {{ (detail.photos || []).length }} 张<span v-if="detail.photo_types && detail.photo_types.length"> · {{ detail.photo_types.join('、') }}</span> · 信用等级：{{ detail.trust ? detail.trust.level_label : '—' }}</div>
             <div v-if="detail.trust && detail.trust.checks" style="margin-top:6px">
               <span v-for="k in detail.trust.checks" :key="k.key" class="tag"
-                :class="k.status === 'approved' || k.status === 'declared' ? '' : 'tag-gray'">{{ k.label }}：{{ checkLabel(k.status) }}</span>
+                :class="k.status === 'approved' || k.status === 'declared' ? '' : 'tag-gray'">{{ k.label }}：{{ checkLabel(k.status) }}<template v-if="k.status === 'expired' && k.expires_at">（{{ k.expires_at }}）</template></span>
             </div>
           </div>
           <div v-if="detail.crm" style="margin-top:12px">
@@ -127,7 +127,7 @@ function allTags(d) {
   return [...(d.values_tags || []), ...(d.lifestyle_tags || []), ...(d.partner_expect || [])]
 }
 function checkLabel(s) {
-  return { approved: '已核验', pending: '待复核', declared: '已声明', missing: '未填写' }[s] || '未填写'
+  return { approved: '已核验', expired: '已到期·待更新', pending: '待复核', declared: '已声明', missing: '未填写' }[s] || '未填写'
 }
 function apply(r) {
   items.value = r.items || []

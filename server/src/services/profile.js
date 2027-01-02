@@ -8,6 +8,7 @@ const notifications = require('./notifications')
 const photoCheck = require('./photo-check')
 const ocrService = require('./ocr')
 const fusion = require('./fusion')
+const verifyExpiry = require('./verify-expiry')
 const { withProvider } = require('../utils/http')
 
 const OPTION_FIELDS = {
@@ -92,9 +93,15 @@ function getProfile(userId) {
 
 // 认证勋章唯一口径：资料全量与未解锁摘要共用
 function badgesOf(userId) {
-  const badges = all('SELECT type FROM badges WHERE user_id=?', [userId]).map(b => ({ type: b.type, label: BADGE_LABELS[b.type] || b.type }))
-  const ver = all("SELECT type FROM verifications WHERE user_id=? AND status='approved'", [userId]).map(x => x.type)
-  for (const t of ver) if (!badges.some(b => b.type === t)) badges.push({ type: t, label: BADGE_LABELS[t] || t })
+  // 认证类勋章受有效期约束：到期即灰显，更新通过后自动恢复；会员等非认证勋章不受影响
+  const active = new Set(verifyExpiry.badgeTypes(userId))
+  const badges = all('SELECT type FROM badges WHERE user_id=?', [userId])
+    .filter(b => !verifyExpiry.TYPES.includes(b.type) || active.has(b.type))
+    .map(b => ({ type: b.type, label: BADGE_LABELS[b.type] || b.type }))
+  for (const t of active) if (!badges.some(b => b.type === t)) badges.push({ type: t, label: BADGE_LABELS[t] || t })
+  if (active.has('occupation') && !badges.some(b => b.type === 'name_enterprise')) {
+    badges.push({ type: 'name_enterprise', label: '企业认证' })
+  }
   return badges
 }
 
@@ -113,27 +120,38 @@ const SAFETY_TIPS = [
   '平台不提供投资理财、借贷或代收代付服务'
 ]
 function trustProfile(userId) {
-  const rows = all('SELECT type,status,ocr_status,reviewed_at FROM verifications WHERE user_id=?', [userId])
-  const approved = new Map(rows.filter(v => v.status === 'approved').map(v => [v.type, v]))
+  const rows = all('SELECT * FROM verifications WHERE user_id=?', [userId])
+  const effective = verifyExpiry.effectiveMap(userId)
   const pending = new Set(rows.filter(v => v.status === 'pending' || v.status === 'manual').map(v => v.type))
   const checks = TRUST_CHECKS.map(c => {
-    const a = approved.get(c.type)
+    const e = effective[c.type]
+    const a = e && e.row
+    const st = e || verifyExpiry.stateOf(null)
+    const expired = !!e && e.expired
     return {
       key: c.type, label: c.label,
-      status: a ? 'approved' : (pending.has(c.type) ? 'pending' : 'missing'),
+      status: expired ? 'expired' : (a ? 'approved' : (pending.has(c.type) ? 'pending' : 'missing')),
       method: a ? (a.ocr_status === 'done' ? '证件 OCR + 人工复核' : '人工复核') : '',
-      at: a && a.reviewed_at ? String(a.reviewed_at).slice(0, 10) : ''
+      at: a && a.reviewed_at ? String(a.reviewed_at).slice(0, 10) : '',
+      expires_at: st.expires_at ? String(st.expires_at).slice(0, 10) : '',
+      expiry_state: a ? st.state : '',
+      days_left: a ? st.days_left : null,
+      grace_until: st.grace_until ? String(st.grace_until).slice(0, 10) : '',
+      update_hint: expired ? '认证已到期，认证标识暂不可展示，请在「婚恋资料」更新材料' : (a && st.state === 'expiring' ? '即将到期，可提前更新材料' : '')
     }
   })
   const p = get('SELECT marital FROM profiles WHERE user_id=?', [userId])
   checks.push({ key: 'marital', label: '婚况声明', status: p && p.marital ? 'declared' : 'missing', method: '本人填写，见面前请再次确认', at: '' })
-  const count = approved.size
+  const count = checks.filter(c => c.status === 'approved').length
+  const expiringCount = checks.filter(c => c.status === 'approved' && c.expiry_state === 'expiring').length
+  const expiredCount = checks.filter(c => c.status === 'expired').length
   const level = count >= 2 ? 'trusted' : (count >= 1 ? 'verified' : 'basic')
   const agent = get(`SELECT u.id,u.nickname,u.invite_code,u.created_at FROM users u
     JOIN users s ON s.agent_matchmaker_id=u.id WHERE s.id=?`, [userId])
   return {
     level, level_label: { trusted: '多重核验', verified: '已实名核验', basic: '基础资料' }[level],
-    verified_count: count, checks,
+    verified_count: count, expiring_count: expiringCount, expired_count: expiredCount,
+    needs_update: expiredCount > 0, checks,
     official_agent: agent ? { id: agent.id, nickname: agent.nickname, invite_code: agent.invite_code, joined_at: agent.created_at } : null,
     safety_tips: SAFETY_TIPS
   }
@@ -307,10 +325,15 @@ function formatVerification(v) {
   delete safe.ocr_text
   delete safe.ocr_fields
   safe.ocr = { engine: v.ocr_engine || '', status: v.ocr_status || '', text: ocrService.redactText(v.ocr_text), fields }
+  const st = verifyExpiry.stateOf(v)
+  Object.assign(safe, {
+    expiry_state: st.state, expired: st.expired, days_left: st.days_left,
+    grace_until: st.grace_until, update_hint: st.expired ? '认证已到期，请更新材料以恢复认证标识' : ''
+  })
   return safe
 }
 
-async function submitVerification(userId, { type, real_name, id_no, material_url }) {
+async function submitVerification(userId, { type, real_name, id_no, material_url, id_expiry }) {
   if (!VERIFY_TYPES.includes(type)) throw Object.assign(new Error('认证类型不支持'), { status: 400 })
   ensureProfile(userId)
   const id = uid('v_')
@@ -327,6 +350,15 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
     if (!real_name && ocrFields.real_name) real_name = ocrFields.real_name
     if (!id_no && ocrFields.id_no) id_no = ocrFields.id_no
   }
+  // 证件有效期：用户手填严格校验，OCR 辅助抽取脏值静默忽略，绝不阻断提交
+  let idExpiry = ''
+  if (id_expiry !== undefined && id_expiry !== '') idExpiry = verifyExpiry.normExpiryInput(id_expiry)
+  else if (type === 'realname' && ocrFields.id_expiry) {
+    try { idExpiry = verifyExpiry.normExpiryInput(ocrFields.id_expiry) } catch (e) { idExpiry = '' }
+  }
+  const exp = verifyExpiry.computeExpiry(type, { idExpiry })
+  const prev = get(`SELECT id FROM verifications WHERE user_id=? AND type=? AND status='approved'
+    ORDER BY COALESCE(reviewed_at,created_at) DESC, rowid DESC LIMIT 1`, [userId, type])
   const mask = id_no ? String(id_no).replace(/^(.{4}).+(.{4})$/, '$1**********$2') : ''
   // 第三方 provider 桩：若后台启用并配置了核验服务则先走外部校验，失败不拖垮主流程，退回人工复核
   let provider = 'manual', result = ''
@@ -347,14 +379,16 @@ async function submitVerification(userId, { type, real_name, id_no, material_url
   // 本地审核优先：格式/校验位/生日性别一致性/资料一致性全部本地完成，明文身份证不落库
   const local = localAudit.auditVerification(getProfile(userId), { id, user_id: userId, type, real_name, id_no, material_url })
   const status = local.decision === 'manual' ? 'pending' : local.decision
+  const ts = now()
   tx(() => {
-    run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,review_note,ocr_engine,ocr_status,ocr_text,ocr_fields,created_at,reviewed_at)
-         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, status, String(real_name || '').slice(0, 40), mask,
+    run(`INSERT INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,provider_result,review_note,ocr_engine,ocr_status,ocr_text,ocr_fields,expires_at,expires_source,id_expiry,renewed_from,created_at,reviewed_at)
+         VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, [id, userId, type, status, String(real_name || '').slice(0, 40), mask,
       srcUrl, provider, result, local.reasons.join('；'), ocr.engine || '', ocr.status || '',
-      ocrService.redactText(ocr.text), JSON.stringify(ocrService.storedFields(ocrFields)), now(),
-      status === 'pending' ? null : now()])
+      ocrService.redactText(ocr.text), JSON.stringify(ocrService.storedFields(ocrFields)),
+      exp.expires_at, exp.expires_source, idExpiry, prev ? prev.id : '', ts,
+      status === 'pending' ? null : ts])
     if (status === 'approved') {
-      run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [userId, type, now()])
+      run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [userId, type, ts])
       // 实名通过后自动回填空缺的出生年份与性别，避免用户重复手填；用户已有值绝不覆盖
       if (type === 'realname') {
         const info = localAudit.idCardInfo(id_no)
@@ -388,17 +422,29 @@ function reviewVerification(reviewerId, id, { decision, note }) {
                        WHERE u.id=? AND (u.agent_matchmaker_id=? OR c.matchmaker_id=?)`, [v.user_id, reviewerId, reviewerId])
     if (!owned) throw Object.assign(new Error('无权审核非名下相亲者的认证'), { status: 403 })
   }
+  const ts = now()
+  const exp = decision === 'approved' ? verifyExpiry.computeExpiry(v.type, { idExpiry: v.id_expiry || '', at: ts }) : null
+  const renewedFrom = decision === 'approved' && !v.renewed_from
+    ? (get(`SELECT id FROM verifications WHERE user_id=? AND type=? AND id<>? AND status='approved'
+       ORDER BY COALESCE(reviewed_at,created_at) DESC, rowid DESC LIMIT 1`, [v.user_id, v.type, id]) || {}).id || ''
+    : (v.renewed_from || '')
   tx(() => {
-    run('UPDATE verifications SET status=?, review_note=?, reviewer_id=?, reviewed_at=? WHERE id=?',
-      [decision, String(note || '').slice(0, 300), reviewerId, now(), id])
     if (decision === 'approved') {
-      run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [v.user_id, v.type, now()])
-      if (v.type === 'occupation') run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [v.user_id, 'name_enterprise', now()])
+      run(`UPDATE verifications SET status=?, review_note=?, reviewer_id=?, reviewed_at=?,
+        expires_at=?, expires_source=?, id_expiry=?, renewed_from=? WHERE id=?`,
+        [decision, String(note || '').slice(0, 300), reviewerId, ts,
+          exp.expires_at, exp.expires_source, v.id_expiry || '', renewedFrom, id])
+      run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [v.user_id, v.type, ts])
+      if (v.type === 'occupation') run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [v.user_id, 'name_enterprise', ts])
+    } else {
+      run('UPDATE verifications SET status=?, review_note=?, reviewer_id=?, reviewed_at=? WHERE id=?',
+        [decision, String(note || '').slice(0, 300), reviewerId, ts, id])
     }
   })
+  const expiryTip = exp && exp.expires_at ? ('；有效期至 ' + exp.expires_at.slice(0, 10)) : ''
   notifications.push(v.user_id, {
     type: 'verification_reviewed', title: decision === 'approved' ? '认证已通过' : '认证未通过',
-    body: (VERIFY_TYPES[v.type] || v.type) + (note ? ('；审核备注：' + String(note).slice(0, 100)) : ''),
+    body: (VERIFY_TYPES[v.type] || v.type) + expiryTip + (note ? ('；审核备注：' + String(note).slice(0, 100)) : ''),
     link: '/me/profile', ref_id: id
   })
   return formatVerification(get('SELECT * FROM verifications WHERE id=?', [id]))
@@ -464,9 +510,10 @@ function missingItems(userId) {
   const tags = Array.isArray(p.tags) ? p.tags : jsonParse(p.tags, [])
   if (photos.length < 3) missing.push('生活照片（至少 3 张）')
   if (tags.length < 3) missing.push('个性标签（至少 3 个）')
-  if (!all("SELECT 1 FROM verifications WHERE user_id=? AND status='approved' LIMIT 1", [userId]).length) {
-    missing.push('证件实名认证')
-  }
+  const realname = verifyExpiry.effectiveOf(userId, 'realname')
+  if (!realname) missing.push('证件实名认证')
+  else if (realname.expired) missing.push('更新已到期的实名认证材料')
+  else if (realname.state === 'expiring') missing.push('实名认证即将到期，建议提前更新')
   return missing
 }
 

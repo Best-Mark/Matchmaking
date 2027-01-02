@@ -592,6 +592,11 @@ function migrate() {
   addColumnIfMissing('verifications', 'ocr_status', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('verifications', 'ocr_text', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('verifications', 'ocr_fields', "TEXT NOT NULL DEFAULT '{}'")
+  // 认证有效期与原地更新：expires_at 取「后台按类型有效期」与「身份证到期日」较早者；renewed_from 保留更新链
+  addColumnIfMissing('verifications', 'expires_at', "TEXT")
+  addColumnIfMissing('verifications', 'expires_source', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('verifications', 'id_expiry', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('verifications', 'renewed_from', "TEXT NOT NULL DEFAULT ''")
   // 红娘面约见流程跟踪：节点时刻、当前卡点超时截止、取消与超时归因
   addColumnIfMissing('date_arrangements', 'cancel_reason', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('date_arrangements', 'cancel_source', "TEXT NOT NULL DEFAULT ''")
@@ -787,6 +792,12 @@ function migrate() {
     ['local_audit_contact_leak', '1'],
     ['local_audit_sensitive_words', '1'],
     ['local_audit_sensitive_dict', JSON.stringify(['婚托','诈骗','裸聊','色情','刷单','办证','加微信','加V','私下联系','站外交易','兼职日结'])],
+    // 认证有效期与更新（默认实名 5 年、其余 3 年；身份证到期日取早；提前 30 天提醒、30 天宽限）
+    ['verify_expiry_enabled', '1'], ['verify_idcard_expiry_enabled', '1'],
+    ['verify_expiry_realname_days', '1825'], ['verify_expiry_education_days', '1095'],
+    ['verify_expiry_occupation_days', '1095'], ['verify_expiry_house_days', '1095'],
+    ['verify_expiry_car_days', '1095'], ['verify_expiry_asset_days', '1095'],
+    ['verify_advance_days', '30'], ['verify_grace_days', '30'],
     // 对象存储 OSS（默认本地，配置后自动切换阿里云/腾讯云，密钥只写不回显）
     ['oss_provider', 'local'], ['oss_region', ''], ['oss_bucket', ''],
     ['oss_access_key', ''], ['oss_secret_key', ''], ['oss_custom_domain', ''],

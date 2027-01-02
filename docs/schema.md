@@ -13,7 +13,7 @@
 
 | 表 | 说明 |
 |---|---|
-| `verifications` | type(realname/education/occupation/asset/house/car)、status(pending/approved/rejected)、`id_no_mask`（明文不落库）、material_url、provider、review_note、reviewer_id |
+| `verifications` | type(realname/education/occupation/asset/house/car)、status(pending/approved/rejected)、`id_no_mask`（明文不落库）、material_url、provider、review_note、reviewer_id、`expires_at`、`expires_source`(policy/id_card)、`id_expiry`（证件有效期或 `long_term`）、`renewed_from`（原地更新链上一条认证 id） |
 | `badges` | 本地审核或人工复核通过后授予的勋章（user_id, type） |
 | `local_audit_logs` | 本地审核全量日志（目标类型/ID、动作、原因列表、详情） |
 | `risk_logs` | 礼物打赏即时结算、存量约见预扣/退款、提现审核/打款、账目自检异常等风控与资金留痕（只读，绝不自动改账） |
@@ -63,6 +63,14 @@
 | `services/profile.js` | `values_tags`/`lifestyle_tags`/`partner_expect` 按后台 `profile_*_options` 白名单校验（每项最多 10 项）；`most_highlight`/`most_embarrassing` ≤300 字并纳入本地审核联系方式/敏感词检测；`calcCompleteness()` 计入结构化字段；选项字典由 `GET /api/meta` 与 `GET /api/profile/options` 下发 |
 | `services/fusion.js` | 融合度 0~100：价值观 0.35 + 生活方式 0.20 + 择偶期待 0.15 + 基础条件 0.20 + 资料与认证 0.10；缺数据给中性 50 不臆断；`brief()` 仅两位 `seeker` 之间返回等级与共同标签（C 端零分数），`full()` 提供精确分与逐项明细（红娘工作台） |
 | `services/photo-check.js` | 用户自标 `closeup`/`half`/`full`/`scene`；`sharp` 校验 JPG/PNG/WebP、最短边 ≥ 后台阈值（默认 300px）、拉普拉斯方差 ≥ 清晰度阈值（默认 12）；外部图片不可达或校验关闭只记 `checked:false` 不阻断资料保存；第三方视觉识别 `provider_photo_ai_*` 可插拔，结果仅作未标注项的 AI 建议 |
+
+## 认证有效期与原地更新
+
+| 项 | 说明 |
+|---|---|
+| `services/verify-expiry.js` | 唯一真相源：`computeExpiry()` 取后台按类型有效期（实名默认 1825 天、其余 1095 天，0=长期）与身份证到期日（`id_expiry`）较早者；`stateOf()` 按 `verify_advance_days`（默认 30）与 `verify_grace_days`（默认 30）实时推导 `valid/expiring/grace/blocked`；`badgeTypes()` 到期即灰显认证勋章；`assertRealnameUsable()` 仅实名超宽限期才以 403 `VERIFY_EXPIRED` 暂停发起直接约见、报名线下活动与红娘入驻资质核验；`scan()` 每小时幂等推送 `verify_expiring`/`verify_expired`/`verify_blocked` 系统通知 |
+| 权益分层 | 到期（含宽限）仅灰显勋章与诚信档案降级为「待更新」，不影响已购会员、礼遇值、已解锁资料与已约见单；原地提交新材料通过即恢复勋章与能力，旧记录留作历史并通过 `renewed_from` 保留更新链；后台「认证有效期与更新」同页管理有效期参数、到期名单与一键提醒 |
+| `services/ocr.js` | 身份证国徽面抽取有效期限（`YYYY-MM-DD` 或 `long_term`），提交认证时 OCR 辅助回填 `id_expiry`（手填值严格校验，OCR 脏值静默忽略不阻断提交） |
 
 ## 游客模式
 

@@ -316,15 +316,24 @@ async function main() {
       JSON.stringify(p.tags), JSON.stringify(p.photos), p.visible_nearby, p.privacy_zones, p.invisible, p.completeness,
       ts, JSON.stringify(p.values_tags), JSON.stringify(p.lifestyle_tags), JSON.stringify(p.partner_expect),
       p.most_highlight, p.most_embarrassing, JSON.stringify(p.photo_types), p.gift_tiers])
-    // 认证勋章与诚信档案（仅脱敏证件号，绝不落明文）
-    const verifyTypes = i < 8 ? ['realname'] : []
+    // 认证勋章与诚信档案（仅脱敏证件号，绝不落明文；后 3 位演示即将到期/宽限中/已暂停三种状态）
+    const verifyTypes = ['realname']
     if (i < 4) verifyTypes.push('education')
     if (i % 3 === 0) verifyTypes.push('occupation')
+    const demoExpiry = { 9: iso(day(10)), 10: iso(-day(10)), 11: iso(-day(60)) }[i] || ''
+    const ve = require('../server/src/services/verify-expiry')
     for (const type of verifyTypes) {
-      run(`INSERT OR IGNORE INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,review_note,created_at,reviewed_at,ocr_engine,ocr_status)
-        VALUES(?,?,?,'approved',?,?,?, 'local', '演示资料已核验', ?,?, 'local', 'done')`,
-      [uid('v_'), id, type, d.name, '5101**********' + String(1000 + i), '', iso(-day(20 - i)), iso(-day(19 - i))])
-      run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [id, type, iso(-day(19 - i))])
+      const reviewedAt = iso(-day(19 - i))
+      const exp = demoExpiry && type === 'realname'
+        ? { expires_at: demoExpiry, expires_source: 'policy' }
+        : ve.computeExpiry(type, { at: reviewedAt })
+      const expired = exp.expires_at && exp.expires_at < now()
+      run(`INSERT OR IGNORE INTO verifications(id,user_id,type,status,real_name,id_no_mask,material_url,provider,review_note,created_at,reviewed_at,ocr_engine,ocr_status,expires_at,expires_source)
+        VALUES(?,?,?,'approved',?,?,?, 'local', '演示资料已核验', ?,?, 'local', 'done',?,?)`,
+      [uid('v_'), id, type, d.name, '5101**********' + String(1000 + i), '', iso(-day(20 - i)), reviewedAt,
+        exp.expires_at || null, exp.expires_source || ''])
+      // 到期认证不发光有效勋章，诚信档案自动降级为「待更新」
+      if (!expired) run('INSERT OR IGNORE INTO badges(user_id,type,created_at) VALUES(?,?,?)', [id, type, reviewedAt])
     }
     // CRM 归属与跟进过程化
     const stage = d.vip ? 'paid' : (i % 4 === 0 ? 'met' : 'registered')

@@ -62,8 +62,9 @@
     <div v-else-if="tab === 'verifications'" class="card">
       <div v-if="!items.length" class="empty">暂无待人工复核材料</div>
       <div v-for="v in items" :key="v.id" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
-        <div class="row-between"><strong>{{ v.user?.nickname || v.user_id }}</strong><span class="tag">{{ v.type }}</span></div>
+        <div class="row-between"><strong>{{ v.user?.nickname || v.user_id }}</strong><span class="tag">{{ v.renewed_from ? '更新材料' : v.type }}</span></div>
         <div class="muted" style="margin:4px 0">{{ v.real_name }} {{ v.id_no_mask }}</div>
+        <div v-if="v.id_expiry || v.expires_at" class="muted" style="margin:4px 0">证件有效期：{{ v.id_expiry === 'long_term' || v.id_expiry === '长期' ? '长期' : (v.id_expiry || '—') }} · 审核通过后有效期至 {{ (v.expires_at || '').slice(0, 10) || '长期' }}</div>
         <div v-if="v.material_url" class="row" style="margin:6px 0">
           <a :href="v.material_url" target="_blank" rel="noopener" class="btn btn-ghost btn-sm">查看认证材料</a>
           <img :src="v.material_url" alt="认证材料" style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid var(--t-line)" />

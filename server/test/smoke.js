@@ -1901,6 +1901,69 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert(mmProfile.data.rank_badge && mmProfile.data.rank_badge.level_name)
       assertNoContact(mmProfile.data.rank_badge, '红娘等级徽章')
     })
+    await test('认证有效期：身份证到期日取早/到期灰显/宽限暂停/原地更新恢复/定时扫描幂等', async () => {
+      const db = require('../src/db')
+      const ve = require('../src/services/verify-expiry')
+      const EV = await call('POST', '/auth/register', {
+        phone: '13800009999', password: 'pass123456', nickname: '到期测试', agent_code: 'M0000024'
+      })
+      assert.strictEqual(EV.status, 200, JSON.stringify(EV.data))
+      const tev = EV.data.token, uev = EV.data.user.id
+      const mat = await uploadMaterial(tev)
+      const future = new Date(Date.now() + 200 * 86400000).toISOString().slice(0, 10)
+      const v = await call('POST', '/profile/verifications', {
+        type: 'realname', real_name: '韩梅', id_no: idCard('51010019960606001'),
+        id_expiry: future, material_url: mat
+      }, tev)
+      assert.strictEqual(v.status, 201, JSON.stringify(v.data))
+      assert.strictEqual(v.data.id_expiry, future)
+      assert.strictEqual(v.data.expires_source, 'id_card', '取身份证到期日与后台有效期较早者')
+      assert(v.data.expires_at && v.data.expires_at.slice(0, 10) === future)
+      const ex = await call('GET', '/profile/verifications/expiry', undefined, tev)
+      assert.strictEqual(ex.data.types.realname.state, 'valid')
+      // 修改到期时刻模拟时间推进：状态实时推导，无需后台改库状态列
+      const graceAt = new Date(Date.now() - 10 * 86400000).toISOString()
+      db.run('UPDATE verifications SET expires_at=? WHERE id=?', [graceAt, v.data.id])
+      const trust = await call('GET', '/profile/' + uev, undefined, tev)
+      assert.strictEqual(trust.data.trust.checks.find(c => c.key === 'realname').status, 'expired')
+      assert(!trust.data.profile.badges.some(b => b.type === 'realname'), '到期即灰显认证勋章')
+      const todos = await call('GET', '/auth/todos', undefined, tev)
+      assert(todos.data.todos.some(t => t.key === 'verify_expired'), '个人中心应出现更新材料待办')
+      assert.strictEqual(ve.scan().notified >= 1, true, '到期扫描应推送幂等提醒')
+      assert.strictEqual(ve.scan().notified, 0, '重复扫描不应重复提醒')
+      const adminList = await call('GET', '/admin/verify-expiry?state=grace', undefined, tad)
+      assert.strictEqual(adminList.status, 200)
+      assert(adminList.data.items.some(x => x.user_id === uev && x.state === 'grace'))
+      assert.strictEqual((await call('POST', '/admin/verify-expiry/remind', {}, tad)).status, 200)
+      // 超过宽限期：仅暂停依赖实名的动作，不碰已购权益
+      const blockedAt = new Date(Date.now() - 120 * 86400000).toISOString()
+      db.run('UPDATE verifications SET expires_at=? WHERE id=?', [blockedAt, v.data.id])
+      grantDateEligibility(uev, uc, 60)
+      const dd = await call('POST', '/access/direct-dates', { to_user: uc }, tev)
+      assert.strictEqual(dd.status, 403); assert.strictEqual(dd.data.code, 'VERIFY_EXPIRED')
+      const act = await call('POST', '/match/activities', { title: '到期暂停测试活动', city: '成都' }, tad)
+      assert.strictEqual(act.status, 201)
+      const signup = await call('POST', '/match/activities/' + act.data.id + '/signup', {}, tev)
+      assert.strictEqual(signup.status, 403); assert.strictEqual(signup.data.code, 'VERIFY_EXPIRED')
+      const cred = await call('POST', '/auth/credentials/verify', { code: 'MM-2026-000001' }, tev)
+      assert.strictEqual(cred.status, 403); assert.strictEqual(cred.data.code, 'VERIFY_EXPIRED')
+      // 原地更新：提交新材料通过即恢复勋章与能力，旧记录留作历史并保留更新链
+      const mat2 = await uploadMaterial(tev)
+      const renew = await call('POST', '/profile/verifications', {
+        type: 'realname', real_name: '韩梅', id_no: idCard('51010019960606001'),
+        id_expiry: '长期', material_url: mat2
+      }, tev)
+      assert.strictEqual(renew.status, 201, JSON.stringify(renew.data))
+      assert.strictEqual(renew.data.status, 'approved')
+      assert.strictEqual(renew.data.renewed_from, v.data.id, '保留原地更新链')
+      const after = await call('GET', '/profile/' + uev, undefined, tev)
+      assert(after.data.profile.badges.some(b => b.type === 'realname'), '更新通过即恢复认证勋章')
+      const dd2 = await call('POST', '/access/direct-dates', { to_user: uc }, tev)
+      assert.strictEqual(dd2.status, 201, JSON.stringify(dd2.data))
+      const signup2 = await call('POST', '/match/activities/' + act.data.id + '/signup', {}, tev)
+      assert.strictEqual(signup2.status, 200, JSON.stringify(signup2.data))
+      assertNoContact(after.data, '认证有效期链路')
+    })
     console.log(`\n[smoke] ${pass} passed, ${fail} failed`)
   } finally {
     server.close()

@@ -372,6 +372,27 @@
         <button class="btn btn-sm btn-ghost" :disabled="busy" @click="recalcRank">{{ busy ? '重算中…' : '立即重算榜单' }}</button>
       </div>
     </div>
+    <div v-if="tab === 'verify_expiry'" class="card" style="margin-bottom:12px">
+      <div class="row-between" style="flex-wrap:wrap;gap:8px">
+        <div>
+          <h3 class="title" style="font-size:16px">认证到期名单</h3>
+          <div class="muted" style="margin-top:4px">到期即灰显勋章与诚信档案降级，超宽限期才暂停直接约见、活动报名与红娘入驻核验；已购会员、礼遇值与已约见单不受影响</div>
+        </div>
+        <div class="row" style="gap:8px">
+          <BottomSelect v-model="expiryFilter" :options="expiryFilterOptions" style="width:140px" />
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="remindExpiry">{{ busy ? '发送中…' : '立即提醒' }}</button>
+        </div>
+      </div>
+      <div v-if="!expiryRows.length" class="muted" style="margin-top:10px">当前无符合条件的到期认证</div>
+      <div v-for="r in expiryRows" :key="r.id" class="row-between" style="padding:9px 0;border-bottom:1px solid var(--t-line)">
+        <div><strong>{{ r.nickname }}</strong><span class="muted"> · {{ r.type_label }} · {{ r.expires_at }}</span>
+          <div class="muted">{{ r.state === 'expiring' ? '剩 ' + r.days_left + ' 天' :
+            (r.state === 'grace' ? '已到期，宽限至 ' + r.grace_until : '已超过宽限期，相关能力已暂停') }}
+            · 来源：{{ r.expires_source === 'id_card' ? '身份证到期日' : '后台有效期' }}</div>
+        </div>
+        <span class="tag" :class="r.state === 'blocked' ? '' : 'tag-gray'">{{ expiryStateLabel(r.state) }}</span>
+      </div>
+    </div>
     <ConfigFields v-if="activeGroup" :group="activeGroup" @saved="afterConfigSaved" />
       </div>
     </div>
@@ -423,6 +444,7 @@ const navGroups = [
     { k: 'matching', label: '匹配融合度', g: 'matching' },
     { k: 'access', label: '游客与访问', g: 'access' },
     { k: 'audit', label: '本地审核与规则', g: 'local_audit' },
+    { k: 'verify_expiry', label: '认证有效期与更新', g: 'verify_expiry' },
     { k: 'disputes', label: '纠纷仲裁' }
   ] },
   { label: '系统与接入', items: [
@@ -484,6 +506,26 @@ async function recalcRank() {
   catch (e) { toast(e.message) }
   finally { busy.value = false }
 }
+const expiryRows = ref([]), expiryFilter = ref('')
+const expiryFilterOptions = [
+  { value: '', label: '全部状态' }, { value: 'expiring', label: '即将到期' },
+  { value: 'grace', label: '宽限中' }, { value: 'blocked', label: '已暂停' }
+]
+function expiryStateLabel(s) { return { expiring: '即将到期', grace: '宽限中', blocked: '已暂停', valid: '有效' }[s] || s }
+async function loadExpiry() {
+  const r = await api.get('/admin/verify-expiry', { state: expiryFilter.value })
+  expiryRows.value = r.items || []
+}
+async function remindExpiry() {
+  if (busy.value) return
+  busy.value = true
+  try {
+    const r = await api.post('/admin/verify-expiry/remind')
+    toast('已发送 ' + (r.notified || 0) + ' 条到期提醒'); await loadExpiry()
+  } catch (e) { toast(e.message) }
+  finally { busy.value = false }
+}
+watch(expiryFilter, () => { if (tab.value === 'verify_expiry') loadExpiry().catch(e => toast(e.message)) })
 const arrangements = ref([])
 const activities = ref([]), act = ref({ title: '', city: '', address: '' })
 async function createAct() {
@@ -595,6 +637,8 @@ async function load() {
     } else if (tab.value === 'audit') {
       audits.value = (await api.get('/admin/audit-logs')).items || []
       moments.value = (await api.get('/admin/moments')).items || []
+    } else if (tab.value === 'verify_expiry') {
+      await loadExpiry()
     } else if (tab.value === 'withdrawals') {
       withdrawals.value = (await api.get('/admin/withdrawals')).items || []
     } else if (tab.value === 'disputes') {

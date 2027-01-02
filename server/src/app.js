@@ -152,6 +152,16 @@ if (require.main === module || process.env.START_SERVER === '1') {
   expireJob()
   const timer = setInterval(expireJob, 5 * 60 * 1000)
   if (typeof timer.unref === 'function') timer.unref()
+  // 启动自愈：认证到期定时扫描与幂等提醒（更新材料后自动恢复权益，绝不触及订单/礼遇值/会员）
+  const verifyJob = () => {
+    try {
+      const r = require('./services/verify-expiry').scan()
+      if (r.notified > 0) console.log('[matchmaking] verify expiry notices:', r.notified)
+    } catch (e) { console.error('[matchmaking] verify expiry scan failed:', e.message) }
+  }
+  verifyJob()
+  const verifyTimer = setInterval(verifyJob, 60 * 60 * 1000)
+  if (typeof verifyTimer.unref === 'function') verifyTimer.unref()
   // 启动自愈：只读账目守恒自检（异常只记风险日志，绝不自动改账）
   try {
     const check = require('./services/risk-log').selfCheck()

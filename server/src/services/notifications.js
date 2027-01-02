@@ -39,7 +39,10 @@ const TYPES = {
   withdrawal_paid: '提现已打款',
   order_activated: '订单已生效',
   verification_reviewed: '认证审核结果',
-  credential_verified: '结业编号核验结果'
+  credential_verified: '结业编号核验结果',
+  verify_expiring: '认证即将到期',
+  verify_expired: '认证已到期·请更新材料',
+  verify_blocked: '认证过期·相关能力已暂停'
 }
 
 const TYPE_CATEGORY = {
@@ -55,13 +58,15 @@ const TYPE_CATEGORY = {
   arrangement_declined: 'arrangement', arrangement_met: 'arrangement',
   arrangement_auto_closed: 'arrangement', arrangement_auto_met: 'arrangement',
   withdrawal_reviewed: 'finance', withdrawal_paid: 'finance', order_activated: 'finance',
-  verification_reviewed: 'system', credential_verified: 'system'
+  verification_reviewed: 'system', credential_verified: 'system',
+  verify_expiring: 'system', verify_expired: 'system', verify_blocked: 'system'
 }
 
 // 需要用户处理或最关心的互动优先露出；其余未读次之，已读沉底
 const IMPORTANT_TYPES = [
   'interest_received', 'direct_date_incoming', 'activity_mutual',
-  'gift_received', 'direct_date_dispute_opened', 'arrangement_declined'
+  'gift_received', 'direct_date_dispute_opened', 'arrangement_declined',
+  'verify_expired', 'verify_blocked'
 ]
 
 function categoryOf(type) { return TYPE_CATEGORY[type] || 'system' }

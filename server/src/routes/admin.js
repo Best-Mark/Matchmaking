@@ -39,6 +39,15 @@ router.post('/config/bulk', asyncHandler((req, res) => {
 }))
 router.get('/rank', (req, res) => res.json(require('../services/rankings').list({ limit: 100 })))
 router.post('/rank/recalc', (req, res) => res.json(require('../services/rankings').syncAll()))
+// 认证有效期与原地更新：到期名单 + 一键幂等提醒（绝不改订单、礼遇值或会员）
+router.get('/verify-expiry', (req, res) => {
+  const ve = require('../services/verify-expiry')
+  res.json({
+    enabled: ve.enabled(), advance_days: ve.advanceDays(), grace_days: ve.graceDays(),
+    items: ve.expiryList({ state: req.query.state, type: req.query.type })
+  })
+})
+router.post('/verify-expiry/remind', (req, res) => res.json(require('../services/verify-expiry').scan()))
 router.get('/providers', (req, res) => res.json({ items: settings.providerStatus(), oss: oss.status() }))
 router.post('/providers/probe/:key', asyncHandler(async (req, res) => {
   const key = String(req.params.key || '')
@@ -121,6 +130,8 @@ router.get('/stats', (req, res) => {
   const verificationsPending = get("SELECT COUNT(*) AS n FROM verifications WHERE status='pending'").n
   const withdrawalsPending = get("SELECT COUNT(*) AS n FROM withdrawals WHERE status='pending'").n
   const disputesOpen = get("SELECT COUNT(*) AS n FROM direct_dates WHERE status='disputed'").n
+  const verifyExpired = require('../services/verify-expiry').expiryList().filter(x =>
+    x.state === 'expiring' || x.state === 'grace' || x.state === 'blocked').length
   // 严格现金口径：实收 = 服务成交 + 礼遇值充值（储值）；礼物打赏走礼遇值扣减，不重复计入订单实收
   const paidCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM orders WHERE status='paid'").n
   const rechargeCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM orders WHERE status='paid' AND order_type='credit_recharge'").n
@@ -134,7 +145,8 @@ router.get('/stats', (req, res) => {
     todos: [
       ...(verificationsPending ? [{ key: 'verifications', label: '待审核认证', count: verificationsPending, tab: 'audit' }] : []),
       ...(withdrawalsPending ? [{ key: 'withdrawals', label: '待审提现', count: withdrawalsPending, tab: 'withdrawals' }] : []),
-      ...(disputesOpen ? [{ key: 'disputes', label: '待裁决纠纷', count: disputesOpen, tab: 'disputes' }] : [])
+      ...(disputesOpen ? [{ key: 'disputes', label: '待裁决纠纷', count: disputesOpen, tab: 'disputes' }] : []),
+      ...(verifyExpired ? [{ key: 'verify_expiry', label: '认证到期/待更新', count: verifyExpired, tab: 'verify_expiry' }] : [])
     ],
     trend
   })

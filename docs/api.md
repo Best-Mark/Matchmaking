@@ -33,8 +33,9 @@
 | GET | /blur | 签名模糊图代理（`u`+`sig`+`s`+`b`），支持站内 `/uploads/` 与 http(s) 来源，只输出服务端真模糊图，原图地址零下发 |
 | GET | /:id | 他人资料（游客可读）：**未解锁/游客仅基础条件+认证勋章+模糊照片 `brief` + `locked:true`**；游客另返回 `guest:true`、`fusion:null`；解锁后白名单基础清晰资料（含照片类型与 C 端 `fusion` 等级/共同标签，无分数/明细），深度档案（结构化标签、趣味问答、婚恋与家庭）由 `deep_profile` 字段按累计礼物递进开放，永不含联系信息；同返 `gift_catalog`/`gift_progress`/`gift_eligible`/`can_request_date` |
 | POST | /ocr | 认证材料 OCR 识别（`url`,`type`；第三方 OCR 优先，否则本地 tesseract.js 中文离线识别；实名返回 `fields{real_name,id_no,gender,birth_year,id_valid,side,hint}`，其它类型返回关键词与摘要；明文证件号仅接口返回用于当场面单回填，不落库） |
-| POST | /verifications | 提交认证材料（`real_name`/`id_no`/`material_url`，缺项可由 OCR 结果辅助回填；本地审核优先，通过即授勋章并自动回填空缺出生年份与性别，已有值不覆盖；OCR 结果脱敏留痕在 `ocr` 字段） |
-| GET | /verifications/mine | 我的认证记录 |
+| POST | /verifications | 提交认证材料（`real_name`/`id_no`/`id_expiry`/`material_url`，缺项可由 OCR 结果辅助回填；本地审核优先，通过即授勋章并自动回填空缺出生年份与性别，已有值不覆盖；`id_expiry` 支持 `YYYY-MM-DD`/`长期`，实名有效期取与后台设定较早者；原地提交新材料审核通过即更新并保留 `renewed_from` 更新链；OCR 结果脱敏留痕在 `ocr` 字段） |
+| GET | /verifications/mine | 我的认证记录（含 `expires_at`/`expiry_state`/`expired`/`days_left`/`grace_until`/`update_hint`） |
+| GET | /verifications/expiry | 我的各类认证有效期状态（含提前提醒天数、宽限天数与更新提示） |
 | GET | /visits | 谁看过我（VIP 权益） |
 | GET | /unlocks | 我解锁过的资料 |
 | POST/DELETE | /block/:id | 屏蔽/解除 |
@@ -165,7 +166,7 @@
 | POST | /certificates/:id/revoke | 撤销未使用的结业编号 |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/rank`（榜单快照）、POST `/rank/recalc`（按当前权重与阈值立即重算榜单与等级）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/verify-expiry`（到期名单，支持 `state`/`type`）、POST `/verify-expiry/remind`（幂等提醒）、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/rank`（榜单快照）、POST `/rank/recalc`（按当前权重与阈值立即重算榜单与等级）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
 
 ## 后台自动更新 `/api/admin/update`（`is_admin`）
 | 方法 | 路径 | 说明 |

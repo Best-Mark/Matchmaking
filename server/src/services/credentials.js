@@ -204,6 +204,7 @@ function lookupCertificate(code) {
 
 // 编号即凭证：唯一核销，自动获得红娘准入资格（一个编号只对应一个红娘角色）
 function verifyByCode(userId, code) {
+  require('./verify-expiry').assertRealnameUsable(userId, '核验红娘入驻资质')
   const u = get('SELECT id,role FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })

@@ -161,8 +161,14 @@
 
     <div class="card">
       <h3 class="title" style="font-size:16px">多维认证</h3>
+      <div v-if="expiryAlerts.length" class="expiry-notice" :class="expiryAlerts.some(x => x.expired) ? 'danger' : ''">
+        <div v-for="a in expiryAlerts" :key="a.type" class="row-between">
+          <span>{{ a.type_label }}：{{ a.text }}</span>
+          <button class="btn btn-sm btn-ghost" @click="startRenew(a.type)">更新材料</button>
+        </div>
+      </div>
       <div class="row" style="flex-wrap:wrap;margin-bottom:10px">
-        <span v-for="v in verifications" :key="v.id" class="tag">{{ typeLabel(v.type) }}：{{ statusLabel(v.status) }}</span>
+        <span v-for="v in verifications" :key="v.id" class="tag">{{ typeLabel(v.type) }}：{{ statusLabel(v) }}</span>
       </div>
       <div class="field">
         <label>认证类型</label>
@@ -174,7 +180,10 @@
           <input v-model.trim="realName" class="input" style="flex:1;min-width:120px" placeholder="真实姓名" />
           <input v-model.trim="idNo" class="input" style="flex:1;min-width:180px" maxlength="18" placeholder="身份证号" />
         </div>
-        <div class="muted" style="margin-top:6px">通过后自动回填出生年份与性别，并授予实名勋章。</div>
+        <div class="row" style="flex-wrap:wrap;margin-top:8px">
+          <input v-model.trim="idExpiry" class="input" style="flex:1;min-width:180px" maxlength="24" placeholder="证件有效期（选填，如 2035-12-31 或 长期）" />
+        </div>
+        <div class="muted" style="margin-top:6px">证件有效期可由 OCR 自动识别，也可手动填写；认证有效期取后台设定与证件到期日中较早者，到期后原地提交新材料即可恢复。</div>
       </div>
       <div class="field">
         <label>认证材料 · 拍照或相册上传（自动 OCR 识别）</label>
@@ -196,8 +205,8 @@
           <div v-else-if="ocrResult.text" class="muted">识别摘要：{{ ocrResult.text.slice(0, 80) }}</div>
         </div>
       </div>
-      <button class="btn btn-sm" :disabled="busy || uploading" @click="submitVerify">提交认证</button>
-      <div class="muted" style="margin-top:8px">实名、学历、职业、资产材料拍照上传后自动识别并辅助回填；本地校验通过即授勋章，需复核的由红娘人工核验。</div>
+      <button class="btn btn-sm" :disabled="busy || uploading" @click="submitVerify">{{ isRenewal ? '提交新材料并更新认证' : '提交认证' }}</button>
+      <div class="muted" style="margin-top:8px">实名、学历、职业、资产材料拍照上传后自动识别并辅助回填；本地校验通过即授勋章，需复核的由红娘人工核验。更新认证不影响已购会员、礼遇值与进行中的约见。</div>
     </div>
 
     <CityPicker v-model:open="cityOpen" :cities="geoMeta.cities || []" :current="f.city || ''" @pick="onCityPick" />
@@ -213,11 +222,11 @@ import { api, uploadImage } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
 import CityPicker from '../components/CityPicker.vue'
 const toast = inject('toast')
-const f = ref({}), photos = ref([]), verifications = ref([]), geoMeta = ref({})
+const f = ref({}), photos = ref([]), verifications = ref([]), geoMeta = ref({}), expiry = ref(null)
 const metaOptions = ref({})
 const busy = ref(false), uploading = ref(false), cityOpen = ref(false), extraOpen = ref(false)
 const customOcc = ref(false), customTag = ref('')
-const vType = ref('realname'), material_url = ref(''), realName = ref(''), idNo = ref(''), ocrResult = ref(null)
+const vType = ref('realname'), material_url = ref(''), realName = ref(''), idNo = ref(''), idExpiry = ref(''), ocrResult = ref(null)
 const exampleIdx = ref({ most_highlight: 0, most_embarrassing: 0 })
 const photoInput = ref(null), materialCamera = ref(null), materialGallery = ref(null)
 const ocrStatusLabel = computed(() => !ocrResult.value ? '' : (ocrResult.value.ok ? 'OCR 识别完成，请核对信息' : 'OCR 未识别，转人工复核'))
@@ -250,7 +259,26 @@ const tagChoices = computed(() => {
   const extra = (f.value.tags || []).filter(t => !base.includes(t))
   return base.concat(extra).slice(0, 40)
 })
-const realnameVerified = computed(() => (verifications.value || []).some(v => v.type === 'realname' && v.status === 'approved'))
+const realnameVerified = computed(() => (verifications.value || []).some(v => v.type === 'realname' && v.status === 'approved' && !v.expired))
+const isRenewal = computed(() => {
+  const e = expiry.value && expiry.value.types && expiry.value.types[vType.value]
+  return !!(e && (e.expired || e.state === 'expiring'))
+})
+const expiryAlerts = computed(() => {
+  const types = (expiry.value && expiry.value.types) || {}
+  const grace = (expiry.value && expiry.value.grace_days) || 0
+  return Object.keys(types).map(type => {
+    const e = types[type]
+    if (!e) return null
+    if (e.state === 'expiring') return { type, type_label: typeLabel(type), expired: false,
+      text: '将于 ' + e.expires_at + ' 到期（剩 ' + e.days_left + ' 天）' }
+    if (e.state === 'grace') return { type, type_label: typeLabel(type), expired: true,
+      text: '已于 ' + e.expires_at + ' 到期，认证标识暂不可展示，请在 ' + e.grace_until + ' 前更新材料' }
+    if (e.state === 'blocked') return { type, type_label: typeLabel(type), expired: true,
+      text: '已超过更新宽限期' + (grace ? '（' + grace + ' 天）' : '') + '，更新材料通过后自动恢复' }
+    return null
+  }).filter(Boolean)
+})
 const extraFilled = computed(() => {
   const x = f.value
   return ['about', 'marriage_view', 'family_bg', 'future_plan', 'most_highlight', 'most_embarrassing']
@@ -258,10 +286,19 @@ const extraFilled = computed(() => {
 })
 const verifyOptions = [
   { value: 'realname', label: '实名认证' }, { value: 'education', label: '学历认证' },
-  { value: 'occupation', label: '职业认证' }, { value: 'house', label: '房产认证' }, { value: 'car', label: '车辆认证' }
+  { value: 'occupation', label: '职业认证' }, { value: 'house', label: '房产认证' },
+  { value: 'car', label: '车辆认证' }, { value: 'asset', label: '资产认证' }
 ]
 function typeLabel(t) { return (verifyOptions.find(x => x.value === t) || {}).label || t }
-function statusLabel(s) { return { pending: '待审核', approved: '已通过', rejected: '未通过' }[s] || s }
+function statusLabel(v) {
+  if (v.status === 'approved' && v.expired) return '已到期·待更新'
+  if (v.status === 'approved' && v.expiry_state === 'expiring') return '即将到期'
+  return { pending: '待审核', approved: '已通过', rejected: '未通过' }[v.status] || v.status
+}
+function startRenew(type) {
+  vType.value = type
+  toast('已选中' + typeLabel(type) + '，上传新材料提交后即完成更新')
+}
 function toggleOpt(key, val) {
   const cur = Array.isArray(f.value[key]) ? f.value[key].slice() : []
   const i = cur.indexOf(val)
@@ -339,15 +376,17 @@ async function onMaterialPick(e) {
     if (vType.value === 'realname' && ocr.ok && ocr.fields) {
       if (ocr.fields.real_name && !realName.value) realName.value = ocr.fields.real_name
       if (ocr.fields.id_no && !idNo.value) idNo.value = ocr.fields.id_no
-      if (ocr.fields.real_name || ocr.fields.id_no) toast('已识别证件信息，请核对后提交')
+      if (ocr.fields.id_expiry && !idExpiry.value) idExpiry.value = ocr.fields.id_expiry === 'long_term' ? '长期' : ocr.fields.id_expiry
+      if (ocr.fields.real_name || ocr.fields.id_no || ocr.fields.id_expiry) toast('已识别证件信息，请核对后提交')
     }
   } catch (err) { toast(err.message) }
   finally { uploading.value = false }
 }
 async function load() {
   try {
-    const [r, m, g] = await Promise.all([
-      api.get('/profile/mine'), api.get('/meta'), api.get('/geo/meta').catch(() => ({}))
+    const [r, m, g, e] = await Promise.all([
+      api.get('/profile/mine'), api.get('/meta'), api.get('/geo/meta').catch(() => ({})),
+      api.get('/profile/verifications/expiry').catch(() => null)
     ])
     metaOptions.value = Object.assign(metaOptions.value, m.profile_options || {})
     geoMeta.value = g || {}
@@ -366,6 +405,7 @@ async function load() {
     const urls = Array.isArray(p.photos) ? p.photos : [], types = Array.isArray(p.photo_types) ? p.photo_types : []
     photos.value = urls.map((url, i) => ({ url, type: types[i] || '' }))
     verifications.value = r.verifications || []
+    expiry.value = e
     if (extraFilled.value > 0) extraOpen.value = true
   } catch (e) { toast(e.message) }
 }
@@ -387,13 +427,17 @@ async function submitVerify() {
   if (busy.value || uploading.value) return
   busy.value = true
   try {
+    const renewing = isRenewal.value
     const r = await api.post('/profile/verifications', {
-      type: vType.value, real_name: realName.value, id_no: idNo.value, material_url: material_url.value
+      type: vType.value, real_name: realName.value, id_no: idNo.value,
+      id_expiry: vType.value === 'realname' ? idExpiry.value : '',
+      material_url: material_url.value
     })
     if (r.status === 'approved') {
       const filled = (vType.value === 'realname')
-      toast(filled ? '实名认证已通过，出生年份与性别已自动回填' : '认证已通过')
-      idNo.value = ''; realName.value = ''
+      toast(renewing ? '认证材料已更新通过，认证标识与相关能力已恢复'
+        : (filled ? '实名认证已通过，出生年份与性别已自动回填' : '认证已通过'))
+      idNo.value = ''; realName.value = ''; idExpiry.value = ''
     } else if (r.status === 'pending') {
       toast('认证材料已提交，等待红娘复核')
     } else {
@@ -415,4 +459,8 @@ onMounted(load)
 .photo-thumb { width: 52px; height: 52px; border-radius: 8px; object-fit: cover; background: #f1eeec; flex-shrink: 0; }
 .ocr-box { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: var(--t-accent-soft); border: 1px solid rgba(178, 58, 72, .18); }
 .ocr-box .muted { margin-top: 4px; line-height: 1.45; word-break: break-all; }
+.expiry-notice { padding: 10px 12px; margin-bottom: 10px; border-radius: 10px; background: #fff7e6; border: 1px solid #f0cf8e; font-size: 13px; color: #8a5a00; }
+.expiry-notice.danger { background: #fff1f0; border-color: #f3b7b2; color: #a42b2b; }
+.expiry-notice .row-between { gap: 8px; align-items: center; }
+.expiry-notice .row-between + .row-between { margin-top: 6px; }
 </style>
