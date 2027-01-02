@@ -56,7 +56,7 @@ import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { getToken } from '../utils/auth'
 import { isPC, onDeviceChange } from '../utils/device'
-import { cityState, cityLabel, openCitySheet, applyCity, syncOrigin, setCityMeta, onCityChange } from '../utils/city'
+import { cityState, cityLabel, openCitySheet, applyCity, syncOrigin, setCityMeta, onCityChange, initCity } from '../utils/city'
 import BottomSelect from '../components/BottomSelect.vue'
 import CityPicker from '../components/CityPicker.vue'
 const router = useRouter(), toast = inject('toast')
@@ -126,6 +126,8 @@ async function locate() {
 }
 onMounted(async () => {
   offCity = onCityChange(reloadForCity)
+  await initCity()
+  meta.value = Object.assign({}, meta.value, cityState.meta)
   await loadMeta()
   await load()
 })

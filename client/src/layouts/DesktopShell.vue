@@ -50,7 +50,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { navForRole, NAV } from '../config/nav'
 import { currentUser, clearToken, saveUser, authVersion } from '../utils/auth'
 import { unread, refreshUnread } from '../utils/notifications'
-import { cityState, cityLabel, openCitySheet, applyCity, ensureCityMeta } from '../utils/city'
+import { cityState, cityLabel, openCitySheet, applyCity, initCity } from '../utils/city'
 import CityPicker from '../components/CityPicker.vue'
 import NavIcon from '../components/NavIcon.vue'
 const route = useRoute()
@@ -70,7 +70,7 @@ function onDocClick(e) {
   userMenu.value = false
 }
 function logout() { userMenu.value = false; clearToken(); saveUser(null); router.push('/login') }
-onMounted(() => { refreshUnread(); ensureCityMeta(); document.addEventListener('click', onDocClick) })
+onMounted(async () => { refreshUnread(); await initCity(); document.addEventListener('click', onDocClick) })
 onUnmounted(() => { document.removeEventListener('click', onDocClick) })
 </script>
 <style scoped>
