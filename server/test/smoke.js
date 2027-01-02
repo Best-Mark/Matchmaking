@@ -1538,6 +1538,18 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const ossDiag = miss.data.items.find(p => p.key === 'oss')
       assert.strictEqual(ossDiag.configured, false)
       assert(ossDiag.missing.includes('Bucket') && ossDiag.missing.includes('AccessKey ID'))
+      // 状态/检测直通参数设置处：每项都带归位页签、字段定位与待补键
+      assert(ossDiag.missing_keys.includes('oss_bucket') && ossDiag.config_tab === 'oss')
+      const mapDiag = miss.data.items.find(p => p.key === 'map')
+      assert.strictEqual(mapDiag.config_tab, 'lbs')
+      assert(mapDiag.config_keys.includes('amap_key') && mapDiag.config_keys.includes('tencent_map_key'))
+      assert.strictEqual(miss.data.items.find(p => p.key === 'pay').config_tab, 'payment')
+      assert.strictEqual(miss.data.items.find(p => p.key === 'oauth').config_tab, 'oauth')
+      for (const k of ['occupation', 'asset']) {
+        const man = miss.data.items.find(p => p.key === k)
+        assert.strictEqual(man.config_tab, '')
+        assert.strictEqual(man.missing.length, 0)
+      }
       assert.strictEqual((await call('PUT', '/admin/config/oss_bucket', { value: 'mm-test' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/oss_access_key', { value: 'AK-TEST-123' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/oss_secret_key', { value: 'SK-TEST-456' }, tad)).status, 200)
@@ -1566,6 +1578,9 @@ const server = app.listen(0, '127.0.0.1', async () => {
       const smsDiag = (await call('GET', '/admin/providers', undefined, tad)).data.items.find(p => p.key === 'sms')
       assert.strictEqual(smsDiag.provider, 'aliyun')
       assert(smsDiag.missing.length > 0)
+      assert.strictEqual(smsDiag.config_tab, 'providers')
+      assert.strictEqual(smsDiag.config_prefix, 'provider_sms_')
+      assert(smsDiag.missing_keys.includes('provider_sms_sign_name'))
       assert.strictEqual((await call('PUT', '/admin/config/provider_sms_enabled', { value: '0' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/provider_sms_provider', { value: 'custom' }, tad)).status, 200)
       assert.strictEqual((await call('PUT', '/admin/config/map_provider', { value: 'amap' }, tad)).status, 200)

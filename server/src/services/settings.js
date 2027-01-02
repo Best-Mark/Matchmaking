@@ -477,8 +477,33 @@ function providerStatus() {
     { key: 'training_verify', label: '红娘结业编号机构查询', fallback: '合作机构库 + 编号规则/查重 + 人工复核', group: '红娘资质', required: '培训机构查询服务地址' },
     { key: 'oauth', label: '第三方登录（微信/QQ/支付宝）', fallback: '手机号密码登录（第三方登录入口自动隐藏）', group: '账户', required: '对应开放平台 AppID 与密钥' }
   ]
-  const needFields = pairs => pairs.filter(([k]) => !String(cfg(k, '') || '').trim()).map(([, label]) => label)
+  // 每项服务状态直通对应参数设置处：跨页直达归位页签并高亮字段，本页服务按前缀聚焦编辑
+  const CONFIG_TARGET = {
+    oss:             { tab: 'oss',       keys: ['oss_provider', 'oss_region', 'oss_bucket', 'oss_access_key', 'oss_secret_key'] },
+    map:             { tab: 'lbs',       keys: ['map_provider', 'amap_key', 'tencent_map_key'] },
+    pay:             { tab: 'payment',   keys: ['pay_wechat_enabled', 'pay_alipay_enabled', 'pay_wechat_app_id', 'pay_alipay_app_id'] },
+    oauth:           { tab: 'oauth',     keys: ['oauth_wechat_mp_enabled', 'oauth_wechat_open_enabled', 'oauth_qq_enabled', 'oauth_alipay_enabled'] },
+    realname:        { tab: 'providers', prefix: 'provider_realname_' },
+    ocr:             { tab: 'providers', prefix: 'provider_ocr_' },
+    education:       { tab: 'providers', prefix: 'provider_education_' },
+    sms:             { tab: 'providers', prefix: 'provider_sms_' },
+    virtual_phone:   { tab: 'providers', prefix: 'provider_virtual_phone_' },
+    content_audit:   { tab: 'providers', prefix: 'provider_content_audit_' },
+    photo_ai:        { tab: 'providers', prefix: 'provider_photo_ai_' },
+    training_verify: { tab: 'providers', prefix: 'provider_training_verify_' }
+  }
+  let missingKeys = []
+  const needFields = pairs => {
+    missingKeys = []
+    return pairs.filter(([k]) => {
+      if (String(cfg(k, '') || '').trim()) return false
+      missingKeys.push(k)
+      return true
+    }).map(([, label]) => label)
+  }
   return svc.map(s => {
+    missingKeys = []
+    const target = CONFIG_TARGET[s.key] || null
     let enabled = true, provider = '', url = '', missing = [], configured = false, local = false, modeLabel = ''
     if (s.key === 'oss') {
       provider = oc.provider
@@ -521,7 +546,7 @@ function providerStatus() {
         modeLabel = '腾讯云短信'
       } else {
         url = providerUrl('provider_sms_url', 'PROVIDER_SMS_URL')
-        if (!url) missing = ['短信服务地址']
+        if (!url) { missing = ['短信服务地址']; missingKeys = ['provider_sms_url'] }
         modeLabel = '自定义短信服务'
       }
       configured = enabled && !missing.length
@@ -531,7 +556,7 @@ function providerStatus() {
       if (provider === 'local') { local = true; configured = enabled; modeLabel = '内置本地 OCR' }
       else {
         url = providerUrl('provider_ocr_url', 'PROVIDER_OCR_URL')
-        if (!url) missing = ['第三方 OCR 服务地址']
+        if (!url) { missing = ['第三方 OCR 服务地址']; missingKeys = ['provider_ocr_url'] }
         configured = enabled && !missing.length
         modeLabel = '第三方 OCR'
       }
@@ -551,17 +576,24 @@ function providerStatus() {
       local = st.experience_mode
       modeLabel = configured ? ('已启用 ' + (provider === 'none' ? '自定义网关' : provider)) : '演示支付桩'
       missing = st.channels.filter(c => c.params_ready && !c.enabled).map(c => c.label + '开关未启用')
+    } else if (!target) {
+      // 职业/资产核验当前只有人工复核兜底，没有第三方参数，不虚报「待补参数」
+      enabled = false; configured = false; local = true; modeLabel = '人工复核'
     } else {
       enabled = flag(`provider_${s.key}_enabled`, `PROVIDER_${s.key.toUpperCase()}_ENABLED`)
       provider = providerOf(s.key, 'custom') || 'custom'
       url = providerUrl(`provider_${s.key}_url`, `PROVIDER_${s.key.toUpperCase()}_URL`) ||
-        (s.key === 'realname' ? process.env.VERIFY_PROVIDER_URL || '' : (s.key === 'pay' ? process.env.PAY_PROVIDER_URL || '' : ''))
-      if (!url) missing = [s.required]
+        (s.key === 'realname' ? process.env.VERIFY_PROVIDER_URL || '' : '')
+      if (!url) { missing = [s.required]; missingKeys = [`provider_${s.key}_url`] }
       configured = enabled && !missing.length
       modeLabel = '已接入第三方'
     }
     return Object.assign({}, s, {
       provider, enabled, configured, ready: configured, missing,
+      missing_keys: missingKeys,
+      config_tab: target ? target.tab : '',
+      config_keys: target ? (target.keys || []) : [],
+      config_prefix: target ? (target.prefix || '') : '',
       mode: configured ? (local ? 'local' : 'external') : 'fallback',
       mode_label: configured ? modeLabel : '内置/人工兜底',
       url: configured ? url : ''

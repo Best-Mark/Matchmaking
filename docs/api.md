@@ -68,7 +68,7 @@
 | POST/PUT/DELETE | /admin/geo/cities[/:code] | 管理员：城市新增/编辑/启停/删除；当前兜底城市不可删 |
 | GET | /admin/geo/test | 管理员：定位链路连通自检（不回显 Key，报告来源与耗时） |
 | GET/PUT/POST | /admin/config[/:key] | 管理员：配置中心 GROUPS 参数读写（含对象存储 OSS、全部第三方服务商/端点/密钥，密钥类只写不回显，`******` 不覆盖旧值，改 OSS/短信/地图参数即时失效缓存） |
-| GET | /admin/providers | 管理员：第三方服务状态与缺参诊断（`items` 含 `provider/mode/missing/ready/fallback`，`oss` 为对象存储状态） |
+| GET | /admin/providers | 管理员：第三方服务状态与缺参诊断（`items` 含 `provider/mode/missing/ready/fallback`，`oss` 为对象存储状态；每项附 `config_tab`/`config_keys`/`config_prefix`/`missing_keys`，供后台状态与连通检测一键直通对应参数设置处并高亮待补字段） |
 | POST | /admin/providers/probe/:key | 管理员：第三方连通检测（`oss`/`sms`/`map` 实际探测，其余按参数完整度诊断，绝不回显密钥） |
 | GET | /admin/oss/status | 管理员：对象存储状态（provider/configured/synced/路径前缀/对象键示例/同步进度/缺参） |
 | POST | /admin/oss/probe | 管理员：OSS 连通检测（写临时探针并删除，本地模式直接返回可用） |

@@ -93,10 +93,12 @@
         <div v-for="p in providers" :key="p.key" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ p.group }} · {{ p.label }}</strong><span class="tag" :class="p.mode === 'external' ? '' : 'tag-gray'">{{ p.mode_label }}</span></div>
           <div class="muted" style="margin-top:4px">{{ p.provider ? ('服务商：' + p.provider + ' · ') : '' }}{{ p.mode === 'external' ? ('服务地址：' + p.url) : ('当前兜底：' + p.fallback) }}</div>
-          <div v-if="(p.missing || []).length" class="muted" style="color:var(--t-accent);margin-top:4px">待补参数：{{ p.missing.join('、') }}</div>
-          <div v-if="probeKeys.includes(p.key)" style="margin-top:6px">
-            <button class="btn btn-sm btn-ghost" :disabled="probeBusy" @click="probeProvider(p.key)">{{ probeBusy ? '检测中…' : '连通检测' }}</button>
+          <div v-if="(p.missing || []).length" class="muted provider-jump" style="color:var(--t-accent);margin-top:4px" @click="openProviderConfig(p)">待补参数：{{ p.missing.join('、') }} ›</div>
+          <div class="row" style="margin-top:6px;flex-wrap:wrap;align-items:center">
+            <button v-if="probeKeys.includes(p.key)" class="btn btn-sm btn-ghost" :disabled="probeBusy" @click="probeProvider(p.key)">{{ probeBusy ? '检测中…' : '连通检测' }}</button>
+            <button v-if="p.config_tab" class="btn btn-sm btn-ghost" @click="openProviderConfig(p)">参数设置 ›</button>
             <span v-if="probeResults[p.key]" class="muted" style="margin-left:8px">{{ probeResults[p.key] }}</span>
+            <button v-if="p.config_tab && probeResults[p.key] && probeResults[p.key].startsWith('✗')" class="btn btn-sm btn-ghost" @click="openProviderConfig(p)">去补全参数 ›</button>
           </div>
         </div>
       </div>
@@ -467,7 +469,11 @@
         <span class="tag" :class="r.state === 'blocked' ? '' : 'tag-gray'">{{ expiryStateLabel(r.state) }}</span>
       </div>
     </div>
-    <ConfigFields v-if="activeGroup" :group="activeGroup" @saved="afterConfigSaved" />
+    <template v-if="tab === 'providers'">
+      <ConfigFields v-if="focusedProvider" :key="'pv-' + focusedProvider.key" data-provider-config :group="focusedConfigGroup" :highlight="highlightKeys" @saved="afterProviderSaved" />
+      <div v-else class="card muted">点上方任一服务的「参数设置 ›」或「待补参数」即可直接编辑该项参数；已归位到独立页签的服务会自动跳转并定位到对应字段。</div>
+    </template>
+    <ConfigFields v-else-if="activeGroup" :group="activeGroup" :highlight="highlightKeys" @saved="afterConfigSaved" />
       </div>
     </div>
 
@@ -487,7 +493,7 @@
   </div>
 </template>
 <script setup>
-import { ref, reactive, computed, onMounted, onUnmounted, watch, inject } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, nextTick, inject } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { api } from '../api'
 import BottomSelect from '../components/BottomSelect.vue'
@@ -575,6 +581,43 @@ const activeGroup = computed(() => {
   const g = (tabs.find(t => t.k === tab.value) || {}).g
   return g ? (groups.value.find(x => x.key === g) || null) : null
 })
+const providerFocus = ref(''), highlightKeys = ref([])
+let highlightTimer = null
+const focusedProvider = computed(() => providers.value.find(x => x.key === providerFocus.value) || null)
+const focusedConfigGroup = computed(() => {
+  const p = focusedProvider.value, g = activeGroup.value
+  if (!p || !g) return null
+  const prefix = p.config_prefix || ''
+  return {
+    key: 'provider_focus_' + p.key,
+    label: p.group + ' · ' + p.label + ' · 参数设置',
+    hint: p.missing && p.missing.length ? ('待补参数：' + p.missing.join('、')) : '密钥只写不回显，留空保存不覆盖旧值，保存即刻生效',
+    fields: g.fields.filter(f => f.key.indexOf(prefix) === 0)
+  }
+})
+function clearHighlight() {
+  clearTimeout(highlightTimer)
+  highlightTimer = setTimeout(() => { highlightKeys.value = [] }, 8000)
+}
+// 状态检测/待补参数直通参数设置处：归位页签直接跳转并高亮字段，本页服务按前缀聚焦编辑
+function openProviderConfig(p) {
+  if (!p || !p.config_tab) return
+  if (p.config_tab !== tab.value) {
+    providerFocus.value = ''
+    highlightKeys.value = p.config_keys || []
+    switchTab(p.config_tab)
+    clearHighlight()
+    return
+  }
+  providerFocus.value = p.key
+  highlightKeys.value = p.missing_keys || []
+  clearHighlight()
+  nextTick(() => {
+    const el = document.querySelector('[data-provider-config]')
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  })
+}
+function afterProviderSaved() { load(); clearHighlight() }
 function afterConfigSaved() { load() }
 async function recalcRank() {
   if (busy.value) return
@@ -1062,6 +1105,8 @@ onUnmounted(() => { clearInterval(pollTimer); stopStatsTimer() })
 .admin-nav-item:hover { background: rgba(0, 0, 0, 0.04); }
 .admin-nav-item.active { background: var(--t-accent); color: #fff; font-weight: 600; }
 .admin-main { flex: 1; min-width: 0; }
+.provider-jump { cursor: pointer; }
+.provider-jump:hover { text-decoration: underline; }
 .admin-menu-btn { display: none; }
 .dash-todos { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .dash-todo { display: inline-flex; align-items: center; gap: 10px; border: 1px solid var(--t-accent-soft); background: var(--t-accent-soft); color: var(--t-text); border-radius: 10px; padding: 8px 12px; font-size: 13px; cursor: pointer; }

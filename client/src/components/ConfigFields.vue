@@ -5,7 +5,7 @@
       <span class="muted" style="font-size:12px">保存即刻生效</span>
     </div>
     <div v-if="group.hint" class="muted" style="margin-bottom:12px">{{ group.hint }}</div>
-    <div v-for="f in group.fields" :key="f.key" class="field">
+    <div v-for="f in group.fields" :key="f.key" :data-config-key="f.key" class="field" :class="{ 'field-focus': (highlight || []).includes(f.key) }">
       <label>{{ f.label }}</label>
       <template v-if="f.type === 'switch'">
         <button class="btn btn-sm" :class="f.value === '1' ? '' : 'btn-ghost'" :disabled="busy" @click="save(f, f.value === '1' ? '0' : '1')">{{ f.value === '1' ? '已启用' : '未启用' }}</button>
@@ -49,10 +49,19 @@
 import { ref, watch, inject } from 'vue'
 import { api } from '../api'
 import ConfigJsonEditor from './ConfigJsonEditor.vue'
-const props = defineProps({ group: { type: Object, default: null } })
+const props = defineProps({ group: { type: Object, default: null }, highlight: { type: Array, default: () => [] } })
 const emit = defineEmits(['saved'])
 const toast = inject('toast')
 const busy = ref(false), draft = ref({})
+// 从状态/连通检测直通过来时，滚动到首个待补字段并高亮提示
+watch(() => [props.group, props.highlight], () => {
+  const keys = props.highlight || []
+  if (!keys.length) return
+  setTimeout(() => {
+    const el = keys.map(k => document.querySelector(`[data-config-key="${k}"]`)).find(Boolean)
+    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' })
+  }, 60)
+}, { deep: false })
 function syncDraft() {
   const next = {}
   for (const f of (props.group && props.group.fields) || []) {
@@ -85,3 +94,6 @@ async function save(f, value, clear = false) {
 function clearSecret(f) { save(f, '', true) }
 function onStructuredSave(payload) { save({ key: payload.key, type: 'json', label: (props.group.fields.find(f => f.key === payload.key) || {}).label || payload.key }, payload.value) }
 </script>
+<style scoped>
+.field-focus { border-left: 3px solid var(--t-accent, #c0392b); padding: 8px 10px; margin-left: -13px; background: rgba(192, 57, 43, .06); border-radius: 6px; }
+</style>
