@@ -49,7 +49,7 @@
         <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">近 7 日趋势</h3><span class="muted" style="font-size:12px">新增用户 · 付费订单</span></div>
         <div class="dash-chart">
           <div v-for="d in (stats.trend || [])" :key="d.date" class="dash-col"
-            :title="d.date + '：新增 ' + d.users + ' 人 · 付费 ' + d.paid_orders + ' 单 · GMV ¥' + ((d.gmv_cents || 0) / 100).toFixed(2)">
+            :title="d.date + '：新增 ' + d.users + ' 人 · 付费 ' + d.paid_orders + ' 单 · 实收 ¥' + ((d.paid_cents || 0) / 100).toFixed(2)">
             <div class="dash-bars">
               <i class="dash-bar-users" :style="{ height: barHeight(d.users, 'users') }"></i>
               <i class="dash-bar-orders" :style="{ height: barHeight(d.paid_orders, 'paid_orders') }"></i>
@@ -385,7 +385,8 @@ const kpiCards = computed(() => [
   { key: 'users', label: '注册用户', icon: '◎', value: stats.value.users || 0, hint: '累计注册', tab: '' },
   { key: 'verifications', label: '待审核认证', icon: '◈', value: stats.value.verifications_pending || 0, hint: stats.value.verifications_pending ? '需人工复核' : '无积压', tab: 'audit' },
   { key: 'paid_orders', label: '付费订单', icon: '✦', value: stats.value.paid_orders || 0, hint: '已支付订单', tab: 'membership' },
-  { key: 'gmv', label: 'GMV (元)', icon: '¥', value: ((stats.value.gmv_cents || 0) / 100).toFixed(2), hint: '累计成交额', tab: 'fees' },
+  { key: 'paid', label: '累计实收 (元)', icon: '¥', value: ((stats.value.paid_cents || 0) / 100).toFixed(2),
+    hint: '服务 ¥' + ((stats.value.service_cents || 0) / 100).toFixed(2) + ' · 充值 ¥' + ((stats.value.recharge_cents || 0) / 100).toFixed(2), tab: 'fees' },
   { key: 'arrangements', label: '面约见单', icon: '❖', value: stats.value.arrangements || 0, hint: '红娘组织约见', tab: 'arrangement' },
   { key: 'moments', label: '动态数', icon: '◍', value: stats.value.moments || 0, hint: '广场内容', tab: 'content' }
 ])

@@ -74,7 +74,7 @@ router.get('/stats', (req, res) => {
   // 近 7 日趋势：按自然日聚合，空缺日补 0，供后台动态看板直接渲染
   const dayKeys = []
   for (let i = 6; i >= 0; i--) dayKeys.push(new Date(Date.now() - i * 86400000).toISOString().slice(0, 10))
-  const trend = dayKeys.map(d => ({ date: d, day: d.slice(5), users: 0, paid_orders: 0, gmv_cents: 0, arrangements: 0 }))
+  const trend = dayKeys.map(d => ({ date: d, day: d.slice(5), users: 0, paid_orders: 0, paid_cents: 0, arrangements: 0 }))
   const byDay = new Map(trend.map(t => [t.date, t]))
   const from = dayKeys[0] + 'T00:00:00.000Z'
   const addSeries = (sql, field, valueField = '') => {
@@ -84,17 +84,20 @@ router.get('/stats', (req, res) => {
     }
   }
   addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n FROM users WHERE created_at>=? GROUP BY d", 'users')
-  addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n, COALESCE(SUM(amount_cents),0) AS v FROM orders WHERE status='paid' AND created_at>=? GROUP BY d", 'paid_orders', 'gmv_cents')
+  addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n, COALESCE(SUM(amount_cents),0) AS v FROM orders WHERE status='paid' AND created_at>=? GROUP BY d", 'paid_orders', 'paid_cents')
   addSeries("SELECT substr(created_at,1,10) AS d, COUNT(*) AS n FROM date_arrangements WHERE created_at>=? GROUP BY d", 'arrangements')
   const verificationsPending = get("SELECT COUNT(*) AS n FROM verifications WHERE status='pending'").n
   const withdrawalsPending = get("SELECT COUNT(*) AS n FROM withdrawals WHERE status='pending'").n
   const disputesOpen = get("SELECT COUNT(*) AS n FROM direct_dates WHERE status='disputed'").n
+  // 严格现金口径：实收 = 服务成交 + 礼遇值充值（储值）；礼物打赏走礼遇值扣减，不重复计入订单实收
+  const paidCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM orders WHERE status='paid'").n
+  const rechargeCents = get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM orders WHERE status='paid' AND order_type='credit_recharge'").n
   res.json({
     users: count('users'), profiles: count('profiles'), verifications_pending: verificationsPending,
     paid_orders: get("SELECT COUNT(*) AS n FROM orders WHERE status='paid'").n,
     arrangements: count('date_arrangements'), interests: count('interests'), cdks_unused: get("SELECT COUNT(*) AS n FROM cdks WHERE status='unused'").n,
     moments: count('moments'), activities: count('activities'),
-    gmv_cents: get("SELECT COALESCE(SUM(amount_cents),0) AS n FROM orders WHERE status='paid'").n,
+    paid_cents: paidCents, recharge_cents: rechargeCents, service_cents: paidCents - rechargeCents,
     withdrawals_pending: withdrawalsPending, disputes_open: disputesOpen,
     todos: [
       ...(verificationsPending ? [{ key: 'verifications', label: '待审核认证', count: verificationsPending, tab: 'audit' }] : []),
