@@ -608,6 +608,7 @@ function migrate() {
   // 认证有效期与原地更新：expires_at 取「后台按类型有效期」与「身份证到期日」较早者；renewed_from 保留更新链
   addColumnIfMissing('verifications', 'expires_at', "TEXT")
   addColumnIfMissing('verifications', 'expires_source', "TEXT NOT NULL DEFAULT ''")
+  addColumnIfMissing('moments', 'city', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('verifications', 'id_expiry', "TEXT NOT NULL DEFAULT ''")
   addColumnIfMissing('verifications', 'renewed_from', "TEXT NOT NULL DEFAULT ''")
   // 红娘面约见流程跟踪：节点时刻、当前卡点超时截止、取消与超时归因
@@ -937,6 +938,10 @@ function migrate() {
     } catch (e) { console.warn('[db] ocr_text redaction skipped:', e.message) }
     run('INSERT OR REPLACE INTO config(key,value,updated_at) VALUES(?,?,?)', ['ocr_text_redact_v1', '1', ts])
   }
+  try { exec('CREATE INDEX IF NOT EXISTS idx_moments_city_time ON moments(city, created_at DESC)') } catch (e) {}
+  // 启动幂等自愈：广场动态缺城市时按作者资料城市回填，仅填空白、绝不覆盖已固化地区
+  run(`UPDATE moments SET city=COALESCE(TRIM(REPLACE(REPLACE((SELECT p.city FROM profiles p WHERE p.user_id=moments.user_id),'市',''),' ','')),'')
+       WHERE city='' OR city IS NULL`)
   // 一次性支付参数归位：把旧通用支付字段带入结构化微信 V3 参数，仅填空、绝不覆盖后台已存值
   if (!cfg('pay_oauth_config_v1', '')) {
     tx(() => {
