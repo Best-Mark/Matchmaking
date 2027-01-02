@@ -5,45 +5,101 @@ const { get, all, run, cfg } = require('../db')
 const { now } = require('../utils/helpers')
 
 // 后台下拉选项唯一真相源：固定枚举、云厂商地域与启用城市均由服务端下发，避免运营手填与猜测
+// 所有选项一律中文标签（运营可读），value 保留内部代码供业务使用
 const opt = values => values.map(v => (typeof v === 'string' ? { value: v, label: v } : v))
+const PROVIDER_LABEL = {
+  local: '本地内置', custom: '自定义服务',
+  aliyun: '阿里云', tencent: '腾讯云', 'aliyun-oss': '阿里云 OSS', cos: '腾讯云 COS',
+  wechat: '微信支付', alipay: '支付宝',
+  amap: '高德地图', osm: '开放街图（免费兜底）',
+  wechat_mp: '微信公众号', wechat_open: '微信开放平台', qq: 'QQ 互联'
+}
+const providerLabel = raw => String(raw || '').split(',').filter(Boolean).map(x => PROVIDER_LABEL[x.trim()] || x.trim()).join(' / ')
 const OPT = {
   ossProvider: opt([
-    { value: 'local', label: '本地存储（DATA_DIR/uploads）' },
-    { value: 'aliyun', label: '阿里云 OSS' },
-    { value: 'tencent', label: '腾讯云 COS' }
+    { value: 'local', label: '本地存储（站点服务器）' },
+    { value: 'aliyun', label: '阿里云对象存储 OSS' },
+    { value: 'tencent', label: '腾讯云对象存储 COS' }
   ]),
   aliyunRegions: opt([
-    { value: '', label: '默认（oss-cn-hangzhou）' },
-    'oss-cn-hangzhou', 'oss-cn-shanghai', 'oss-cn-beijing', 'oss-cn-shenzhen',
-    'oss-cn-guangzhou', 'oss-cn-chengdu', 'oss-cn-hongkong', 'oss-cn-singapore'
+    { value: '', label: '默认（杭州 · 华东 1）' },
+    { value: 'oss-cn-hangzhou', label: '杭州（华东 1）' },
+    { value: 'oss-cn-shanghai', label: '上海（华东 2）' },
+    { value: 'oss-cn-beijing', label: '北京（华北 2）' },
+    { value: 'oss-cn-shenzhen', label: '深圳（华南 1）' },
+    { value: 'oss-cn-guangzhou', label: '广州（华南 1）' },
+    { value: 'oss-cn-chengdu', label: '成都（西南 1）' },
+    { value: 'oss-cn-hongkong', label: '中国香港' },
+    { value: 'oss-cn-singapore', label: '新加坡' }
   ]),
   tencentRegions: opt([
-    { value: '', label: '默认（ap-guangzhou）' },
-    'ap-guangzhou', 'ap-shanghai', 'ap-beijing', 'ap-chengdu',
-    'ap-shenzhen-fsi', 'ap-hongkong', 'ap-singapore'
+    { value: '', label: '默认（广州）' },
+    { value: 'ap-guangzhou', label: '广州' },
+    { value: 'ap-shanghai', label: '上海' },
+    { value: 'ap-beijing', label: '北京' },
+    { value: 'ap-chengdu', label: '成都' },
+    { value: 'ap-shenzhen-fsi', label: '深圳金融专区' },
+    { value: 'ap-hongkong', label: '中国香港' },
+    { value: 'ap-singapore', label: '新加坡' }
   ]),
   mapProvider: opt([
     { value: 'amap', label: '高德地图 Web 服务' },
     { value: 'tencent', label: '腾讯位置服务' },
-    { value: 'osm', label: 'OpenStreetMap（免费兜底）' }
+    { value: 'osm', label: '开放街图（免费兜底）' }
   ]),
-  realname: opt(['custom', 'aliyun', 'tencent']),
-  ocr: opt(['local', 'custom', 'aliyun', 'tencent']),
-  education: opt(['custom', 'local']),
-  pay: opt(['custom', 'wechat', 'alipay']),
-  sms: opt(['aliyun', 'tencent', 'custom']),
-  virtualPhone: opt(['custom', 'aliyun', 'tencent']),
-  contentAudit: opt(['local', 'custom', 'aliyun', 'tencent']),
-  photoAi: opt(['custom', 'aliyun', 'tencent']),
-  trainingVerify: opt(['custom', 'local']),
+  realname: opt([
+    { value: 'custom', label: '自定义实名核验服务' },
+    { value: 'aliyun', label: '阿里云实名核验' },
+    { value: 'tencent', label: '腾讯云实名核验' }
+  ]),
+  ocr: opt([
+    { value: 'local', label: '内置中文离线识别（推荐）' },
+    { value: 'custom', label: '自定义证件识别服务' },
+    { value: 'aliyun', label: '阿里云文字识别 OCR' },
+    { value: 'tencent', label: '腾讯云文字识别 OCR' }
+  ]),
+  education: opt([
+    { value: 'custom', label: '自定义学历核验服务' },
+    { value: 'local', label: '本地人工复核' }
+  ]),
+  pay: opt([
+    { value: 'custom', label: '自定义支付网关' },
+    { value: 'wechat', label: '微信支付 V3' },
+    { value: 'alipay', label: '支付宝开放平台' }
+  ]),
+  sms: opt([
+    { value: 'aliyun', label: '阿里云短信' },
+    { value: 'tencent', label: '腾讯云短信' },
+    { value: 'custom', label: '自定义短信服务' }
+  ]),
+  virtualPhone: opt([
+    { value: 'custom', label: '自定义虚拟号码服务' },
+    { value: 'aliyun', label: '阿里云隐私号' },
+    { value: 'tencent', label: '腾讯云隐私保护号' }
+  ]),
+  contentAudit: opt([
+    { value: 'local', label: '本地审核引擎（推荐）' },
+    { value: 'custom', label: '自定义内容风控服务' },
+    { value: 'aliyun', label: '阿里云内容安全' },
+    { value: 'tencent', label: '腾讯云内容安全' }
+  ]),
+  photoAi: opt([
+    { value: 'custom', label: '自定义人像识别服务' },
+    { value: 'aliyun', label: '阿里云视觉识别' },
+    { value: 'tencent', label: '腾讯云人像识别' }
+  ]),
+  trainingVerify: opt([
+    { value: 'custom', label: '自定义机构查询服务' },
+    { value: 'local', label: '本地合作机构库核验' }
+  ]),
   certificateQuotaPeriod: opt([
     { value: 'day', label: '按自然日' },
     { value: 'week', label: '按自然周（周一至周日）' },
     { value: 'month', label: '按自然月' }
   ]),
   oauthScope: opt([
-    { value: 'snsapi_base', label: 'snsapi_base（静默授权，无感）' },
-    { value: 'snsapi_userinfo', label: 'snsapi_userinfo（获取昵称头像）' }
+    { value: 'snsapi_base', label: '静默授权（仅获取身份标识，无感）' },
+    { value: 'snsapi_userinfo', label: '用户信息授权（获取昵称头像）' }
   ])
 }
 function optionsForKey(key, map) {
@@ -589,7 +645,8 @@ function providerStatus() {
       modeLabel = '已接入第三方'
     }
     return Object.assign({}, s, {
-      provider, enabled, configured, ready: configured, missing,
+      provider, provider_label: providerLabel(provider),
+      enabled, configured, ready: configured, missing,
       missing_keys: missingKeys,
       config_tab: target ? target.tab : '',
       config_keys: target ? (target.keys || []) : [],

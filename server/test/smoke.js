@@ -506,6 +506,9 @@ const server = app.listen(0, '127.0.0.1', async () => {
         'provider_realname_provider', 'provider_ocr_provider', 'provider_education_provider', 'provider_pay_provider',
         'provider_sms_provider', 'provider_virtual_phone_provider', 'provider_content_audit_provider', 'provider_photo_ai_provider']
       for (const k of enumKeys) assert(Array.isArray(byKey(c, k).options) && byKey(c, k).options.length > 0, '缺少下拉选项 ' + k)
+      for (const f of fieldsOf(c)) {
+        for (const o of (f.options || [])) assert(/[\u4e00-\u9fa5]/.test(o.label), '下拉选项须中文标签：' + f.key + '=' + o.value)
+      }
       assert(byKey(c, 'oss_provider').options.some(o => o.value === 'aliyun'))
       assert(byKey(c, 'map_default_city').options.some(o => o.value === '成都'))
       assert.strictEqual(byKey(c, 'oss_region').options.length, 1, '本地存储不需选地域')
@@ -1577,6 +1580,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert(sms.data.missing && sms.data.missing.includes('短信签名'))
       const smsDiag = (await call('GET', '/admin/providers', undefined, tad)).data.items.find(p => p.key === 'sms')
       assert.strictEqual(smsDiag.provider, 'aliyun')
+      assert.strictEqual(smsDiag.provider_label, '阿里云')
       assert(smsDiag.missing.length > 0)
       assert.strictEqual(smsDiag.config_tab, 'providers')
       assert.strictEqual(smsDiag.config_prefix, 'provider_sms_')

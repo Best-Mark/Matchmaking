@@ -92,7 +92,7 @@
       <div class="card">
         <div v-for="p in providers" :key="p.key" style="padding:12px 0;border-bottom:1px solid var(--t-line)">
           <div class="row-between"><strong>{{ p.group }} · {{ p.label }}</strong><span class="tag" :class="p.mode === 'external' ? '' : 'tag-gray'">{{ p.mode_label }}</span></div>
-          <div class="muted" style="margin-top:4px">{{ p.provider ? ('服务商：' + p.provider + ' · ') : '' }}{{ p.mode === 'external' ? ('服务地址：' + p.url) : ('当前兜底：' + p.fallback) }}</div>
+          <div class="muted" style="margin-top:4px">{{ p.provider ? ('服务商：' + (p.provider_label || p.provider) + ' · ') : '' }}{{ p.mode === 'external' ? ('服务地址：' + p.url) : ('当前兜底：' + p.fallback) }}</div>
           <div v-if="(p.missing || []).length" class="muted provider-jump" style="color:var(--t-accent);margin-top:4px" @click="openProviderConfig(p)">待补参数：{{ p.missing.join('、') }} ›</div>
           <div class="row" style="margin-top:6px;flex-wrap:wrap;align-items:center">
             <button v-if="probeKeys.includes(p.key)" class="btn btn-sm btn-ghost" :disabled="probeBusy" @click="probeProvider(p.key)">{{ probeBusy ? '检测中…' : '连通检测' }}</button>
