@@ -65,6 +65,21 @@
           <div v-if="deep.partner_expect && deep.partner_expect.length" style="margin-top:6px"><span class="muted">择偶期待：</span><span v-for="t in deep.partner_expect" :key="t" class="tag tag-gray">{{ t }}</span></div>
           <div v-if="p.fusion && p.fusion.reasons && p.fusion.reasons.length" class="muted" style="margin-top:8px">契合理由：{{ p.fusion.reasons.join(' · ') }}</div>
         </div>
+        <div v-if="p.fusion && ((p.fusion.common_points && p.fusion.common_points.length) || (p.fusion.differences && p.fusion.differences.length))" class="card">
+          <div class="row-between" style="align-items:center">
+            <h3 class="title" style="font-size:16px">契合分析</h3>
+            <span v-if="p.fusion.level_label" class="tag tag-gray">{{ p.fusion.level_label }}</span>
+          </div>
+          <div class="muted" style="font-size:12px;margin-top:4px">基于双方已填资料客观比对，仅供交流参考，不代表婚恋结果</div>
+          <div style="margin-top:10px">
+            <div style="font-weight:600;font-size:14px">共同点</div>
+            <div v-for="(t, i) in (p.fusion.common_points || [])" :key="'c' + i" class="fusion-line fusion-common">{{ t }}</div>
+          </div>
+          <div style="margin-top:12px">
+            <div style="font-weight:600;font-size:14px">可沟通差异</div>
+            <div v-for="(d, i) in (p.fusion.differences || [])" :key="'d' + i" class="fusion-line fusion-diff">{{ d.text }}</div>
+          </div>
+        </div>
         <div v-if="deep && (deep.most_highlight || deep.most_embarrassing)" class="card">
           <h3 class="title" style="font-size:16px">趣味问答</h3>
           <p v-if="deep.most_highlight"><b>最精彩的事：</b>{{ deep.most_highlight }}</p>
@@ -285,4 +300,7 @@ onMounted(load)
 .trust-declared { background: rgba(54, 116, 183, 0.12); color: #2b5f9e; }
 .trust-method { width: 100%; font-size: 11px; }
 .trust-tips { margin-top: 10px; padding: 8px 10px; background: rgba(0, 0, 0, 0.025); border-radius: 8px; font-size: 12px; line-height: 1.7; }
+.fusion-line { font-size: 13px; line-height: 1.6; padding: 6px 10px; margin-top: 5px; border-radius: 8px; }
+.fusion-common { background: rgba(46, 125, 50, 0.08); color: #2e7d32; }
+.fusion-diff { background: rgba(217, 119, 6, 0.08); color: #8a5a13; }
 </style>

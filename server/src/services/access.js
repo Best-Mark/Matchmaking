@@ -89,7 +89,7 @@ function viewProfile(viewer, targetId) {
     return {
       locked: true, brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId), rank_badge,
       gift_catalog, gift_progress, deep_profile: null, can_request_date: false, gift_eligible,
-      fusion: fusion.brief(viewer.id, targetId),
+      fusion: fusion.brief(viewer.id, targetId, { unlocked: false }),
       vip_active: vipActive, view_cost: credits.viewCost(), credit_balance: credits.balanceOf(viewer.id),
       tip: vipActive ? '消耗礼遇值后可查看清晰照片与资料（不含联系方式）' : '开通会员后可用礼遇值查看清晰照片与资料（不含联系方式）'
     }
@@ -102,7 +102,7 @@ function viewProfile(viewer, targetId) {
   return {
     locked: false, profile: split.profile, deep_profile: split.deep_profile,
     brief: briefProfile(targetId, viewer.id), trust: trustProfile(targetId), rank_badge, gift_catalog, gift_progress, gift_eligible,
-    fusion: fusion.brief(viewer.id, targetId),
+    fusion: fusion.brief(viewer.id, targetId, { unlocked: true }),
     can_request_date: gift_progress.privileges.includes('date_request')
   }
 }

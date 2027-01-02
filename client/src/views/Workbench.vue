@@ -105,6 +105,19 @@
         </div>
         <div v-if="c.fusion" style="margin-top:6px">
           <span class="tag">融合度 {{ c.fusion.score }} 分 · {{ c.fusion.level_label }}</span>
+          <div class="fusion-index">
+            <div v-for="d in ((c.fusion.analysis && c.fusion.analysis.dimensions) || c.fusion.details || [])" :key="d.key" class="fusion-dim">
+              <span class="muted">{{ d.label }}（{{ Math.round((d.weight || 0) * 100) }}%）</span>
+              <span class="fusion-bar"><i :style="{ width: (d.score || 0) + '%' }"></i></span>
+              <strong>{{ d.score }}</strong>
+            </div>
+          </div>
+          <div v-if="c.fusion.analysis && c.fusion.analysis.common_points && c.fusion.analysis.common_points.length" class="muted" style="margin-top:5px">
+            共同点：{{ c.fusion.analysis.common_points.join('；') }}
+          </div>
+          <div v-if="c.fusion.analysis && c.fusion.analysis.differences && c.fusion.analysis.differences.length" class="muted" style="margin-top:3px">
+            可沟通差异：{{ c.fusion.analysis.differences.map(x => x.text).join('；') }}
+          </div>
           <div class="muted" style="margin-top:4px">{{ c.fusion.recommendation || fusionSummary(c.fusion) }}</div>
           <div v-if="c.fusion.icebreakers && c.fusion.icebreakers.length" class="muted">破冰话题：{{ c.fusion.icebreakers.join(' / ') }}</div>
         </div>
@@ -303,4 +316,10 @@ onMounted(() => { load(); loadOverview() })
 .wb-stat { flex: 1; min-width: 220px; color: inherit; text-decoration: none; }
 .wb-money { font-size: 22px; color: var(--t-accent); }
 .wb-money span { font-size: 13px; font-weight: 500; }
+.fusion-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 4px 12px; margin-top: 8px; }
+.fusion-dim { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.fusion-dim > span:first-child { min-width: 108px; }
+.fusion-bar { flex: 1; height: 6px; border-radius: 999px; background: #ede9e6; overflow: hidden; }
+.fusion-bar i { display: block; height: 100%; border-radius: 999px; background: var(--t-accent); }
+.fusion-dim strong { min-width: 22px; text-align: right; }
 </style>

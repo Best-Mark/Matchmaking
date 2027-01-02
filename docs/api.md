@@ -104,7 +104,7 @@
 |---|---|---|---|
 | GET/PUT | /workbench/crm | 红娘/管理员 | CRM 列表 `{items}` / 打标签与生命周期 |
 | GET | /workbench/candidates | 红娘/管理员 | 系统初筛推荐候选；传 `for_user` 时按该会员与候选的融合度精确分降序返回，条目含 `fusion`（`score`/`level`/`details`） |
-| GET | /workbench/fusion | 红娘/管理员 | 两位相亲者的精确融合度明细（`user_a`,`user_b` → `score`,`level`,`shared`,`details` 逐项得分与权重） |
+| GET | /workbench/fusion | 红娘/管理员 | 两位相亲者的精确融合度明细（`user_a`,`user_b` → `score`,`level`,`shared`,`details` 逐项得分与权重，`analysis` 含 `common_points`/`differences`/`dimensions` 五维共同与可沟通差异对照） |
 | GET | /workbench/verifications | 红娘/管理员 | 待人工复核认证 |
 | POST | /workbench/verifications/:id/review | 红娘/管理员 | 审核通过/驳回（授勋章） |
 | GET | /workbench/audit-logs | 红娘/管理员 | 本地审核日志 |

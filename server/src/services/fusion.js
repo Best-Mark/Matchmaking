@@ -81,6 +81,72 @@ function reasonsOf(a, b, shared) {
   return reasons
 }
 
+// 结构化的共同点 / 可沟通差异：只基于双方已填的可核对资料，措辞中性，不评判优劣、不承诺成功率
+// a = 本人/基准方，b = 对照方；差异不暴露联系方式、认证材料或精确扣分项
+function tagDiff(xs, ys) {
+  const sa = new Set(xs), sb = new Set(ys)
+  return {
+    shared: [...sa].filter(x => sb.has(x)),
+    onlyA: [...sa].filter(x => !sb.has(x)),
+    onlyB: [...sb].filter(x => !sa.has(x))
+  }
+}
+const cityKey = c => String(c || '').trim().replace(/市$/, '')
+
+function analysisOf(a, b) {
+  const common_points = [], differences = []
+  const dimensionGaps = {}
+  for (const [key, label] of [['values_tags', '价值观'], ['lifestyle_tags', '生活方式'], ['partner_expect', '择偶期待']]) {
+    const d = tagDiff(arr(a, key), arr(b, key))
+    if (d.shared.length) common_points.push(label + '共同点：' + d.shared.slice(0, 4).join('、'))
+    if (d.onlyA.length || d.onlyB.length) {
+      const parts = []
+      if (d.onlyA.length) parts.push('你关注「' + d.onlyA.slice(0, 2).join('、') + '」')
+      if (d.onlyB.length) parts.push('对方关注「' + d.onlyB.slice(0, 2).join('、') + '」')
+      const text = label + '侧重不同：' + parts.join('，') + '，可提前交流'
+      differences.push({ dimension: label, text })
+      dimensionGaps[key] = text
+    }
+  }
+  const ca = cityKey(a.city), cb = cityKey(b.city)
+  if (ca && cb) {
+    if (ca === cb) common_points.push('都在' + cb + '，同城约见更方便')
+    else {
+      const text = '所在城市不同：' + ca + ' / ' + cb + '，需沟通见面安排'
+      differences.push({ dimension: '城市', text })
+      dimensionGaps.basic = dimensionGaps.basic ? dimensionGaps.basic + '；' + text : text
+    }
+  }
+  if (a.marital && b.marital) {
+    if (a.marital === b.marital) common_points.push('婚况一致，均为' + a.marital)
+    else {
+      const text = '婚况不同：' + a.marital + ' / ' + b.marital + '，建议先聊清彼此规划'
+      differences.push({ dimension: '婚况', text })
+      dimensionGaps.basic = dimensionGaps.basic ? dimensionGaps.basic + '；' + text : text
+    }
+  }
+  const year = new Date().getFullYear()
+  const ageA = a.birth_year ? year - Number(a.birth_year) : null
+  const ageB = b.birth_year ? year - Number(b.birth_year) : null
+  if (ageA != null && ageB != null) {
+    const gap = Math.abs(ageA - ageB)
+    if (gap <= 5) common_points.push('年龄相近，相差 ' + gap + ' 岁')
+    else {
+      const text = '年龄相差 ' + gap + ' 岁，可沟通生活节奏与家庭规划'
+      differences.push({ dimension: '年龄', text })
+      dimensionGaps.basic = dimensionGaps.basic ? dimensionGaps.basic + '；' + text : text
+    }
+  }
+  if (a.education && b.education && a.education !== b.education) {
+    const text = '学历背景不同：' + a.education + ' / ' + b.education + '，可聊聊各自成长经历'
+    differences.push({ dimension: '学历', text })
+    dimensionGaps.basic = dimensionGaps.basic ? dimensionGaps.basic + '；' + text : text
+  }
+  if (!common_points.length) common_points.push('已按已填结构化资料完成比对，可在交流中发现更多共同话题')
+  if (!differences.length) differences.push({ dimension: '综合', text: '已填资料中暂未发现明显差异，可在约见中继续了解具体生活节奏' })
+  return { common_points, differences, dimensionGaps }
+}
+
 // 精确分 + 逐项明细（仅红娘工作台/内部排序消费）
 function full(userA, userB) {
   // 延迟加载避免 profile <-> fusion 循环依赖
@@ -101,14 +167,20 @@ function full(userA, userB) {
   const score = Math.round(DIMENSIONS.reduce((acc, d) => acc + scores[d.key] * d.weight, 0))
   const shared = [...new Set(v.shared.concat(l.shared))].slice(0, 6)
   const reasons = reasonsOf(a, b, shared)
-  return Object.assign({ score, shared, details, reasons,
+  const analysis = analysisOf(a, b)
+  analysis.dimensions = details.map(d => ({
+    key: d.key, label: d.label, weight: d.weight, score: d.score,
+    common: d.shared || [], gap: analysis.dimensionGaps[d.key] || ''
+  }))
+  return Object.assign({ score, shared, details, reasons, analysis,
     recommendation: '推荐理由：' + reasons.join('；') + '。建议先从共同话题切入，见面前再次核对双方身份与婚况声明。',
     icebreakers: shared.slice(0, 3).map(t => '聊聊「' + t + '」：最近一次相关经历是什么？')
   }, levelOf(score))
 }
 
-// C 端展示口径：只给等级、共同标签与可核对理由，不给具体分数与逐项权重
-function brief(userA, userB) {
+// C 端展示口径：只给等级、共同标签、可核对理由与共同/差异分析，不给具体分数与逐项权重
+// 未解锁（unlocked=false）时差异分析不下发，严守「未解锁仅基础条件+认证勋章」边界
+function brief(userA, userB, opts = {}) {
   if (!settings.flag('fusion_enabled')) return null
   if (!userA || !userB || userA === userB) return null
   // 融合度只在两位相亲者之间计算；红娘/管理员视角不产生模糊等级，精确分走工作台接口
@@ -116,7 +188,12 @@ function brief(userA, userB) {
   const b = get('SELECT role FROM users WHERE id=?', [userB])
   if (!a || !b || a.role !== 'seeker' || b.role !== 'seeker') return null
   const r = full(userA, userB)
-  return { level: r.level, level_label: r.level_label, shared: r.shared, reasons: r.reasons }
+  const unlocked = opts && opts.unlocked === true
+  return {
+    level: r.level, level_label: r.level_label, shared: r.shared, reasons: r.reasons,
+    common_points: unlocked ? r.analysis.common_points : [],
+    differences: unlocked ? r.analysis.differences : []
+  }
 }
 
-module.exports = { DIMENSIONS, arr, full, brief, levelOf, reasonsOf }
+module.exports = { DIMENSIONS, arr, full, brief, levelOf, reasonsOf, analysisOf }
