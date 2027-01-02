@@ -93,6 +93,9 @@ function createMatchmakerOrder(userId, { pay_channel = 'mock' } = {}) {
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
   const fee = settings.num('matchmaker_fee_cents', 19900)
   if (fee <= 0) throw Object.assign(new Error('当前入驻方式为 CDK 兑换'), { status: 400 })
+  if (!require('./credentials').approvedOf(userId)) {
+    throw Object.assign(new Error('请先提交结业资质并通过审核，再付费入驻'), { status: 403 })
+  }
   const id = uid('o_')
   run(`INSERT INTO orders(id,user_id,plan_code,plan_name,days,amount_cents,status,pay_channel,order_type,created_at)
        VALUES(?,?,?,?,?,?,?,?,?,?)`, [id, userId, 'matchmaker', '红娘入驻', 0, fee, 'pending', pay_channel, 'matchmaker', now()])

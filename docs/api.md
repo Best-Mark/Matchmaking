@@ -14,8 +14,11 @@
 | PUT | /profile | 账户昵称/头像（users 层，与婚恋资料分离） |
 | GET | /invite-code | 邀请码（匿名放行） |
 | GET | /matchmakers | 可选归属红娘列表（注册页下拉） |
-| POST | /become-matchmaker/cdk | CDK 兑换成为红娘（可选 `inviter_code` 用于相亲者分销归因） |
-| POST | /become-matchmaker/pay | 创建红娘付费入驻订单（`order_type='matchmaker'`） |
+| GET | /credentials/institutions | 合作培训机构列表（含编号前缀与官网查询入口，匿名可查） |
+| GET | /credentials/mine | 我的结业资质最新申请与通过状态 |
+| POST | /credentials | 提交结业资质（机构、结业编号、证明图、结业日期；编号格式与全站查重，人工复核） |
+| POST | /become-matchmaker/cdk | CDK 兑换成为红娘（须结业资质审核通过；可选 `inviter_code` 用于相亲者分销归因） |
+| POST | /become-matchmaker/pay | 创建红娘付费入驻订单（须结业资质审核通过，`order_type='matchmaker'`） |
 | GET | /distribution | 我的收益数据（邀请码、团队奖励层级配置、下级红娘、收益明细、可提现余额；相亲者在开关开启时可查看自身收益；C 端对应 `/earnings`） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
@@ -146,7 +149,7 @@
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials`（支持 `status`）、POST `/credentials/:id/review`（人工复核通过/驳回）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
 
 ## 后台自动更新 `/api/admin/update`（`is_admin`）
 | 方法 | 路径 | 说明 |

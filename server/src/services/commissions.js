@@ -141,6 +141,9 @@ function redeemCdk(userId, code, inviterCode) {
   const u = get('SELECT * FROM users WHERE id=?', [userId])
   if (!u) throw Object.assign(new Error('用户不存在'), { status: 404 })
   if (u.role === 'matchmaker') throw Object.assign(new Error('已是红娘角色'), { status: 409 })
+  if (!require('./credentials').approvedOf(userId)) {
+    throw Object.assign(new Error('请先提交结业资质并通过审核，再兑换 CDK 入驻'), { status: 403 })
+  }
   const c = get('SELECT * FROM cdks WHERE code=?', [String(code || '').trim()])
   if (!c) throw Object.assign(new Error('CDK 兑换码不存在'), { status: 404 })
   if (c.expires_at && c.expires_at < now()) throw Object.assign(new Error('CDK 已过期'), { status: 409 })

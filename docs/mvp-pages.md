@@ -17,7 +17,7 @@
 | `/me/account` | AccountProfile.vue | 我的 | 账户昵称/头像（users 层） |
 | `/me/membership` | Membership.vue | 我的 | 会员分层、套餐下单、订阅赠送礼遇值、支付、积分兑换 |
 | `/me/credits` | Credits.vue | 我的 | 礼遇值余额、收支明细与查看消耗说明；充值入口跳「我的」底部充值弹层（`/me?recharge=1`） |
-| `/me/become-matchmaker` | BecomeMatchmaker.vue | 我的 | CDK 兑换 / 付费入驻成为红娘 |
+| `/me/become-matchmaker` | BecomeMatchmaker.vue | 我的 | 先查询合作培训机构、提交结业编号与证明并审核通过，再付费入驻或 CDK 兑换成为红娘 |
 | `/circle` | Circle.vue | 红娘 | 相亲团：红娘邀请码与邀请链接、名下相亲者名单与注册进度跟踪（资料/实名/付费/中意/约见各阶段筛选与徽章统计），成员名单唯一口径（`/match/workbench/invitees`）；原 `/distribution` 按角色重定向至此或 `/earnings` |
 | `/earnings` | Earnings.vue | 相亲者（开关开启）/红娘 | 我的收益：团队奖励规则、下级红娘与累计收益统计、收益明细（抽佣后净额）、收益提现（余额/手续费规则/收款方式/申请/实到与手续费记录）、红娘发放 CDK |
 | `/workbench` | Workbench.vue | 红娘 | 中意单、面约见（确认/排期/反馈）、人工复核、CRM、候选（可选基准会员查看融合度精确分与逐项明细并按分排序）、CDK、本地审核日志、活动（团成员进度在 `/circle`） |

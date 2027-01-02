@@ -26,6 +26,7 @@
               <div v-if="userMenu" class="pc-user-menu" role="menu">
                 <router-link to="/me" role="menuitem" @click="closeUserMenu"><span>◎</span> 个人中心</router-link>
                 <router-link to="/me/account" role="menuitem" @click="closeUserMenu"><span>◉</span> 账号资料</router-link>
+                <router-link v-if="user.role === 'seeker'" to="/me/become-matchmaker" role="menuitem" @click="closeUserMenu"><span>✦</span> 成为红娘</router-link>
                 <router-link to="/notifications" role="menuitem" @click="closeUserMenu">
                   <span>🔔</span> 通知中心 <em v-if="unread > 0">{{ unread > 99 ? '99+' : unread }}</em>
                 </router-link>

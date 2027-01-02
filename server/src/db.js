@@ -469,6 +469,35 @@ function migrate() {
     updated_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_geo_cities_enabled ON geo_cities(enabled, sort, name);
+  -- 红娘结业资质：合作培训机构库 + 结业编号申请与人工复核
+  CREATE TABLE IF NOT EXISTS matchmaker_institutions (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    prefix TEXT NOT NULL DEFAULT '',
+    website TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    enabled INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_mm_inst_enabled ON matchmaker_institutions(enabled, name);
+  CREATE TABLE IF NOT EXISTS matchmaker_credentials (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL,
+    institution_id TEXT NOT NULL,
+    institution_name TEXT NOT NULL DEFAULT '',
+    certificate_no TEXT NOT NULL,
+    certificate_image TEXT NOT NULL DEFAULT '',
+    graduated_at TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    review_note TEXT NOT NULL DEFAULT '',
+    reviewer_id TEXT,
+    reviewed_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_mm_cred_user ON matchmaker_credentials(user_id, created_at DESC);
+  CREATE INDEX IF NOT EXISTS idx_mm_cred_no ON matchmaker_credentials(certificate_no, status);
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")

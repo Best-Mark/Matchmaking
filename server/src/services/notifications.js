@@ -38,7 +38,8 @@ const TYPES = {
   withdrawal_reviewed: '提现审核结果',
   withdrawal_paid: '提现已打款',
   order_activated: '订单已生效',
-  verification_reviewed: '认证审核结果'
+  verification_reviewed: '认证审核结果',
+  credential_reviewed: '红娘结业资质审核结果'
 }
 
 const TYPE_CATEGORY = {
@@ -54,7 +55,7 @@ const TYPE_CATEGORY = {
   arrangement_declined: 'arrangement', arrangement_met: 'arrangement',
   arrangement_auto_closed: 'arrangement', arrangement_auto_met: 'arrangement',
   withdrawal_reviewed: 'finance', withdrawal_paid: 'finance', order_activated: 'finance',
-  verification_reviewed: 'system'
+  verification_reviewed: 'system', credential_reviewed: 'system'
 }
 
 // 需要用户处理或最关心的互动优先露出；其余未读次之，已读沉底

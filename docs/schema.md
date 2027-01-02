@@ -39,6 +39,8 @@
 
 | 表 | 说明 |
 |---|---|
+| `matchmaker_institutions` | 合作培训机构库：name, prefix(结业编号规则前缀), website(官网查询入口), note, enabled, created_at, updated_at |
+| `matchmaker_credentials` | 红娘结业资质：user_id, institution_id/name, certificate_no(规范化查重), certificate_image(站内上传图), graduated_at, status(pending/approved/rejected), review_note, reviewer_id, reviewed_at；审核通过后方可付费/CDK 入驻 |
 | `cdks` | code, batch, role_target, status(unused/used), max_uses, used_count, expires_at, issuer_id, used_by, used_at |
 | `commissions` | agent_id, from_user_id, order_id, amount_cents, platform_fee_cents, net_cents, rate, kind(`seeker_pay`/`subagent_pay`/`subagent_join`/`seeker_distribution`), `level`(0=相亲者分销,1/2/3=红娘三级), status, 按 `(order_id,agent_id,kind)` 幂等；净额 `net_cents = amount_cents - platform_fee_cents` 计入可提现余额 |
 

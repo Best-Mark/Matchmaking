@@ -45,6 +45,15 @@
       </div>
     </div>
 
+    <router-link v-if="acc.role === 'seeker'" to="/me/become-matchmaker" class="card me-summary">
+      <div>
+        <div class="muted">成为红娘 · 组建相亲团</div>
+        <strong style="font-size:16px">提交结业资质，开通红娘入驻</strong>
+        <div class="muted">先核验结业编号与合作机构，再付费或 CDK 兑换</div>
+      </div>
+      <span class="todo-cta">立即申请 ›</span>
+    </router-link>
+
     <router-link v-if="overview.earnings" to="/earnings" class="card me-summary">
       <div>
         <div class="muted">我的收益 · 可提现</div>
@@ -67,7 +76,7 @@
       <router-link class="row-between me-link" to="/arrangements"><span>中意与面约见</span><span class="muted">›</span></router-link>
       <router-link class="row-between me-link" to="/me/membership"><span>会员与订单</span><span class="muted">›</span></router-link>
       <router-link v-if="acc.role === 'seeker'" class="row-between me-link" to="/me/credits"><span>礼遇值明细</span><span class="muted">›</span></router-link>
-      <router-link v-if="acc.role === 'seeker'" class="row-between me-link" to="/me/become-matchmaker"><span>成为红娘</span><span class="muted">付费 / CDK 兑换 ›</span></router-link>
+      <router-link v-if="acc.role === 'seeker'" class="row-between me-link" to="/me/become-matchmaker"><span>成为红娘</span><span class="muted">结业资质 · 入驻 ›</span></router-link>
     </div>
 
     <div class="card me-group">

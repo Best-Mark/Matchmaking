@@ -28,7 +28,17 @@ router.get('/matchmakers', (req, res) => res.json({ items: profile.matchmakerLis
 router.post('/signin', authRequired, (req, res) => res.json(users.signin(req.user.id)))
 router.get('/point-logs', authRequired, (req, res) => res.json({ items: users.pointLogs(req.user.id) }))
 
-// 成为红娘：CDK 兑换或付费入驻（二选一）
+// 红娘结业资质：可查询合作培训机构、提交结业编号与证明、查看审核状态
+router.get('/credentials/institutions', optionalAuth, (req, res) =>
+  res.json({ items: require('../services/credentials').listInstitutions(true) }))
+router.get('/credentials/mine', authRequired, (req, res) => {
+  const c = require('../services/credentials')
+  res.json({ latest: c.latestOf(req.user.id), approved: c.approvedOf(req.user.id) })
+})
+router.post('/credentials', authRequired, asyncHandler(async (req, res) =>
+  res.status(201).json(await require('../services/credentials').submit(req.user.id, req.body || {}))))
+
+// 成为红娘：资质审核通过后，CDK 兑换或付费入驻（二选一）
 router.post('/become-matchmaker/cdk', authRequired, asyncHandler((req, res) =>
   res.json(commissions.redeemCdk(req.user.id, req.body.code, (req.body || {}).inviter_code))))
 router.post('/become-matchmaker/pay', authRequired, asyncHandler((req, res) =>

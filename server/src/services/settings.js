@@ -34,7 +34,8 @@ const OPT = {
   sms: opt(['aliyun', 'tencent', 'custom']),
   virtualPhone: opt(['custom', 'aliyun', 'tencent']),
   contentAudit: opt(['local', 'custom', 'aliyun', 'tencent']),
-  photoAi: opt(['custom', 'aliyun', 'tencent'])
+  photoAi: opt(['custom', 'aliyun', 'tencent']),
+  trainingVerify: opt(['custom', 'local'])
 }
 function optionsForKey(key, map) {
   if (key === 'oss_provider') return OPT.ossProvider
@@ -57,7 +58,8 @@ function optionsForKey(key, map) {
     provider_sms_provider: OPT.sms,
     provider_virtual_phone_provider: OPT.virtualPhone,
     provider_content_audit_provider: OPT.contentAudit,
-    provider_photo_ai_provider: OPT.photoAi
+    provider_photo_ai_provider: OPT.photoAi,
+    provider_training_verify_provider: OPT.trainingVerify
   })[key] || null
 }
 
@@ -267,7 +269,11 @@ const GROUPS = [
       { key: 'provider_photo_ai_enabled', label: '启用人像视觉识别（近身/半身/全身/场景）', type: 'switch' },
       { key: 'provider_photo_ai_provider', label: '人像识别服务商', type: 'text', options: true },
       { key: 'provider_photo_ai_url', label: '人像识别服务地址', type: 'url' },
-      { key: 'provider_photo_ai_key', label: '人像识别密钥（只写不回显）', type: 'password' }
+      { key: 'provider_photo_ai_key', label: '人像识别密钥（只写不回显）', type: 'password' },
+      { key: 'provider_training_verify_enabled', label: '启用培训机构结业编号查询接口', type: 'switch', hint: '未配置或接口异常时自动回落机构库查重 + 人工复核' },
+      { key: 'provider_training_verify_provider', label: '培训机构查询服务商', type: 'text', options: true },
+      { key: 'provider_training_verify_url', label: '培训机构查询服务地址', type: 'url' },
+      { key: 'provider_training_verify_key', label: '培训机构查询密钥（只写不回显）', type: 'password' }
     ]
   }
 ]
@@ -368,7 +374,8 @@ function providerStatus() {
     { key: 'virtual_phone', label: '线下见面虚拟号码', fallback: '功能入口已预留，待服务商确定', group: '安全', required: '虚拟号码服务地址' },
     { key: 'content_audit', label: '头像/动态/聊天自动风控', fallback: '本地审核引擎 + 红娘人工审核 + 风控日志', group: '风控', required: '内容风控服务地址' },
     { key: 'photo_ai', label: '照片近身/远身视觉识别', fallback: '用户自标 + sharp 尺寸/清晰度校验', group: '资料', required: '人像识别服务地址' },
-    { key: 'map', label: '地图 Web 服务（IP 定位/逆地理/地理编码）', fallback: '免费 IP API + 后台城市中心坐标兜底', group: 'LBS', required: '地图 Web 服务 Key' }
+    { key: 'map', label: '地图 Web 服务（IP 定位/逆地理/地理编码）', fallback: '免费 IP API + 后台城市中心坐标兜底', group: 'LBS', required: '地图 Web 服务 Key' },
+    { key: 'training_verify', label: '红娘结业编号机构查询', fallback: '合作机构库 + 编号规则/查重 + 人工复核', group: '红娘资质', required: '培训机构查询服务地址' }
   ]
   const needFields = pairs => pairs.filter(([k]) => !String(cfg(k, '') || '').trim()).map(([, label]) => label)
   return svc.map(s => {
