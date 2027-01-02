@@ -35,7 +35,12 @@ const OPT = {
   virtualPhone: opt(['custom', 'aliyun', 'tencent']),
   contentAudit: opt(['local', 'custom', 'aliyun', 'tencent']),
   photoAi: opt(['custom', 'aliyun', 'tencent']),
-  trainingVerify: opt(['custom', 'local'])
+  trainingVerify: opt(['custom', 'local']),
+  certificateQuotaPeriod: opt([
+    { value: 'day', label: '按自然日' },
+    { value: 'week', label: '按自然周（周一至周日）' },
+    { value: 'month', label: '按自然月' }
+  ])
 }
 function optionsForKey(key, map) {
   if (key === 'oss_provider') return OPT.ossProvider
@@ -59,7 +64,8 @@ function optionsForKey(key, map) {
     provider_virtual_phone_provider: OPT.virtualPhone,
     provider_content_audit_provider: OPT.contentAudit,
     provider_photo_ai_provider: OPT.photoAi,
-    provider_training_verify_provider: OPT.trainingVerify
+    provider_training_verify_provider: OPT.trainingVerify,
+    certificate_quota_period: OPT.certificateQuotaPeriod
   })[key] || null
 }
 
@@ -78,6 +84,8 @@ const GROUPS = [
     fields: [
       { key: 'matchmaker_fee_cents', label: '红娘入驻费（分，0=免付费仅 CDK）', type: 'number' },
       { key: 'view_unlock_cents', label: '相亲者单次解锁查看资料价格（分）', type: 'number' },
+      { key: 'certificate_quota_period', label: '结业编号发放配额时段', type: 'text', options: true, hint: '每个合作培训机构在此时段内最多可发放下方设定数量的结业编号' },
+      { key: 'certificate_quota_limit', label: '单机构每时段最多发放结业编号数（0=暂停发放）', type: 'number' },
       { key: 'matchmaker_code_prefix', label: '红娘码前缀（1~2 位大写字母，默认 M；仅影响此后新分配）', type: 'text' },
       { key: 'cdk_prefix', label: 'CDK 前缀', type: 'text' },
       { key: 'matchmaker_min_age', label: '红娘最低年龄', type: 'number' },

@@ -41,9 +41,30 @@ function userFromReq(req) {
   const h = req.headers.authorization || ''
   const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query.token || '')
   const data = parseToken(token)
-  if (!data || !data.uid) return null
+  if (!data || !data.uid || data.kind === 'institution') return null
   const db = require('../db')
   return db.get('SELECT * FROM users WHERE id = ? AND status = ?', [data.uid, 'active']) || null
+}
+
+// 机构管理员令牌独立命名空间（kind=institution，无 uid），绝不混入相亲者/红娘/后台鉴权
+function institutionFromReq(req) {
+  const h = req.headers.authorization || ''
+  const token = h.startsWith('Bearer ') ? h.slice(7) : (req.query.token || '')
+  const data = parseToken(token)
+  if (!data || data.kind !== 'institution' || !data.org_id) return null
+  const db = require('../db')
+  return db.get(`SELECT a.*, i.name AS institution_name, i.prefix, i.enabled AS institution_enabled
+    FROM institution_admins a JOIN matchmaker_institutions i ON i.id=a.institution_id
+    WHERE a.id=? AND a.status='active'`, [data.org_id]) || null
+}
+
+function institutionRequired(req, res, next) {
+  const hadToken = !!((req.headers.authorization || '').startsWith('Bearer ') || req.query.token)
+  const org = institutionFromReq(req)
+  if (!org) return res.status(401).json({ error: hadToken ? '机构登录已过期，请重新登录' : '请先以培训机构账号登录', code: hadToken ? 'TOKEN_EXPIRED' : 'LOGIN_REQUIRED' })
+  if (!org.institution_enabled) return res.status(403).json({ error: '所属培训机构已停用' })
+  req.org = org
+  next()
 }
 
 // 软鉴权：有 token 就用、没有不踢人（适用于匿名也会触发的辅助接口）
@@ -89,4 +110,4 @@ function roleRequired(...roles) {
   }
 }
 
-module.exports = { hashPassword, verifyPassword, signToken, parseToken, userFromReq, optionalAuth, authRequired, guestReadable, roleRequired }
+module.exports = { hashPassword, verifyPassword, signToken, parseToken, userFromReq, institutionFromReq, optionalAuth, authRequired, institutionRequired, guestReadable, roleRequired }

@@ -498,6 +498,36 @@ function migrate() {
   );
   CREATE INDEX IF NOT EXISTS idx_mm_cred_user ON matchmaker_credentials(user_id, created_at DESC);
   CREATE INDEX IF NOT EXISTS idx_mm_cred_no ON matchmaker_credentials(certificate_no, status);
+  -- 培训机构独立管理员与结业编号发放（编号即凭证、唯一核销、按时段配额）
+  CREATE TABLE IF NOT EXISTS institution_admins (
+    id TEXT PRIMARY KEY,
+    institution_id TEXT NOT NULL,
+    phone TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'active',
+    last_login_at TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_org_admin_inst ON institution_admins(institution_id);
+  CREATE TABLE IF NOT EXISTS certificate_numbers (
+    id TEXT PRIMARY KEY,
+    institution_id TEXT NOT NULL,
+    code TEXT UNIQUE NOT NULL,
+    student_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'unused',
+    issued_by TEXT,
+    issued_at TEXT NOT NULL,
+    used_by TEXT,
+    used_at TEXT,
+    revoked_at TEXT,
+    expires_at TEXT,
+    note TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_cert_inst_issued ON certificate_numbers(institution_id, issued_at DESC);
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_cert_used_by ON certificate_numbers(used_by) WHERE used_by IS NOT NULL;
   `)
   // 幂等补列（老库自愈，不改老表）
   addColumnIfMissing('users', 'wx_nickname', "TEXT")
@@ -680,6 +710,9 @@ function migrate() {
     ['update_last_check', ''],
     ['update_last_result', ''],
     // 红娘入驻 / 分销 / CDK
+    ['certificate_quota_period', 'month'],
+    ['certificate_quota_limit', '100'],
+    ['certificate_code_seq', '0'],
     ['matchmaker_code_prefix', 'M'],
     ['matchmaker_code_seq', '3'],
     ['seeker_code_seq', '0'],

@@ -65,17 +65,12 @@ const server = app.listen(0, '127.0.0.1', async () => {
     assert.strictEqual(up.status, 201, JSON.stringify(up.data))
     return up.data.url
   }
-  let credentialInstitutionId = '', credSeq = 0
-  async function approveMatchmakerCredential(token, adminToken) {
-    const img = await uploadMaterial(token)
-    const sub = await call('POST', '/auth/credentials', {
-      institution_id: credentialInstitutionId,
-      certificate_no: 'PX-SMOKE-' + (++credSeq),
-      certificate_image: img
-    }, token)
-    assert.strictEqual(sub.status, 201, 'submit credential: ' + JSON.stringify(sub.data))
-    const rev = await call('POST', '/admin/credentials/' + sub.data.id + '/review', { decision: 'approved' }, adminToken)
-    assert.strictEqual(rev.status, 200, 'review credential: ' + JSON.stringify(rev.data))
+  let credentialInstitutionId = '', orgToken = '', bindSeq = 0
+  async function bindCertificate(token) {
+    const issued = await call('POST', '/org/certificates', { count: 1, student_name: '红娘学员' + (++bindSeq) }, orgToken)
+    assert.strictEqual(issued.status, 201, 'issue certificate: ' + JSON.stringify(issued.data))
+    const v = await call('POST', '/auth/credentials/verify', { code: issued.data.items[0].code }, token)
+    assert.strictEqual(v.status, 200, 'verify certificate: ' + JSON.stringify(v.data))
   }
   try {
     console.log('[smoke] DATA_DIR=' + tmp)
@@ -402,35 +397,53 @@ const server = app.listen(0, '127.0.0.1', async () => {
       assert.strictEqual(after.data.available_cents, 0)
       assert.strictEqual(after.data.paid_cents, amt)
     })
-    await test('红娘结业资质：机构库/编号规则/查重/人工审核 + 入驻闸门', async () => {
+    await test('结业编号机构入口：独立登录、日/周/月配额、编号唯一不可复用、自动准入', async () => {
       const inst = await call('POST', '/admin/credentials/institutions', { name: '示例婚恋培训学院', prefix: 'PX', website: 'https://example.org' }, tad)
       assert.strictEqual(inst.status, 201)
       credentialInstitutionId = inst.data.id
-      const img = await uploadMaterial(ta)
+      const admin = await call('POST', '/admin/credentials/admins', {
+        institution_id: credentialInstitutionId, phone: '13700008888', password: 'org123456', name: '教务处'
+      }, tad)
+      assert.strictEqual(admin.status, 201)
+      const login = await call('POST', '/org/login', { phone: '13700008888', password: 'org123456' })
+      assert.strictEqual(login.status, 200)
+      orgToken = login.data.token
+      // 令牌命名空间隔离：机构令牌不能碰用户/后台接口，用户令牌不能碰机构接口
+      assert.strictEqual((await call('GET', '/auth/me', undefined, orgToken)).status, 401)
+      assert.strictEqual((await call('GET', '/admin/stats', undefined, orgToken)).status, 401)
+      assert.strictEqual((await call('GET', '/org/me', undefined, tad)).status, 401)
+      // 按日上限 2 配额拦截
+      assert.strictEqual((await call('PUT', '/admin/config/certificate_quota_period', { value: 'day' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/certificate_quota_limit', { value: '2' }, tad)).status, 200)
+      const q0 = await call('GET', '/org/quota', undefined, orgToken)
+      assert.strictEqual(q0.data.period, 'day'); assert.strictEqual(q0.data.limit, 2)
+      const issue1 = await call('POST', '/org/certificates', { count: 2, student_name: '学员A' }, orgToken)
+      assert.strictEqual(issue1.status, 201); assert.strictEqual(issue1.data.items.length, 2)
+      assert(/^PX\d{7}$/.test(issue1.data.items[0].code))
+      assert.strictEqual((await call('GET', '/org/quota', undefined, orgToken)).data.remaining, 0)
+      assert.strictEqual((await call('POST', '/org/certificates', { count: 1 }, orgToken)).status, 409)
+      assert.strictEqual((await call('PUT', '/admin/config/certificate_quota_limit', { value: '100' }, tad)).status, 200)
+      assert.strictEqual((await call('PUT', '/admin/config/certificate_quota_period', { value: 'month' }, tad)).status, 200)
+      const c1 = issue1.data.items[0].code, c2 = issue1.data.items[1].code
+      assert.strictEqual((await call('GET', '/auth/credentials/lookup?code=' + c1)).data.valid, true)
       const cdk0 = await call('POST', '/admin/cdks', { count: 1, batch: '闸门' }, tad)
-      // 资质未通过时 CDK 与付费入驻均被拦截
       assert.strictEqual((await call('POST', '/auth/become-matchmaker/cdk', { code: cdk0.data.codes[0] }, ta)).status, 403)
       assert.strictEqual((await call('POST', '/auth/become-matchmaker/pay', {}, tb)).status, 403)
-      const pub = await call('GET', '/auth/credentials/institutions', undefined, ta)
-      assert(pub.data.items.some(i => i.id === credentialInstitutionId))
-      assert.strictEqual((await call('POST', '/auth/credentials', { institution_id: credentialInstitutionId, certificate_no: 'AB123456', certificate_image: img }, ta)).status, 400)
-      assert.strictEqual((await call('POST', '/auth/credentials', { institution_id: credentialInstitutionId, certificate_no: 'PX123456' }, ta)).status, 400)
-      assert.strictEqual((await call('POST', '/auth/credentials', { institution_id: 'no-such', certificate_no: 'PX123456', certificate_image: img }, ta)).status, 400)
-      const subA = await call('POST', '/auth/credentials', { institution_id: credentialInstitutionId, certificate_no: 'PX-2026-0001', certificate_image: img }, ta)
-      assert.strictEqual(subA.status, 201); assert.strictEqual(subA.data.certificate_no, 'PX20260001')
-      assert.strictEqual((await call('POST', '/auth/credentials', { institution_id: credentialInstitutionId, certificate_no: 'PX20260001', certificate_image: img }, tb)).status, 409)
-      assert.strictEqual((await call('POST', '/auth/credentials', { institution_id: credentialInstitutionId, certificate_no: 'PX20260002', certificate_image: img }, ta)).status, 409)
-      assert.strictEqual((await call('POST', '/auth/become-matchmaker/cdk', { code: cdk0.data.codes[0] }, ta)).status, 403)
-      // 驳回可重提，审核通过后才放行 CDK / 付费入驻
-      assert.strictEqual((await call('POST', '/admin/credentials/' + subA.data.id + '/review', { decision: 'rejected', note: '照片模糊' }, tad)).status, 200)
-      assert.strictEqual((await call('GET', '/auth/credentials/mine', undefined, ta)).data.latest.review_note, '照片模糊')
-      const subA2 = await call('POST', '/auth/credentials', { institution_id: credentialInstitutionId, certificate_no: 'PX-2026-0001', certificate_image: img }, ta)
-      assert.strictEqual(subA2.status, 201)
-      assert.strictEqual((await call('POST', '/admin/credentials/' + subA2.data.id + '/review', { decision: 'approved' }, tad)).status, 200)
+      assert.strictEqual((await call('POST', '/auth/credentials/verify', { code: 'PX9999999' }, ta)).status, 400)
+      // 编号即凭证：核验通过自动准入，无需图片与人工审核
+      const v1 = await call('POST', '/auth/credentials/verify', { code: c1 }, ta)
+      assert.strictEqual(v1.status, 200); assert.strictEqual(v1.data.certificate_no, c1)
       assert((await call('GET', '/auth/credentials/mine', undefined, ta)).data.approved)
-      await approveMatchmakerCredential(tb, tad)
-      assert.strictEqual((await call('POST', '/auth/become-matchmaker/pay', {}, tb)).status, 201, '资质通过后应放行付费入驻')
-      assert((await call('GET', '/admin/credentials?status=approved', undefined, tad)).data.items.length >= 2)
+      assert.strictEqual((await call('POST', '/auth/credentials/verify', { code: c1 }, tb)).status, 400)
+      assert.strictEqual((await call('GET', '/auth/credentials/lookup?code=' + c1)).data.valid, false)
+      assert.strictEqual((await call('POST', '/org/certificates/' + issue1.data.items[1].id + '/revoke', {}, orgToken)).status, 200)
+      assert.strictEqual((await call('POST', '/auth/credentials/verify', { code: c2 }, tb)).status, 400)
+      const issue2 = await call('POST', '/org/certificates', { count: 1 }, orgToken)
+      assert.strictEqual(issue2.status, 201)
+      assert.strictEqual((await call('POST', '/auth/credentials/verify', { code: issue2.data.items[0].code }, tb)).status, 200)
+      assert.strictEqual((await call('POST', '/auth/become-matchmaker/pay', {}, tb)).status, 201, '编号核验通过后应放行付费入驻')
+      assert((await call('GET', '/admin/credentials/certificates?status=used', undefined, tad)).data.items.length >= 2)
+      assert.strictEqual((await call('GET', '/org/certificates', undefined, orgToken)).data.quota.issued, 3)
     })
     await test('红娘注册：CDK 兑换 + 付费入驻 + 分销上下级归因', async () => {
       const cdk = await call('POST', '/admin/cdks', { count: 2, batch: '冒烟批次' }, tad)
@@ -881,7 +894,7 @@ const server = app.listen(0, '127.0.0.1', async () => {
         return r.data
       }
       const become = async (auth, issuerAuth) => {
-        await approveMatchmakerCredential(auth.token, tad)
+        await bindCertificate(auth.token)
         const cdk = await call('POST', '/match/workbench/cdks', { count: 1, batch: '三级链' }, issuerAuth)
         assert.strictEqual(cdk.status, 201, 'issue cdk: ' + JSON.stringify(cdk.data))
         const r = await call('POST', '/auth/become-matchmaker/cdk', { code: cdk.data.codes[0] }, auth.token)

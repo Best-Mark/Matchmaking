@@ -26,6 +26,7 @@
       <button class="btn" style="width:100%" :disabled="busy" @click="submit">{{ busy ? '请稍候…' : (mode === 'login' ? '登录' : '注册并进入') }}</button>
       <div class="muted" style="margin-top:12px;font-size:12px">演示账号：平台管理员 13800000000 / admin123456，红娘 13900000000 / matchmaker123；演示红娘码 M0000024</div>
       <div v-if="guestEnabled" style="text-align:center;margin-top:10px"><router-link to="/discover" class="muted" style="text-decoration:none">先逛逛 »</router-link></div>
+      <div style="text-align:center;margin-top:8px"><router-link to="/org/login" class="muted" style="text-decoration:none;font-size:12px">培训机构入口 »</router-link></div>
     </div>
   </div>
 </template>

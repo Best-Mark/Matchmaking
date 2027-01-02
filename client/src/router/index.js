@@ -25,7 +25,9 @@ const routes = [
     return '/me'
   } },
   { path: '/workbench', component: () => import('../views/Workbench.vue'), meta: { roles: ['matchmaker'] } },
-  { path: '/admin', component: () => import('../views/Admin.vue'), meta: { adminOnly: true, standalone: true } }
+  { path: '/admin', component: () => import('../views/Admin.vue'), meta: { adminOnly: true, standalone: true } },
+  { path: '/org/login', component: () => import('../views/OrgLogin.vue'), meta: { public: true, standalone: true } },
+  { path: '/org', component: () => import('../views/OrgConsole.vue'), meta: { standalone: true } }
 ]
 
 const router = createRouter({ history: createWebHistory(), routes })

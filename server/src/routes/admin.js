@@ -51,15 +51,24 @@ router.post('/oss/probe', asyncHandler(async (req, res) => res.json(await oss.pr
 router.post('/oss/sync', asyncHandler(async (req, res) => res.json(await oss.syncLocal())))
 router.post('/oss/sync/stop', (req, res) => res.json(oss.stopSync()))
 router.get('/cdks', (req, res) => res.json({ items: commissions.listCdks() }))
-// 红娘结业资质与合作培训机构库（人工复核 + 编号查重，预留第三方查询接口）
+// 合作培训机构、机构管理员与时段配额发放记录（结业编号即凭证，无人工审核环节）
 router.get('/credentials/institutions', (req, res) => res.json({ items: require('../services/credentials').listInstitutions(false) }))
 router.post('/credentials/institutions', asyncHandler((req, res) =>
   res.status(201).json(require('../services/credentials').createInstitution(req.body || {}))))
 router.put('/credentials/institutions/:id', asyncHandler((req, res) =>
   res.json(require('../services/credentials').updateInstitution(req.params.id, req.body || {}))))
-router.get('/credentials', (req, res) => res.json({ items: require('../services/credentials').listForAdmin(req.query) }))
-router.post('/credentials/:id/review', asyncHandler((req, res) =>
-  res.json(require('../services/credentials').review(req.params.id, req.body || {}, req.user.id))))
+router.get('/credentials/admins', (req, res) => res.json({ items: require('../services/credentials').listInstitutionAdmins() }))
+router.post('/credentials/admins', asyncHandler((req, res) =>
+  res.status(201).json(require('../services/credentials').createInstitutionAdmin(req.body || {}))))
+router.put('/credentials/admins/:id/status', asyncHandler((req, res) =>
+  res.json(require('../services/credentials').setInstitutionAdminStatus(req.params.id, req.body.enabled))))
+router.get('/credentials/quotas', (req, res) => res.json({
+  items: require('../services/credentials').listInstitutions(false).map(i =>
+    Object.assign({ institution_id: i.id, institution_name: i.name }, require('../services/credentials').quotaOf(i.id)))
+}))
+router.get('/credentials/certificates', (req, res) => res.json({
+  items: require('../services/credentials').listCertificates({ institution_id: req.query.institution_id, status: req.query.status })
+}))
 router.post('/cdks', asyncHandler((req, res) => res.status(201).json(commissions.issueCdk(Object.assign({}, req.body, { issuer_id: req.user.id })))))
 router.get('/audit-logs', (req, res) => res.json({ items: localAudit.allAuditLogs(100) }))
 router.get('/moments', (req, res) => res.json({ items: require('../services/feed').adminList() }))

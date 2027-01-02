@@ -82,6 +82,7 @@ app.use('/api/match', require('./routes/match'))
 app.use('/api/membership', require('./routes/membership'))
 app.use('/api/feed', require('./routes/feed'))
 app.use('/api/admin', require('./routes/admin'))
+app.use('/api/org', require('./routes/org'))
 app.use('/api/notifications', require('./routes/notifications'))
 app.use('/api', (req, res) => res.status(404).json({ error: '接口不存在' }))
 

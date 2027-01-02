@@ -16,10 +16,11 @@
 | GET | /matchmakers | 红娘公开列表（仅含 id/nickname/avatar/invite_code） |
 | GET | /matchmaker-by-code?code= | 按红娘码实时查询归属红娘（匿名放行，未找到返回 404；仅回显昵称/头像/红娘码） |
 | GET | /credentials/institutions | 合作培训机构列表（含编号前缀与官网查询入口，匿名可查） |
-| GET | /credentials/mine | 我的结业资质最新申请与通过状态 |
-| POST | /credentials | 提交结业资质（机构、结业编号、证明图、结业日期；编号格式与全站查重，人工复核） |
-| POST | /become-matchmaker/cdk | CDK 兑换成为红娘（须结业资质审核通过；可选 `inviter_code` 用于相亲者分销归因） |
-| POST | /become-matchmaker/pay | 创建红娘付费入驻订单（须结业资质审核通过，`order_type='matchmaker'`） |
+| GET | /credentials/mine | 我的结业编号核验记录 |
+| GET | /credentials/lookup?code= | 实时查询结业编号是否有效（匿名放行，不暴露使用者身份） |
+| POST | /credentials/verify | 核验并唯一核销结业编号（编号即凭证，自动获得红娘准入资格；一个编号只对应一个红娘） |
+| POST | /become-matchmaker/cdk | CDK 兑换成为红娘（须结业编号核验通过；可选 `inviter_code` 用于相亲者分销归因） |
+| POST | /become-matchmaker/pay | 创建红娘付费入驻订单（须结业编号核验通过，`order_type='matchmaker'`） |
 | GET | /distribution | 我的收益数据（邀请码、团队奖励层级配置、下级红娘、收益明细、可提现余额；相亲者在开关开启时可查看自身收益；C 端对应 `/earnings`） |
 | POST | /signin | 每日签到积分 |
 | GET | /point-logs | 积分流水 |
@@ -149,8 +150,18 @@
 | POST | /:id/like | 点赞 |
 | POST | /:id/moderate | 内容风控（红娘/管理员） |
 
+## 培训机构 `/api/org`（独立机构管理员令牌 `kind=institution`，与用户/后台令牌隔离）
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| POST | /login | 机构管理员手机号密码登录，返回独立令牌 |
+| GET | /me | 机构信息与当前时段配额 |
+| GET | /quota | 当前时段已发/上限/剩余 |
+| GET | /certificates | 本机构结业编号列表（支持 `status`） |
+| POST | /certificates | 按配额发放结业编号（`count` 1~50、`student_name`、`expires_at`） |
+| POST | /certificates/:id/revoke | 撤销未使用的结业编号 |
+
 ## 后台 `/api/admin`（`is_admin`）
-GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials`（支持 `status`）、POST `/credentials/:id/review`（人工复核通过/驳回）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
+GET `/config`（GROUPS 分组运营参数 + 动态域名）、PUT `/config/:key`、POST `/config/bulk`、GET `/providers`、GET `/cdks`、POST `/cdks`、GET `/credentials/institutions`、POST `/credentials/institutions`、PUT `/credentials/institutions/:id`、GET `/credentials/admins`、POST `/credentials/admins`、PUT `/credentials/admins/:id/status`、GET `/credentials/quotas`、GET `/credentials/certificates`（支持 `institution_id`/`status`）、GET `/audit-logs`、GET `/moments`、POST `/moments/:id/moderate`（动态内容复核放行/下架）、GET `/risk-logs`、GET `/audit/self-check`（只读账目守恒自检，不自动改账）、GET `/disputes`、POST `/disputes/:id/resolve`（平台裁决 `uphold`/`refund_full`/`refund_partial`）、GET `/platform-fees`（抽佣与手续费台账）、GET `/stats`、GET `/withdrawals`（提现申请，含完整收款账号）、POST `/withdrawals/:id/review`（审核通过/驳回，驳回释放预占）、POST `/withdrawals/:id/pay`（标记打款，幂等）、POST `/users/:id/role`（仅 `seeker`/`matchmaker` + `is_admin`）、POST `/users/:id/status`
 
 ## 后台自动更新 `/api/admin/update`（`is_admin`）
 | 方法 | 路径 | 说明 |

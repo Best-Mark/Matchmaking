@@ -125,44 +125,54 @@
 
     <template v-else-if="tab === 'matchmaker'">
       <div class="card">
-        <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">结业资质审核</h3>
-          <select v-model="credStatus" class="input" style="width:130px" @change="loadCredentials">
-            <option value="pending">待审核</option><option value="approved">已通过</option>
-            <option value="rejected">未通过</option><option value="">全部</option>
-          </select>
-        </div>
-        <div class="muted" style="margin-top:6px">红娘须先提交合作培训机构结业编号与结业证明并通过审核，之后才能付费入驻或兑换 CDK；同一结业编号全站查重。</div>
-        <div v-if="!credentials.length" class="muted" style="margin-top:10px">暂无{{ credStatus === 'pending' ? '待审核' : '' }}资质申请</div>
-        <div v-for="c in credentials" :key="c.id" style="padding:10px 0;border-bottom:1px solid var(--t-line)">
-          <div class="row-between" style="flex-wrap:wrap;gap:6px">
-            <strong>{{ c.nickname || ('用户 ' + c.user_id) }} <span class="muted">· {{ c.institution_name }} · {{ c.certificate_no }}</span></strong>
-            <span class="tag" :class="c.status === 'approved' ? '' : 'tag-gray'">{{ credStatusLabel(c.status) }}</span>
-          </div>
-          <div class="muted" style="margin-top:4px">
-            结业证明：<a :href="c.certificate_image" target="_blank" rel="noopener">查看图片 ›</a>
-            <span v-if="c.graduated_at"> · 结业 {{ c.graduated_at }}</span>
-            <span v-if="c.review_note"> · {{ c.review_note }}</span>
-          </div>
-          <div v-if="c.status === 'pending'" class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
-            <input v-model.trim="rejectNotes[c.id]" class="input" style="flex:1;min-width:180px" placeholder="驳回原因（选填）" />
-            <button class="btn btn-sm" :disabled="busy" @click="reviewCredential(c, 'approved')">通过</button>
-            <button class="btn btn-sm btn-ghost" :disabled="busy" @click="reviewCredential(c, 'rejected')">驳回</button>
-          </div>
+        <h3 class="title" style="font-size:16px">结业编号时段配额</h3>
+        <div class="muted" style="margin-bottom:8px">发放时段与上限在「会员与商业化 → 红娘入驻与分销」中配置；编号由机构在其独立入口发放，编号即红娘准入凭证、唯一不可复用。</div>
+        <div v-for="q in certQuotas" :key="q.institution_id" class="row-between muted" style="padding:8px 0;border-bottom:1px solid var(--t-line);flex-wrap:wrap">
+          <span><strong style="color:var(--t-text)">{{ q.institution_name }}</strong> · {{ q.period_label }} {{ q.start }} ~ {{ q.end }}</span>
+          <span>已发 {{ q.issued }} / 上限 {{ q.limit }} · 剩余 {{ q.remaining }}</span>
         </div>
       </div>
       <div class="card">
-        <h3 class="title" style="font-size:16px">合作培训机构库</h3>
-        <div class="muted" style="margin-bottom:8px">机构按名称供申请人选择，可配置结业编号前缀规则与官网查询入口；停用后不再出现在前台列表。</div>
+        <h3 class="title" style="font-size:16px">合作培训机构与机构管理员</h3>
+        <div class="muted" style="margin-bottom:8px">机构管理员登录独立入口 `/org/login` 发放与撤销本机构结业编号；平台不代填编号。</div>
         <div v-for="i in institutions" :key="i.id" class="row-between muted" style="padding:7px 0;border-bottom:1px solid var(--t-line);flex-wrap:wrap">
-          <span><strong style="color:var(--t-text)">{{ i.name }}</strong> · {{ i.prefix ? ('前缀 ' + i.prefix) : '不限前缀' }}
+          <span><strong style="color:var(--t-text)">{{ i.name }}</strong> · 编号前缀 {{ i.prefix }}
             <a v-if="i.website" :href="i.website" target="_blank" rel="noopener" style="margin-left:6px">官网 ›</a></span>
           <button class="btn btn-sm btn-ghost" :disabled="busy" @click="toggleInstitution(i)">{{ i.enabled ? '停用' : '启用' }}</button>
         </div>
         <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
           <input v-model.trim="instForm.name" class="input" placeholder="机构名称" style="flex:1;min-width:150px" />
-          <input v-model.trim="instForm.prefix" class="input" placeholder="编号前缀（选填）" style="width:140px" />
-          <input v-model.trim="instForm.website" class="input" placeholder="官网查询地址（选填）" style="flex:1;min-width:180px" />
+          <input v-model.trim="instForm.prefix" class="input" placeholder="编号前缀（必填）" style="width:130px" />
+          <input v-model.trim="instForm.website" class="input" placeholder="官网查询地址（选填）" style="flex:1;min-width:160px" />
           <button class="btn btn-sm" :disabled="busy" @click="addInstitution">添加机构</button>
+        </div>
+        <div v-for="a in orgAdmins" :key="a.id" class="row-between muted" style="padding:8px 0;border-top:1px solid var(--t-line);margin-top:8px;flex-wrap:wrap">
+          <span>{{ a.institution_name }} · {{ a.name || '管理员' }}（{{ a.phone }}） · {{ a.status === 'active' ? '启用' : '停用' }}</span>
+          <button class="btn btn-sm btn-ghost" :disabled="busy" @click="toggleOrgAdmin(a)">{{ a.status === 'active' ? '停用账号' : '启用账号' }}</button>
+        </div>
+        <div class="row" style="gap:8px;margin-top:8px;flex-wrap:wrap">
+          <select v-model="orgForm.institution_id" class="input" style="width:180px">
+            <option value="">选择机构</option>
+            <option v-for="i in institutions" :key="i.id" :value="i.id">{{ i.name }}</option>
+          </select>
+          <input v-model.trim="orgForm.name" class="input" placeholder="管理员姓名" style="width:120px" />
+          <input v-model.trim="orgForm.phone" class="input" placeholder="机构管理员手机号" style="flex:1;min-width:150px" />
+          <input v-model.trim="orgForm.password" type="password" class="input" placeholder="初始密码（至少6位）" style="flex:1;min-width:150px" />
+          <button class="btn btn-sm" :disabled="busy" @click="addOrgAdmin">创建机构账号</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="row-between"><h3 class="title" style="font-size:16px;margin:0">结业编号发放记录</h3>
+          <select v-model="certStatus" class="input" style="width:130px" @change="loadCerts">
+            <option value="">全部</option><option value="unused">未使用</option>
+            <option value="used">已核销</option><option value="revoked">已撤销</option>
+          </select>
+        </div>
+        <div v-if="!certs.length" class="muted" style="margin-top:8px">暂无结业编号</div>
+        <div v-for="c in certs" :key="c.id" class="muted" style="padding:7px 0;border-bottom:1px solid var(--t-line)">
+          <strong style="color:var(--t-text)">{{ c.code }}</strong> · {{ c.institution_name }} · {{ certStatusLabel(c.status) }}
+          · {{ c.student_name || '未填学员' }} · 发放 {{ (c.issued_at || '').slice(0, 10) }}
+          <span v-if="c.used_by_nickname"> · 核销给 {{ c.used_by_nickname }}</span>
         </div>
       </div>
       <div class="card">
@@ -476,10 +486,13 @@ async function createAct() {
 function aStatusText(s) { return { pending: '待双红娘确认', confirmed: '已确认待排期', scheduled: '已排定', met: '已面约', cancelled: '已取消' }[s] || s }
 const targetId = ref(''), role = ref('seeker'), isAdmin = ref(false)
 const cdkCount = ref(1), cdkBatch = ref(''), newCodes = ref([]), cdks = ref([]), audits = ref([]), moments = ref([]), withdrawals = ref([]), disputes = ref([]), platformFees = ref([])
-const institutions = ref([]), credentials = ref([]), credStatus = ref('pending'), rejectNotes = reactive({})
+const institutions = ref([]), orgAdmins = ref([]), certQuotas = ref([]), certs = ref([]), certStatus = ref('')
 const instForm = reactive({ name: '', prefix: '', website: '' })
-function credStatusLabel(s) { return ({ pending: '待审核', approved: '已通过', rejected: '未通过' })[s] || s }
-async function loadCredentials() { credentials.value = (await api.get('/admin/credentials?status=' + encodeURIComponent(credStatus.value))).items || [] }
+const orgForm = reactive({ institution_id: '', name: '', phone: '', password: '' })
+function certStatusLabel(s) { return ({ unused: '未使用', used: '已核销', revoked: '已撤销' })[s] || s }
+async function loadCerts() {
+  certs.value = (await api.get('/admin/credentials/certificates' + (certStatus.value ? '?status=' + encodeURIComponent(certStatus.value) : ''))).items || []
+}
 async function addInstitution() {
   if (busy.value) return
   busy.value = true
@@ -495,15 +508,20 @@ async function toggleInstitution(i) {
   try { await api.put('/admin/credentials/institutions/' + i.id, { enabled: !i.enabled }); load() }
   catch (e) { toast(e.message) } finally { busy.value = false }
 }
-async function reviewCredential(c, decision) {
+async function addOrgAdmin() {
   if (busy.value) return
   busy.value = true
   try {
-    await api.post('/admin/credentials/' + c.id + '/review', { decision, note: rejectNotes[c.id] || '' })
-    rejectNotes[c.id] = ''
-    toast(decision === 'approved' ? '已通过，申请人可继续入驻' : '已驳回')
-    load()
+    await api.post('/admin/credentials/admins', Object.assign({}, orgForm))
+    orgForm.name = ''; orgForm.phone = ''; orgForm.password = ''
+    toast('已创建机构管理员账号'); load()
   } catch (e) { toast(e.message) } finally { busy.value = false }
+}
+async function toggleOrgAdmin(a) {
+  if (busy.value) return
+  busy.value = true
+  try { await api.put('/admin/credentials/admins/' + a.id + '/status', { enabled: a.status !== 'active' }); load() }
+  catch (e) { toast(e.message) } finally { busy.value = false }
 }
 function feeKindLabel(k) { return { gift_tip: '礼物打赏抽佣', gift_settle: '赠礼结算抽佣', commission_settle: '红娘佣金抽佣', withdraw_fee: '提现手续费' }[k] || k }
 const decisionOptions = [{ value: 'uphold', label: '维持约见约定' }, { value: 'refund_full', label: '全额退还约方（仅存量预扣）' }, { value: 'refund_partial', label: '部分退还约方（仅存量预扣）' }]
@@ -551,9 +569,15 @@ async function load() {
     } else if (tab.value === 'oss') {
       ossInfo.value = await api.get('/admin/oss/status')
     } else if (tab.value === 'matchmaker') {
-      cdks.value = (await api.get('/admin/cdks')).items || []
-      institutions.value = (await api.get('/admin/credentials/institutions')).items || []
-      await loadCredentials()
+      const [cdkList, instList, adminList, quotaList] = await Promise.all([
+        api.get('/admin/cdks'), api.get('/admin/credentials/institutions'),
+        api.get('/admin/credentials/admins'), api.get('/admin/credentials/quotas')
+      ])
+      cdks.value = cdkList.items || []
+      institutions.value = instList.items || []
+      orgAdmins.value = adminList.items || []
+      certQuotas.value = quotaList.items || []
+      await loadCerts()
     } else if (tab.value === 'audit') {
       audits.value = (await api.get('/admin/audit-logs')).items || []
       moments.value = (await api.get('/admin/moments')).items || []

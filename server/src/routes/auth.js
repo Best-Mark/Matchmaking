@@ -33,17 +33,19 @@ router.get('/matchmaker-by-code', optionalAuth, (req, res) => {
 router.post('/signin', authRequired, (req, res) => res.json(users.signin(req.user.id)))
 router.get('/point-logs', authRequired, (req, res) => res.json({ items: users.pointLogs(req.user.id) }))
 
-// 红娘结业资质：可查询合作培训机构、提交结业编号与证明、查看审核状态
+// 红娘结业凭证：合作机构查询、结业编号实时核验与唯一核销（编号即凭证）
 router.get('/credentials/institutions', optionalAuth, (req, res) =>
   res.json({ items: require('../services/credentials').listInstitutions(true) }))
 router.get('/credentials/mine', authRequired, (req, res) => {
   const c = require('../services/credentials')
   res.json({ latest: c.latestOf(req.user.id), approved: c.approvedOf(req.user.id) })
 })
-router.post('/credentials', authRequired, asyncHandler(async (req, res) =>
-  res.status(201).json(await require('../services/credentials').submit(req.user.id, req.body || {}))))
+router.get('/credentials/lookup', optionalAuth, (req, res) =>
+  res.json(require('../services/credentials').lookupCertificate(req.query.code)))
+router.post('/credentials/verify', authRequired, asyncHandler((req, res) =>
+  res.json(require('../services/credentials').verifyByCode(req.user.id, (req.body || {}).code))))
 
-// 成为红娘：资质审核通过后，CDK 兑换或付费入驻（二选一）
+// 成为红娘：结业编号核验通过后，CDK 兑换或付费入驻（二选一）
 router.post('/become-matchmaker/cdk', authRequired, asyncHandler((req, res) =>
   res.json(commissions.redeemCdk(req.user.id, req.body.code, (req.body || {}).inviter_code))))
 router.post('/become-matchmaker/pay', authRequired, asyncHandler((req, res) =>
