@@ -10,7 +10,7 @@
     <nav v-if="showTabbar" class="tabbar">
       <div class="tabbar-inner">
         <router-link v-for="n in tabs" :key="n.path" :to="n.path" :class="{ active: route.path === n.path }">
-          <span class="ico">{{ n.icon }}</span><span>{{ n.label }}</span>
+          <span class="ico"><NavIcon :name="n.iconKey" :fallback="n.icon" :size="22" /></span><span>{{ n.label }}</span>
         </router-link>
       </div>
     </nav>
@@ -23,6 +23,7 @@ import { computed, ref, provide, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
 import DesktopShell from './layouts/DesktopShell.vue'
 import LoginPrompt from './components/LoginPrompt.vue'
+import NavIcon from './components/NavIcon.vue'
 import { isPC } from './utils/device'
 import { navForRole } from './config/nav'
 import { currentUser, getToken, authVersion } from './utils/auth'

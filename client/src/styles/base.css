@@ -36,11 +36,11 @@ button { cursor: pointer; }
 .tab.active { background: var(--t-accent); color: #fff; }
 .empty { text-align: center; padding: 40px 20px; color: var(--t-muted); }
 .toast { position: fixed; left: 50%; bottom: 120px; transform: translateX(-50%); background: rgba(20, 22, 30, .88); color: #fff; padding: 10px 18px; border-radius: 10px; z-index: 300; max-width: 88vw; font-size: 14px; text-align: center; }
-.tabbar { position: fixed; left: 0; right: 0; bottom: 0; height: 62px; background: #fff; border-top: 1px solid var(--t-line); display: flex; z-index: 110; padding-bottom: env(safe-area-inset-bottom, 0px); }
-.tabbar-inner { max-width: 560px; width: 100%; margin: 0 auto; display: flex; }
-.tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--t-muted); font-size: 11px; gap: 2px; }
+.tabbar { position: fixed; left: 0; right: 0; bottom: 0; min-height: 56px; background: #fff; border-top: 1px solid var(--t-line); display: flex; z-index: 110; padding-bottom: 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.tabbar-inner { max-width: 560px; width: 100%; margin: 0 auto; display: flex; min-height: 56px; }
+.tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--t-muted); font-size: 11px; gap: 3px; padding: 7px 0 5px; }
 .tabbar a.active { color: var(--t-accent); }
-.tabbar .ico { font-size: 20px; line-height: 1; }
+.tabbar .ico { font-size: 20px; line-height: 1; display: flex; align-items: center; justify-content: center; height: 22px; }
 .mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .45); z-index: 120; }
 .sheet { position: fixed; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 18px 18px 0 0; z-index: 121; max-height: 80vh; overflow-y: auto; padding: 16px 16px calc(20px + env(safe-area-inset-bottom, 0px)); }
 .sheet-item { padding: 14px 6px; border-bottom: 1px solid var(--t-line); text-align: center; }

@@ -4,7 +4,7 @@
       <div class="pc-brand">同城缘 · 严肃婚恋</div>
       <nav class="pc-nav">
         <router-link v-for="n in items" :key="n.path" :to="n.path">
-          <span>{{ n.icon }}</span><span>{{ n.label }}</span>
+          <NavIcon :name="n.iconKey" :fallback="n.icon" :size="17" /><span>{{ n.label }}</span>
         </router-link>
       </nav>
     </aside>
@@ -51,6 +51,7 @@ import { currentUser, clearToken, saveUser, authVersion } from '../utils/auth'
 import { unread, refreshUnread } from '../utils/notifications'
 import { cityState, cityLabel, openCitySheet, applyCity, ensureCityMeta } from '../utils/city'
 import CityPicker from '../components/CityPicker.vue'
+import NavIcon from '../components/NavIcon.vue'
 const route = useRoute()
 const router = useRouter()
 const userMenu = ref(false)
